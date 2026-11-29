@@ -698,7 +698,7 @@ export const api = {
   },
 
   async updateOrderFinance(orderId: string, patch: Partial<Pick<Order,
-    'installments' | 'invoices' | 'isPartialDelivery' | 'partialDeliveryNotes' | 'deliveryFulfillments' | 'clientRemainderRequests'
+    'installments' | 'invoices' | 'isPartialDelivery' | 'partialDeliveryNotes' | 'deliveryFulfillments' | 'clientRemainderRequests' | 'customerOrderNumber'
   >> & {
     courier?: Order['courier'] | null;
     deliveryProof?: Order['deliveryProof'] | null;

@@ -710,6 +710,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <p className="text-xs font-extrabold uppercase tracking-wide text-emerald-800">Commande à suivre</p>
                       <h2 className="mt-1 text-lg font-black text-slate-950">Commande {homeOrder.reference}</h2>
                       <p className="mt-1 text-xs leading-relaxed text-slate-600">{homeOrder.items.length} article(s) · {homeOrder.estimatedTotal.toLocaleString('fr-FR')} FCFA</p>
+                      <p className="mt-1 text-xs text-slate-600">{homeOrder.expectedDeliveryDate
+                        ? `Livraison prévue le ${new Date(`${homeOrder.expectedDeliveryDate}T12:00:00`).toLocaleDateString('fr-FR', { timeZone: 'Africa/Libreville', day: 'numeric', month: 'long' })}${homeOrder.expectedDeliverySlot ? ` · ${homeOrder.expectedDeliverySlot}` : ''}`
+                        : 'Date de livraison à confirmer par l’équipe.'}</p>
                     </div>
                     <span className="rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-900">{homeOrder.status}</span>
                   </div>
@@ -742,11 +745,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                     </button>
                   )}
-                  {currentUser.role === 'client' && <button type="button" onClick={onOpenNotifications} className="flex min-h-[68px] w-full items-center gap-3 py-3 text-left transition hover:bg-slate-50">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-800"><Bell className="h-4 w-4" /></span>
-                    <span className="min-w-0 flex-1"><strong className="block text-sm font-extrabold text-slate-900">Notifications</strong><span className="mt-0.5 block text-xs text-slate-500">Nouvelles, réponses et mises à jour du compte</span></span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                  </button>}
                   <div className="flex min-h-[76px] items-center gap-3 py-3">
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-800"><FileText className="h-5 w-5" /></span>
                     <span className="min-w-0 flex-1"><strong className="block text-sm font-extrabold text-slate-900">Factures & paiements</strong><span className="mt-0.5 block text-xs text-slate-500">{invoiceRecords.length} facture(s) · {totalOutstanding.toLocaleString('fr-FR')} FCFA restant(s)</span></span>
@@ -1560,6 +1558,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                 <span className="font-mono font-black text-xs text-[#0d44e8]">
                                   {order.reference}
                                 </span>
+                                {order.customerOrderNumber && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">N° de commande client : {order.customerOrderNumber}</span>}
                                 <span aria-hidden="true" className="text-slate-300">·</span>
                                 <span className={`text-xs font-bold ${
                                   order.status === 'Livrée'
@@ -1939,6 +1938,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         <span className="font-mono font-black text-[#0d44e8]">
                           {order.reference}
                         </span>
+                        {order.customerOrderNumber && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">N° de commande client : {order.customerOrderNumber}</span>}
                         <span aria-hidden="true" className="text-slate-300">·</span>
                         <span className={`font-bold ${
                           order.status === 'Livrée'

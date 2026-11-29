@@ -100,9 +100,11 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
               }}
             >
               {/* Media Container */}
-              <div
+              <button
+                type="button"
                 onClick={() => setSelectedPack(pack)}
-                className="relative h-48 overflow-hidden bg-slate-100 cursor-pointer group"
+                aria-label={`Voir le détail du pack ${pack.title}`}
+                className="relative block h-48 w-full overflow-hidden bg-slate-100 text-left cursor-pointer group"
               >
                 <img
                   src={pack.image}
@@ -123,7 +125,7 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                 )}
                 <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/35 to-transparent">
                 </div>
-              </div>
+              </button>
 
               {/* Body */}
               <div className="p-3.5 flex-1 flex flex-col justify-between">

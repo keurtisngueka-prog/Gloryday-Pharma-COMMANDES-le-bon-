@@ -1072,6 +1072,7 @@ export default function App() {
     if (!previousOrder || !sameValue(previousOrder.collectionDueDate, updatedOrder.collectionDueDate)) patch.collectionDueDate = updatedOrder.collectionDueDate || null;
     if (!previousOrder || !sameValue(previousOrder.courier, updatedOrder.courier)) patch.courier = updatedOrder.courier || null;
     if (!previousOrder || !sameValue(previousOrder.deliveryProof, updatedOrder.deliveryProof)) patch.deliveryProof = updatedOrder.deliveryProof || null;
+    if (!previousOrder || !sameValue(previousOrder.customerOrderNumber, updatedOrder.customerOrderNumber)) patch.customerOrderNumber = updatedOrder.customerOrderNumber || '';
     if (!previousOrder || !sameValue(previousOrder.isPartialDelivery, updatedOrder.isPartialDelivery)) patch.isPartialDelivery = updatedOrder.isPartialDelivery;
     if (!previousOrder || !sameValue(previousOrder.partialDeliveryNotes, updatedOrder.partialDeliveryNotes)) patch.partialDeliveryNotes = updatedOrder.partialDeliveryNotes || '';
     if (!previousOrder || !sameValue(previousOrder.deliveryFulfillments || [], updatedOrder.deliveryFulfillments || [])) patch.deliveryFulfillments = updatedOrder.deliveryFulfillments || [];
@@ -1470,19 +1471,29 @@ export default function App() {
                   </div>
                 </div>
 
+                <nav aria-label="Parcourir le catalogue" className="flex flex-wrap gap-2 pt-1">
+                  <a href="#packs-promotionnels" className="inline-flex min-h-10 items-center rounded-full border border-amber-200 bg-amber-50 px-4 text-xs font-bold text-amber-900 transition hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700">Découvrir les packs</a>
+                  <a href="#catalogue" className="inline-flex min-h-10 items-center rounded-full border border-emerald-200 bg-white px-4 text-xs font-bold text-emerald-900 transition hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">Parcourir les produits</a>
+                </nav>
+
                 {/* Promotional Packs Carousel */}
-                <PacksSection
-                  packs={packs}
-                  products={products}
-                  onAddPackToCart={handleAddPackToCart}
-                />
+                <div id="packs-promotionnels" className="scroll-mt-28">
+                  <PacksSection
+                    packs={packs}
+                    products={products}
+                    onAddPackToCart={handleAddPackToCart}
+                  />
+                </div>
 
                 {/* Search & Categories Bar (Sticky below header if desired) */}
-                <div id="catalogue" className="space-y-3 pt-2">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="text-base sm:text-lg font-bold text-[#161618]">
-                      Catalogue ({filteredProducts.length} articles)
-                    </h2>
+                <div id="catalogue" className="scroll-mt-28 space-y-3 pt-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2 px-1">
+                    <div>
+                      <h2 className="text-base sm:text-lg font-bold text-[#161618]">
+                        Catalogue ({filteredProducts.length} articles)
+                      </h2>
+                      <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-slate-600">Vous pouvez commander un article même si sa disponibilité reste à confirmer. L’équipe Gloryday vous précise le stock avant validation.</p>
+                    </div>
                     {searchQuery && (
                       <button
                         type="button"

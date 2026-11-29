@@ -925,9 +925,15 @@ export async function downloadDeliveryNotePdf(order: Order): Promise<void> {
     doc.text(text(`Commande : ${order.reference}`), pageWidth - margin, 37, { align: 'right' });
     doc.text(text(`Date : ${dateLabel}`), pageWidth - margin, 43, { align: 'right' });
     doc.setFont('helvetica', 'bold');
-    doc.text('N° commande client :', margin, 47);
-    doc.setDrawColor(rule[0], rule[1], rule[2]);
-    doc.line(margin + 33, 47, pageWidth - margin, 47);
+    doc.text('N° de commande client :', margin, 47);
+    const customerOrderNumber = order.customerOrderNumber?.trim();
+    if (customerOrderNumber) {
+      doc.setFont('helvetica', 'normal');
+      doc.text(text(customerOrderNumber), margin + 34, 47, { maxWidth: contentWidth - 34 });
+    } else {
+      doc.setDrawColor(rule[0], rule[1], rule[2]);
+      doc.line(margin + 34, 47, pageWidth - margin, 47);
+    }
   };
 
   drawHeader();

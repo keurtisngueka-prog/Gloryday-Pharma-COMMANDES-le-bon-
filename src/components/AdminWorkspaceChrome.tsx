@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowUpRight,
   Bell,
+  CalendarDays,
   CheckCircle2,
   Megaphone,
   Moon,
@@ -108,6 +109,7 @@ interface AdminWorkspaceOverviewProps {
   onOpenQuickEntry?: () => void;
   onCreateOrder: () => void;
   onOpenOrders: (order?: Order) => void;
+  onOpenCalendar: () => void;
   onOpenOrdersToConfirm: () => void;
   onOpenPayments: () => void;
   onOpenMessages: (conversationId?: string) => void;
@@ -139,6 +141,7 @@ export const AdminWorkspaceOverview: React.FC<AdminWorkspaceOverviewProps> = ({
   onOpenQuickEntry,
   onCreateOrder,
   onOpenOrders,
+  onOpenCalendar,
   onOpenOrdersToConfirm,
   onOpenPayments,
   onOpenMessages,
@@ -195,7 +198,10 @@ export const AdminWorkspaceOverview: React.FC<AdminWorkspaceOverviewProps> = ({
         <div className="admin-workspace-panel admin-workspace-queue">
           <div className="admin-workspace-panel-heading">
             <h2>À traiter maintenant</h2>
-            <button type="button" onClick={() => onOpenOrders()} className="admin-workspace-text-link">Toutes les commandes <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></button>
+            <div className="flex items-center gap-3">
+              <button type="button" onClick={onOpenCalendar} className="admin-workspace-text-link"><CalendarDays aria-hidden="true" className="h-3.5 w-3.5" /> Calendrier livraison</button>
+              <button type="button" onClick={() => onOpenOrders()} className="admin-workspace-text-link">Toutes les commandes <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></button>
+            </div>
           </div>
           {activeOrders.length ? (
             <div className="admin-workspace-order-list">

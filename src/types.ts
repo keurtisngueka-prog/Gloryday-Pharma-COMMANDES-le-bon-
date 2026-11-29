@@ -370,6 +370,8 @@ export interface OrderDraft {
 export interface Order {
   id: string;
   reference: string; // GP-2026-00001
+  /** Purchase order number supplied by the client, printed on the delivery note. */
+  customerOrderNumber?: string;
   idempotencyKey?: string;
   createdAt: string;
   userId?: string;

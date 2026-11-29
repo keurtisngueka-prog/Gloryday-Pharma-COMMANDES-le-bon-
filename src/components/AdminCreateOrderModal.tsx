@@ -67,6 +67,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const [error, setError] = useState('');
   const [addedLineMessage, setAddedLineMessage] = useState('');
   const [successOrder, setSuccessOrder] = useState<Order | null>(null);
+  const [successInvoice, setSuccessInvoice] = useState<InvoiceRecord | null>(null);
   const requestKey = useRef(createIdempotencyKey());
 
   const client = eligibleClients.find(candidate => candidate.id === clientId);
@@ -148,7 +149,12 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
     const saved = await api.updateOrderFinance(order.id, { invoices: [...(order.invoices || []), invoice] });
     onOrderCreated(saved);
     setSuccessOrder(saved);
-    await downloadInvoiceProjectPdf(saved, invoice);
+    setSuccessInvoice(invoice);
+    try {
+      await downloadInvoiceProjectPdf(saved, invoice);
+    } catch {
+      setError('La facture est enregistrée, mais son téléchargement automatique a échoué. Utilisez le bouton de téléchargement ci-dessous.');
+    }
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -173,6 +179,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
 
     setSaving(true);
     setError('');
+    let createdOrder: Order | null = null;
     try {
       const items: CartItem[] = lines.map(({ key: _key, ...line }) => line);
       const order = await api.createOrderForClient(client.id, {
@@ -182,17 +189,23 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         neighborhoodId: deliveryMode === 'retrait' ? undefined : neighborhoodId,
         notes: 'Commande créée par un collaborateur Gloryday.',
       }, items, requestKey.current);
+      createdOrder = order;
       onOrderCreated(order);
-      setSuccessOrder(order);
       if (documentChoice === 'facture') {
         if (order.hasQuoteItems || order.items.some(item => item.isQuote || item.isDeferredStock)) {
+          setSuccessOrder(order);
           setError('La commande est enregistrée, mais le stock ou le prix nécessite un devis. La proforma reste disponible ; la facture se fera après validation.');
           return;
         }
         await createInvoice(order);
+      } else {
+        setSuccessOrder(order);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'La commande n’a pas pu être enregistrée. Réessayez.');
+      setSuccessOrder(createdOrder);
+      setError(createdOrder
+        ? `La commande ${createdOrder.reference} est enregistrée, mais la facture n’a pas pu être créée. ${cause instanceof Error ? cause.message : 'Actualisez puis réessayez.'}`
+        : cause instanceof Error ? cause.message : 'La commande n’a pas pu être enregistrée. Réessayez.');
     } finally {
       setSaving(false);
     }
@@ -212,8 +225,14 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 bg-slate-50 px-5 py-4 sm:px-6">
           <div>
             <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-blue-700">Commandes clients</p>
-            <h2 id="admin-create-order-title" className="mt-1 text-lg font-black text-slate-950">Créer une proforma ou une facture</h2>
-            <p className="mt-1 text-xs text-slate-600">Choisissez une fiche client. Un compte de connexion n’est pas nécessaire pour enregistrer la proforma.</p>
+            <h2 id="admin-create-order-title" className="mt-1 text-lg font-black text-slate-950">
+              {documentChoice === 'facture' ? 'Créer une facture client' : 'Saisir une commande et préparer la proforma'}
+            </h2>
+            <p className="mt-1 text-xs text-slate-600">
+              {documentChoice === 'facture'
+                ? 'La commande est enregistrée puis facturée si les prix, le stock et vos droits sont valides.'
+                : 'Choisissez une fiche client et les produits. Un compte de connexion n’est pas nécessaire pour préparer la proforma.'}
+            </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-500 hover:bg-white hover:text-slate-900" aria-label="Fermer"><X className="h-5 w-5" /></button>
         </header>
@@ -221,13 +240,17 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         {successOrder ? (
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
-              <div className="flex items-center gap-2 font-bold"><CheckCircle2 className="h-5 w-5" />Commande enregistrée : {successOrder.reference}</div>
+              <div className="flex items-center gap-2 font-bold"><CheckCircle2 className="h-5 w-5" />{successInvoice ? `Facture ${successInvoice.number} créée` : `Commande enregistrée : ${successOrder.reference}`}</div>
               <p className="mt-1 text-sm">Client : {successOrder.customer.facilityName} · Total calculé : {formatMoney(successOrder.estimatedTotal)}</p>
               {successOrder.hasQuoteItems && <p className="mt-2 text-xs font-semibold text-amber-800">Certains articles nécessitent un devis ou un réapprovisionnement. Le PDF de commande reste disponible.</p>}
             </div>
             {error && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">{error}</p>}
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => { onViewOrderPdf?.(successOrder); onClose(); }} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800"><FileText className="h-4 w-4" />Ouvrir la proforma PDF</button>
+              {successInvoice ? (
+                <button type="button" onClick={() => void downloadInvoiceProjectPdf(successOrder, successInvoice)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900"><FileText className="h-4 w-4" />Télécharger la facture PDF</button>
+              ) : onViewOrderPdf && (
+                <button type="button" onClick={() => { onViewOrderPdf(successOrder); onClose(); }} className="inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900"><FileText className="h-4 w-4" />Ouvrir la proforma PDF</button>
+              )}
               <button type="button" onClick={handleWhatsApp} className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-900 hover:bg-emerald-100"><MessageCircle className="h-4 w-4" />Préparer WhatsApp</button>
               <button type="button" onClick={onClose} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">Terminer</button>
             </div>

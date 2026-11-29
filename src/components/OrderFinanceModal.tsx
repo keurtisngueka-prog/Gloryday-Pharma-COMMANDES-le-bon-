@@ -102,6 +102,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
 
   // Delivery Proof State
   const [selectedCourierId, setSelectedCourierId] = useState(order.courier?.courierId || '');
+  const [customerOrderNumber, setCustomerOrderNumber] = useState(order.customerOrderNumber || '');
   const [receivedByName, setReceivedByName] = useState(order.deliveryProof?.receivedBy || order.customer.contactName || '');
   const [signatureText, setSignatureText] = useState(order.deliveryProof?.signatureUrl || 'Émargé sur bon de livraison papier');
   const [photoProof, setPhotoProof] = useState(order.deliveryProof?.photoUrl || '');
@@ -114,6 +115,10 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
   useEffect(() => {
     setIncludeStampOnInvoice(false);
   }, [order.id]);
+
+  useEffect(() => {
+    setCustomerOrderNumber(order.customerOrderNumber || '');
+  }, [order.id, order.customerOrderNumber]);
 
   useEffect(() => {
     if (!canManageLogistics) return;
@@ -410,7 +415,18 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     setDownloadingDeliveryNote(true);
     setDeliveryNoteError('');
     try {
-      await downloadDeliveryNotePdf(order);
+      const normalizedCustomerOrderNumber = customerOrderNumber.trim();
+      const orderForDocument: Order = {
+        ...order,
+        customerOrderNumber: normalizedCustomerOrderNumber || undefined,
+      };
+      if (normalizedCustomerOrderNumber !== (order.customerOrderNumber || '')) {
+        if (!await saveUpdatedOrder(orderForDocument)) {
+          setDeliveryNoteError('Le numéro client n’a pas pu être enregistré. Le bon n’a pas été téléchargé.');
+          return;
+        }
+      }
+      await downloadDeliveryNotePdf(orderForDocument);
     } catch (error) {
       console.error('Impossible de générer le bon de livraison PDF:', error);
       setDeliveryNoteError(error instanceof Error ? error.message : 'Le bon de livraison PDF n’a pas pu être créé.');
@@ -426,6 +442,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
 
     const updatedOrder: Order = {
       ...order,
+      customerOrderNumber: customerOrderNumber.trim() || undefined,
       courier: courierFound ? {
         courierId: courierFound.id,
         name: courierFound.name,
@@ -927,6 +944,18 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 </div>
                 {deliveryNoteError && <p role="alert" className="mt-2 text-[11px] font-semibold text-rose-700">{deliveryNoteError}</p>}
               </div>
+              <label className="block text-xs font-semibold text-slate-700">
+                N° de commande client
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={customerOrderNumber}
+                  onChange={event => setCustomerOrderNumber(event.target.value)}
+                  placeholder="Ex. BC-2026-0148"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-50"
+                />
+                <span className="mt-1 block text-[10px] font-normal text-slate-500">Ce numéro sera imprimé sur le bon de livraison et conservé sur la commande.</span>
+              </label>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Sélectionner un coursier (annuaire configuré)

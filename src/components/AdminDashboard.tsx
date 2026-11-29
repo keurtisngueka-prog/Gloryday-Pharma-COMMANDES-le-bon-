@@ -59,6 +59,7 @@ import { StockLotsModule } from './StockLotsModule';
 import { SystemSettingsModule } from './SystemSettingsModule';
 import { StaffAccountsModule } from './StaffAccountsModule';
 import { StaffLogsRealtimeModule } from './StaffLogsRealtimeModule';
+import { AdminDeliveryCalendar } from './AdminDeliveryCalendar';
 const SalesMonthlyChart = React.lazy(() => import('./SalesMonthlyChart').then(module => ({ default: module.SalesMonthlyChart })));
 import { generateWhatsAppMessageForStage } from '../utils/whatsappNotifications';
 import type { CatalogImportPreviewResult } from '../utils/dataExport';
@@ -224,6 +225,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [createOrderInitialDocument, setCreateOrderInitialDocument] = useState<'bon' | 'facture'>('bon');
   const [discountModalOrder, setDiscountModalOrder] = useState<Order | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [ordersView, setOrdersView] = useState<'list' | 'calendar'>('list');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | 'to_confirm' | 'confirmed' | 'preparation' | 'delivered' | 'cancelled' | 'payment_review'>('all');
   const [financialFilter, setFinancialFilter] = useState<'all' | 'outstanding' | 'overdue'>('all');
   const [stockSearchQuery, setStockSearchQuery] = useState('');
@@ -472,6 +474,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     selectAdminTab('orders');
   };
 
+  const openDeliveryCalendar = () => {
+    setSearchQuery('');
+    setOrderStatusFilter('all');
+    setFinancialFilter('all');
+    setOrdersView('calendar');
+    selectAdminTab('orders');
+  };
+
   const openOrdersToConfirm = () => {
     setSearchQuery('');
     setFinancialFilter('all');
@@ -510,6 +520,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Helper counts
   const toConfirmCount = orders.filter(o => o.status === 'À confirmer').length;
+  const unreadAdminMessagesCount = notifications.filter(notification => notification.type === 'admin_message' && !notification.read).length;
   const inPreparationCount = orders.filter(o => o.status === 'En préparation').length;
   const outstandingOrders = orders.filter(order => order.status !== 'Annulée' && getOrderRemainingBalance(order) > 0);
   const overdueCollectionOrders = outstandingOrders.filter(isCollectionOverdue);
@@ -581,6 +592,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <MessageCircle className="w-3.5 h-3.5" />
             <span>Conversations avec les clients</span>
+            {unreadAdminMessagesCount > 0 && <span aria-label={`${unreadAdminMessagesCount} message(s) non lu(s)`} className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-amber-200 px-1.5 py-0.5 text-[10px] font-black text-amber-950">{unreadAdminMessagesCount > 99 ? '99+' : unreadAdminMessagesCount}</span>}
           </button>
         )}
         {hasPerm('stats_view') && <span className="admin-dashboard-nav-group-label admin-nav-group-overview">Pilotage</span>}
@@ -818,6 +830,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             onOpenQuickEntry={() => openCreateOrderModal('bon')}
             onCreateOrder={() => openCreateOrderModal('facture')}
             onOpenOrders={openOrderList}
+            onOpenCalendar={openDeliveryCalendar}
             onOpenOrdersToConfirm={openOrdersToConfirm}
             onOpenPayments={openPaymentReview}
             onOpenMessages={openMessages}
@@ -1031,6 +1044,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="Affichage des commandes" className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setOrdersView('list')}
+                  aria-pressed={ordersView === 'list'}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 font-bold transition-colors ${ordersView === 'list' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:bg-white'}`}
+                >
+                  <FileText className="h-3.5 w-3.5" /> Liste
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrdersView('calendar')}
+                  aria-pressed={ordersView === 'calendar'}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 font-bold transition-colors ${ordersView === 'calendar' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-white'}`}
+                >
+                  <Calendar className="h-3.5 w-3.5" /> Calendrier
+                </button>
+              </div>
               {hasPerm('orders_create_for_client') && (
                 <button type="button" onClick={() => setIsCreateOrderModalOpen(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-3 py-2 text-xs font-bold text-white hover:bg-blue-800">
                   <Plus className="h-4 w-4" />Créer pour un client
@@ -1143,6 +1174,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>}
 
+          {ordersView === 'calendar' && (
+            <AdminDeliveryCalendar
+              orders={filteredOrders}
+              onOpenOrder={(order) => {
+                setSearchQuery(order.reference);
+                setOrderStatusFilter('all');
+                setFinancialFilter('all');
+                setOrdersView('list');
+              }}
+            />
+          )}
+
+          {ordersView === 'list' && <>
           {/* Compact dispatch overview: one courier per delivery, with reusable couriers across orders. */}
           <section className="p-4 sm:p-5 border-b border-slate-100 bg-white" aria-label="Organisation des livreurs">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3">
@@ -1453,6 +1497,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               })
             )}
           </div>
+          </>}
           {isCreateOrderModalOpen && hasPerm('orders_create_for_client') && (
             <AdminCreateOrderModal
               clients={clients}

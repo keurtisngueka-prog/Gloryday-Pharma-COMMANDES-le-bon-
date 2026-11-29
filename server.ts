@@ -5760,6 +5760,20 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'La liste des documents ou des paiements est invalide.' });
       return;
     }
+    if (body.customerOrderNumber !== undefined) {
+      if (body.customerOrderNumber !== null && typeof body.customerOrderNumber !== 'string') {
+        res.status(400).json({ error: 'Le numéro de commande client est invalide.' });
+        return;
+      }
+      const customerOrderNumber = typeof body.customerOrderNumber === 'string'
+        ? body.customerOrderNumber.trim().slice(0, 100) || undefined
+        : undefined;
+      if (!sameValue(customerOrderNumber, order.customerOrderNumber) && !hasPermission('logistics_manage')) {
+        res.status(403).json({ error: 'Vous ne pouvez pas modifier le numéro de commande client.' });
+        return;
+      }
+      order.customerOrderNumber = customerOrderNumber;
+    }
     if (body.invoiceCorrection !== undefined) {
       if (Object.keys(body).length !== 1 || (!hasPermission('orders_invoice_correct') && !hasPermission('orders_finance_manage'))) {
         res.status(403).json({ error: 'Vous n’avez pas le droit de corriger une facture émise.' });
