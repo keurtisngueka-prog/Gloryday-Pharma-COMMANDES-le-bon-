@@ -18,6 +18,7 @@ import {
 } from './src/utils/volumeDiscount.js';
 import { FREE_DELIVERY_THRESHOLD_FCFA, getOrderPaidAmount, getOrderRemainingBalance } from './src/utils/orderFinance.js';
 import { getInvoiceReadyLineItems, getOrderBillingTotal, getInvoiceReadyTotal } from './src/utils/orderFulfillment.js';
+import { inferProductBrand, inferProductManufacturer } from './src/utils/productBrandMetadata.js';
 import { calculateInvoiceTaxAmounts, INVOICE_TVA_RATE } from './src/utils/invoiceTax.js';
 import { ALL_CONFIGURABLE_PERMISSIONS, getDefaultStaffPermissions, normalizeStaffPermissions } from './src/permissions.js';
 import {
@@ -87,6 +88,15 @@ function appendOrderTimelineEvent(
   if (events.some((saved) => saved.id === id)) return;
   events.push({ ...event, id });
   order.timelineEvents = events.slice(-100);
+}
+
+function isHttpProductUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1331,10 +1341,28 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(409).json({ error: 'Cette référence catalogue est déjà utilisée.' });
       return;
     }
+    const imageUrl = typeof productData.image === 'string' ? productData.image.trim() : '';
+    const imageSourceUrl = typeof productData.imageSourceUrl === 'string' ? productData.imageSourceUrl.trim() : '';
+    if ((imageUrl && !isHttpProductUrl(imageUrl)) || (imageSourceUrl && !isHttpProductUrl(imageSourceUrl))) {
+      res.status(400).json({ error: 'La photo et sa source doivent être des liens web valides.' });
+      return;
+    }
+    const productName = typeof productData.name === 'string' && productData.name.trim()
+      ? productData.name.trim().slice(0, 255)
+      : 'Nouveau Produit Médical';
+    const brand = typeof productData.brand === 'string'
+      ? productData.brand.trim().slice(0, 80) || undefined
+      : inferProductBrand(productName);
     const newProduct: Product = {
       id: productData.id || `prod-${Date.now()}`,
-      reference: productReference || undefined,
-      name: productData.name || 'Nouveau Produit Médical',
+      reference: productReference,
+      name: productName,
+      brand,
+      manufacturer: typeof productData.manufacturer === 'string'
+        ? productData.manufacturer.trim().slice(0, 160) || undefined
+        : inferProductManufacturer(productName, brand),
+      supplier: typeof productData.supplier === 'string' ? productData.supplier.trim().slice(0, 160) || undefined : undefined,
+      imageSourceUrl: imageSourceUrl.slice(0, 500) || undefined,
       category: productData.category || 'Consommables médicaux',
       subcategory: productData.subcategory,
       specialty: productData.specialty,
@@ -1343,11 +1371,13 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         ? productData.variants
         : [{ label: 'Boîte standard', price: 7500 }],
       status: canAdjustStock && productData.status === 'rupture' ? 'rupture' : 'disponible',
-      image: productData.image,
-      thumbnailUrl: productData.thumbnailUrl || productData.image,
+      image: imageUrl || undefined,
+      thumbnailUrl: productData.thumbnailUrl || imageUrl || undefined,
       pdfNoticeUrl: productData.pdfNoticeUrl,
       pdfNoticeName: productData.pdfNoticeName,
       description: productData.description,
+      modeOfOperation: typeof productData.modeOfOperation === 'string' ? productData.modeOfOperation.trim().slice(0, 4000) || undefined : undefined,
+      packagingNeedsReview: productData.packagingNeedsReview === true,
       isPromotion: productData.isPromotion,
       originalPrice: productData.originalPrice,
       discountPercentage: productData.discountPercentage,
@@ -1393,9 +1423,18 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       id?: string;
       reference?: string;
       name: string;
+      brand?: string;
+      manufacturer?: string;
+      supplier?: string;
+      image?: string;
+      imageSourceUrl?: string;
+      pdfNoticeUrl?: string;
+      pdfNoticeName?: string;
       category?: string;
       subcategory?: string;
       description?: string;
+      modeOfOperation?: string;
+      packagingNeedsReview?: boolean;
       status?: 'disponible' | 'rupture';
       stock?: number;
       alertThreshold?: number;
@@ -1414,9 +1453,31 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 255) : '';
       const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 64) : '';
       const reference = typeof raw.reference === 'string' ? raw.reference.trim() : '';
-      if (!name || (id && !/^[A-Za-z0-9_:-]+$/.test(id)) || reference.length > 40) {
+      const brand = typeof raw.brand === 'string' ? raw.brand.trim() : undefined;
+      const manufacturer = typeof raw.manufacturer === 'string' ? raw.manufacturer.trim() : undefined;
+      const supplier = typeof raw.supplier === 'string' ? raw.supplier.trim() : undefined;
+      const image = typeof raw.image === 'string' ? raw.image.trim() : undefined;
+      const imageSourceUrl = typeof raw.imageSourceUrl === 'string' ? raw.imageSourceUrl.trim() : undefined;
+      const pdfNoticeUrl = typeof raw.pdfNoticeUrl === 'string' ? raw.pdfNoticeUrl.trim() : undefined;
+      const pdfNoticeName = typeof raw.pdfNoticeName === 'string' ? raw.pdfNoticeName.trim() : undefined;
+      const modeOfOperation = typeof raw.modeOfOperation === 'string' ? raw.modeOfOperation.trim() : undefined;
+      if (!name || (id && !/^[A-Za-z0-9_:-]+$/.test(id)) || reference.length > 40 || (brand && brand.length > 80) ||
+          (manufacturer && manufacturer.length > 160) || (supplier && supplier.length > 160) || (image && image.length > 2000) || (imageSourceUrl && imageSourceUrl.length > 500) ||
+          (pdfNoticeUrl && pdfNoticeUrl.length > 2000) || (pdfNoticeName && pdfNoticeName.length > 255) ||
+          (modeOfOperation && modeOfOperation.length > 4000)) {
         res.status(400).json({ error: `Nom, identifiant ou référence invalide à la ligne ${index + 1}.` });
         return;
+      }
+      for (const [label, url] of [['image', image], ['source', imageSourceUrl], ['notice', pdfNoticeUrl]] as const) {
+        if (!url) continue;
+        try {
+          const parsedSource = new URL(url);
+          if (parsedSource.protocol !== 'https:' && parsedSource.protocol !== 'http:') throw new Error('URL invalide');
+        } catch {
+          const prefix = label === 'image' ? 'L’image' : label === 'notice' ? 'La notice PDF' : 'La source de la photo';
+          res.status(400).json({ error: `${prefix} n’est pas une URL valide à la ligne ${index + 1}.` });
+          return;
+        }
       }
       const key = id ? `id:${id.toLowerCase()}` : `name:${name.toLocaleLowerCase('fr')}`;
       if (seenKeys.has(key)) {
@@ -1473,9 +1534,18 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         ...(id ? { id } : {}),
         ...(reference ? { reference } : {}),
         name,
+        ...(brand !== undefined ? { brand: brand || undefined } : {}),
+        ...(manufacturer !== undefined ? { manufacturer: manufacturer || undefined } : {}),
+        ...(supplier !== undefined ? { supplier: supplier || undefined } : {}),
+        ...(image !== undefined ? { image: image || undefined } : {}),
+        ...(imageSourceUrl !== undefined ? { imageSourceUrl: imageSourceUrl || undefined } : {}),
+        ...(pdfNoticeUrl !== undefined ? { pdfNoticeUrl: pdfNoticeUrl || undefined } : {}),
+        ...(pdfNoticeName !== undefined ? { pdfNoticeName: pdfNoticeName || undefined } : {}),
         ...(typeof raw.category === 'string' && raw.category.trim() ? { category: raw.category.trim().slice(0, 128) } : {}),
         ...(typeof raw.subcategory === 'string' ? { subcategory: raw.subcategory.trim().slice(0, 128) } : {}),
         ...(typeof raw.description === 'string' ? { description: raw.description.slice(0, 4_000) } : {}),
+        ...(modeOfOperation !== undefined ? { modeOfOperation } : {}),
+        ...(typeof raw.packagingNeedsReview === 'boolean' ? { packagingNeedsReview: raw.packagingNeedsReview } : {}),
         ...(raw.status === 'disponible' || raw.status === 'rupture' ? { status: raw.status } : {}),
         ...(stock !== undefined ? { stock: Math.round(stock) } : {}),
         ...(alertThreshold !== undefined ? { alertThreshold: Math.round(alertThreshold) } : {}),
@@ -1512,15 +1582,25 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         res.status(409).json({ error: `La référence « ${item.reference} » est déjà attribuée au produit « ${duplicateReference.name} ».` });
         return;
       }
+      const resolvedReference = item.reference || existing?.reference || nextProductReference(nextProducts);
       const stock = item.stock ?? (existing ? (getTrackedProductStock(existing) ?? 0) : 0);
       const product: Product = enrichProductWithStockState({
         ...(existing || {} as Product),
         id: existing?.id || item.id || `prod-${randomUUID()}`,
-        ...(item.reference ? { reference: item.reference } : {}),
+        reference: resolvedReference,
         name: item.name,
+        ...(item.brand !== undefined ? { brand: item.brand || undefined } : existing?.brand ? { brand: existing.brand } : { brand: inferProductBrand(item.name) }),
+        ...(item.manufacturer !== undefined ? { manufacturer: item.manufacturer || undefined } : existing?.manufacturer ? { manufacturer: existing.manufacturer } : { manufacturer: inferProductManufacturer(item.name, item.brand || existing?.brand) }),
+        ...(item.supplier !== undefined ? { supplier: item.supplier || undefined } : existing?.supplier ? { supplier: existing.supplier } : {}),
+        ...(item.image !== undefined ? { image: item.image || undefined, thumbnailUrl: item.image || undefined } : existing?.image ? { image: existing.image } : {}),
+        ...(item.imageSourceUrl !== undefined ? { imageSourceUrl: item.imageSourceUrl || undefined } : existing?.imageSourceUrl ? { imageSourceUrl: existing.imageSourceUrl } : {}),
+        ...(item.pdfNoticeUrl !== undefined ? { pdfNoticeUrl: item.pdfNoticeUrl || undefined } : existing?.pdfNoticeUrl ? { pdfNoticeUrl: existing.pdfNoticeUrl } : {}),
+        ...(item.pdfNoticeName !== undefined ? { pdfNoticeName: item.pdfNoticeName || undefined } : existing?.pdfNoticeName ? { pdfNoticeName: existing.pdfNoticeName } : {}),
         category: item.category || existing?.category || 'Consommables médicaux',
         ...(item.subcategory !== undefined ? { subcategory: item.subcategory || undefined } : {}),
         ...(item.description !== undefined ? { description: item.description || undefined } : {}),
+        ...(item.modeOfOperation !== undefined ? { modeOfOperation: item.modeOfOperation || undefined } : {}),
+        packagingNeedsReview: item.packagingNeedsReview ?? existing?.packagingNeedsReview ?? true,
         variants: item.variants?.length ? item.variants : existing?.variants?.length ? existing.variants : [{ label: 'Boîte standard', price: 0 }],
         status: item.status || existing?.status || 'disponible',
         ...(item.isPromotion !== undefined ? { isPromotion: item.isPromotion } : {}),
@@ -1607,15 +1687,26 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       lowStockAlertThreshold: _ignoredLowStockAlertThreshold,
       ...productFields
     } = req.body || {};
-    const productReference = typeof req.body?.reference === 'string' ? req.body.reference.trim().slice(0, 40) : '';
-    if (productReference && store.products.some((product) => product.id !== id && product.reference?.toLocaleLowerCase('fr') === productReference.toLocaleLowerCase('fr'))) {
+    const requestedReference = typeof req.body?.reference === 'string' ? req.body.reference.trim().slice(0, 40) : '';
+    const productReference = requestedReference || previousProduct.reference || nextProductReference(store.products, id);
+    if (store.products.some((product) => product.id !== id && product.reference?.trim().toLocaleLowerCase('fr') === productReference.toLocaleLowerCase('fr'))) {
       res.status(409).json({ error: 'Cette référence catalogue est déjà utilisée.' });
       return;
+    }
+    for (const [label, value] of [['photo', req.body?.image], ['source de la photo', req.body?.imageSourceUrl]] as const) {
+      if (typeof value === 'string' && value.trim() && !isHttpProductUrl(value.trim())) {
+        res.status(400).json({ error: `Le lien de la ${label} doit être une URL web valide.` });
+        return;
+      }
     }
     const merged: Product = {
       ...previousProduct,
       ...productFields,
-      reference: req.body?.reference === undefined ? previousProduct.reference : productReference || undefined,
+      reference: productReference,
+      brand: typeof req.body?.brand === 'string' ? req.body.brand.trim().slice(0, 80) || undefined : previousProduct.brand,
+      manufacturer: typeof req.body?.manufacturer === 'string' ? req.body.manufacturer.trim().slice(0, 160) || undefined : previousProduct.manufacturer,
+      supplier: typeof req.body?.supplier === 'string' ? req.body.supplier.trim().slice(0, 160) || undefined : previousProduct.supplier,
+      imageSourceUrl: typeof req.body?.imageSourceUrl === 'string' ? req.body.imageSourceUrl.trim().slice(0, 500) || undefined : previousProduct.imageSourceUrl,
       ...(canAdjustStock && req.body?.status !== undefined ? { status: req.body.status } : {}),
       ...(canAdjustStock && req.body?.alertThreshold !== undefined ? { alertThreshold: req.body.alertThreshold } : {}),
       ...(canAdjustStock && req.body?.lowStockAlertThreshold !== undefined ? { lowStockAlertThreshold: req.body.lowStockAlertThreshold } : {}),
@@ -2467,7 +2558,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       return;
     }
     await recordLoginFailure(registrationKey);
-    const { phone, email, companyPhone, invoiceName, directorName, facilityName, contactName, facilityType, facilityTypeOther, password, city, neighborhoodId, neighborhoodName, deliveryInstructions, deliveryAddress, coordinates, avatarUrl: rawAvatarUrl } = req.body || {};
+    const { phone, email, companyPhone, invoiceName, directorName, contactName, jobTitle, facilityName, facilityType, facilityTypeOther, password, city, neighborhoodId, neighborhoodName, deliveryInstructions, deliveryAddress, coordinates, avatarUrl: rawAvatarUrl } = req.body || {};
     const cleanPhone = normalizePhone(String(phone || ''));
     const cleanCompanyPhone = normalizePhone(String(companyPhone || ''));
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -2556,6 +2647,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       directorName: matchedClientRecord?.directorName || (typeof directorName === 'string' ? directorName.trim().slice(0, 120) || undefined : undefined),
       facilityName: matchedClientRecord?.facilityName || cleanFacilityName,
       contactName: matchedClientRecord?.contactName || (contactName ? String(contactName).trim().slice(0, 120) : 'Responsable Approvisionnement'),
+      jobTitle: ['directeur', 'docteur', 'charge_commandes', 'pharmacien', 'autre'].includes(String(jobTitle)) ? jobTitle : undefined,
       facilityType: matchedClientRecord?.facilityType || facilityType || 'Clinique',
       facilityTypeOther: matchedClientRecord?.facilityTypeOther || (facilityTypeOther ? String(facilityTypeOther).slice(0, 120) : undefined),
       role: 'client',
@@ -2706,6 +2798,14 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     }
     if (has('contactName')) {
       updatedUser.contactName = cleanProfileText(body.contactName, 120) || undefined;
+    }
+    if (has('jobTitle')) {
+      const allowedJobTitles: NonNullable<User['jobTitle']>[] = ['directeur', 'docteur', 'charge_commandes', 'pharmacien', 'autre'];
+      if (!allowedJobTitles.includes(body.jobTitle as NonNullable<User['jobTitle']>)) {
+        res.status(400).json({ error: 'Choisissez une fonction valide pour le responsable.' });
+        return;
+      }
+      updatedUser.jobTitle = body.jobTitle as NonNullable<User['jobTitle']>;
     }
     if (has('directorName')) {
       updatedUser.directorName = cleanProfileText(body.directorName, 120) || undefined;

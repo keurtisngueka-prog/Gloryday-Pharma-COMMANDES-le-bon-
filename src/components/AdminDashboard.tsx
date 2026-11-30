@@ -24,6 +24,9 @@ import {
   Layers,
   MapPin,
   Calendar,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Check,
   Settings,
   Megaphone,
@@ -35,14 +38,18 @@ import {
   FileSpreadsheet,
   Upload
 } from 'lucide-react';
-import { Order, OrderStatus, AdminStats, Pack, Product, User, AppRole, DeliveryStage, AppNotification, VolumeDiscountSettings, StaffPermission, PaymentTerms, ClientAccountStatus, ClientRecord } from '../types';
+import { Order, OrderStatus, AdminStats, Pack, Product, User, AppRole, DeliveryStage, AppNotification, VolumeDiscountSettings, StaffPermission, PaymentTerms, ClientAccountStatus, ClientRecord, CommercialQuote } from '../types';
 import { api } from '../api';
 import { getActiveVolumeDiscountSettings, setActiveVolumeDiscountSettings } from '../utils/volumeDiscount';
+import { isProductPromoted } from '../utils/productPromotions';
+import { getProductBrand } from '../utils/productBrandMetadata';
+import { ProductImage, hasKnownProductBrand } from './ProductImage';
 import { formatCollectionDueDate, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
 import { matchesProductSearch } from '../utils/search';
 import { ProductFormModal } from './ProductFormModal';
 import { StockReceiptModal } from './StockReceiptModal';
 import { BestClientsModule } from './BestClientsModule';
+const CommercialQuotesModule = React.lazy(() => import('./CommercialQuotesModule').then(module => ({ default: module.CommercialQuotesModule })));
 import { DirectMessagingModal } from './DirectMessagingModal';
 import { ClientAnnouncementModal } from './ClientAnnouncementModal';
 import { AdminPacksModule } from './AdminPacksModule';
@@ -79,7 +86,7 @@ const hasValidOrderCoordinates = (order: Order): boolean => {
 const hasConfirmedOrderGps = (order: Order): boolean =>
   hasValidOrderCoordinates(order) && order.customer.coordinates?.source === 'checkout';
 
-export type AdminSubTab = 'kpi' | 'orders' | 'packs' | 'stock' | 'lots' | 'movements' | 'clients' | 'stats-achats' | 'receivables' | 'finance' | 'messages' | 'logs' | 'audit' | 'settings' | 'staff' | 'export-deploy';
+export type AdminSubTab = 'kpi' | 'orders' | 'quotes' | 'clients' | 'prospecting' | 'packs' | 'stock' | 'lots' | 'movements' | 'stats-achats' | 'receivables' | 'finance' | 'messages' | 'logs' | 'audit' | 'settings' | 'staff' | 'export-deploy';
 
 interface AdminDashboardProps {
   stats: AdminStats | null;
@@ -87,6 +94,7 @@ interface AdminDashboardProps {
   packs: Pack[];
   products: Product[];
   clients: any[];
+  quotes: CommercialQuote[];
   currentUser: User;
   notifications?: AppNotification[];
   onOpenNotifications?: () => void;
@@ -105,6 +113,7 @@ interface AdminDashboardProps {
   onToggleProductStock: (productId: string, currentStatus: 'disponible' | 'rupture') => Promise<void>;
   onUpdateProductStock?: (productId: string, quantityAvailable: number, status?: 'disponible' | 'rupture') => Promise<void>;
   onRefresh: () => void;
+  onRefreshQuotes: () => void;
   defaultSubTab?: AdminSubTab;
   onOpenDeliveryModal?: (order: Order) => void;
   onOpenFinanceModal?: (order: Order) => void;
@@ -118,6 +127,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   packs,
   products,
   clients,
+  quotes,
   currentUser,
   notifications = [],
   onOpenNotifications,
@@ -136,6 +146,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onToggleProductStock,
   onUpdateProductStock,
   onRefresh,
+  onRefreshQuotes,
   defaultSubTab = 'kpi',
   onOpenDeliveryModal,
   onOpenFinanceModal,
@@ -191,6 +202,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const canManagePurchasePrice = hasPerm('stock_costs_manage') || hasPerm('catalog_stock');
   const isGestionnaire = canManageCatalog || canViewCatalog || canViewStock || canReceiveStock || canAdjustStock || canManageStockAvailability || canViewStockCosts || hasPerm('settings_manage');
   const canViewClients = hasPerm('clients_view') || hasPerm('clients_manage') || hasPerm('clients_credit_manage');
+  const canViewQuotes = hasPerm('quotes_view') || hasPerm('quotes_manage');
   const canManageClients = hasPerm('clients_manage');
   const canManageClientCredit = hasPerm('clients_credit_manage');
   const canManageCampaigns = hasPerm('campaigns_manage');
@@ -200,6 +212,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const availableSubTabs: AdminSubTab[] = [
     ...(hasPerm('stats_view') ? ['kpi', 'stats-achats'] as AdminSubTab[] : []),
     ...(canViewOrders ? ['orders'] as AdminSubTab[] : []),
+    ...(canViewQuotes ? ['quotes'] as AdminSubTab[] : []),
+    ...(canViewClients ? ['prospecting'] as AdminSubTab[] : []),
     ...(canManagePacks ? ['packs'] as AdminSubTab[] : []),
     ...(isGestionnaire ? ['stock'] as AdminSubTab[] : []),
     ...(canViewStock ? ['lots', 'movements'] as AdminSubTab[] : []),
@@ -212,7 +226,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     ...(isSuperAdmin ? ['staff', 'export-deploy'] as AdminSubTab[] : []),
   ];
 
-  const [activeTab, setActiveTab] = useState<AdminSubTab>(defaultSubTab);
+  const permissionsSignature = currentUser.permissions?.join('|') || currentUser.role;
+  const resolvedDefaultSubTab = availableSubTabs.includes(defaultSubTab)
+    ? defaultSubTab
+    : availableSubTabs[0] || 'kpi';
+  const [activeTab, setActiveTab] = useState<AdminSubTab>(resolvedDefaultSubTab);
+  useEffect(() => {
+    if (availableSubTabs.length === 0) return;
+
+    // Keep the in-page dashboard tab aligned with the app route. This matters
+    // for the fixed mobile tabs and for collaborators who don't have KPI access.
+    if (activeTab !== resolvedDefaultSubTab) setActiveTab(resolvedDefaultSubTab);
+    if (defaultSubTab !== resolvedDefaultSubTab) onActiveSectionChange?.(resolvedDefaultSubTab);
+  }, [activeTab, defaultSubTab, resolvedDefaultSubTab, permissionsSignature, currentUser.role]);
   const [focusedMessageConversationId, setFocusedMessageConversationId] = useState<string | undefined>();
   const selectAdminTab = (tab: AdminSubTab) => {
     setActiveTab(tab);
@@ -580,7 +606,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <img src="/gloryday-emblem-transparent.png" alt="" />
           <span><strong>GLORYDAY</strong><small>PHARMA · GABON</small></span>
         </div>
-        {hasPerm('messages_view') && <span className="admin-dashboard-nav-group-label admin-nav-group-relation">Ventes & relation client</span>}
+        {(hasPerm('messages_view') || canViewQuotes || canViewClients) && <span className="admin-dashboard-nav-group-label admin-nav-group-relation">Ventes & relation client</span>}
+        {canViewQuotes && (
+          <button
+            type="button"
+            aria-current={activeTab === 'quotes' ? 'page' : undefined}
+            onClick={() => selectAdminTab('quotes')}
+            className={`admin-nav-quotes py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+              activeTab === 'quotes' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Devis commerciaux</span>
+          </button>
+        )}
+        {canViewClients && (
+          <button
+            type="button"
+            aria-current={activeTab === 'prospecting' ? 'page' : undefined}
+            onClick={() => selectAdminTab('prospecting')}
+            className={`admin-nav-prospecting py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+              activeTab === 'prospecting' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            <span>Prospection & relances</span>
+          </button>
+        )}
         {hasPerm('messages_view') && (
           <button
             type="button"
@@ -601,11 +653,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('kpi')}
             className={`admin-nav-overview py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'kpi' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'kpi' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>Vue d'ensemble & KPIs</span>
+            <span>Vue d’ensemble et indicateurs</span>
           </button>
         )}
         {canViewOrders && (
@@ -613,13 +665,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('orders')}
             className={`admin-nav-orders py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'orders' ? 'bg-[#0d44e8] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'orders' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Truck className="w-3.5 h-3.5" />
             <span>Commandes & Expéditions</span>
             <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'orders' ? 'bg-white text-[#0d44e8]' : 'bg-slate-200 text-slate-700'
+              activeTab === 'orders' ? 'bg-white text-emerald-900' : 'bg-slate-200 text-slate-700'
             }`}>
               {orders.length}
             </span>
@@ -634,7 +686,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             aria-current={activeTab === 'clients' ? 'page' : undefined}
             onClick={() => selectAdminTab('clients')}
             className={`admin-nav-clients py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'clients' ? 'bg-purple-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'clients' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -647,13 +699,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('packs')}
             className={`admin-nav-packs py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'packs' ? 'bg-indigo-700 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'packs' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Packs médicaux</span>
             <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'packs' ? 'bg-white text-indigo-800' : 'bg-slate-200 text-slate-700'
+              activeTab === 'packs' ? 'bg-white text-emerald-900' : 'bg-slate-200 text-slate-700'
             }`}>
               {packs.length}
             </span>
@@ -664,7 +716,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('stock')}
             className={`admin-nav-stock py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'stock' ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'stock' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Package className="w-3.5 h-3.5" />
@@ -681,7 +733,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('lots')}
             className={`admin-nav-lots py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'lots' ? 'bg-amber-700 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'lots' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -700,7 +752,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('movements')}
             className={`admin-nav-movements py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'movements' ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'movements' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -713,11 +765,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('stats-achats')}
             className={`admin-nav-stats py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'stats-achats' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'stats-achats' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>Historique & Stats Achats Clients</span>
+          <span>Historique des achats clients</span>
           </button>
         )}
         {canManageReceivables && (
@@ -725,7 +777,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('receivables')}
             className={`admin-nav-receivables py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'receivables' ? 'bg-rose-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'receivables' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <CreditCard className="w-3.5 h-3.5" />
@@ -750,11 +802,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('logs')}
             className={`admin-nav-logs py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'logs' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'logs' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Activity className={`w-3.5 h-3.5 ${activeTab === 'logs' ? 'text-emerald-400' : 'text-emerald-600'}`} />
-            <span>Logs</span>
+            <span>Journal en direct</span>
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Flux temps réel actif" />
           </button>
         )}
@@ -763,11 +815,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('audit')}
             className={`admin-nav-audit py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'audit' ? 'bg-indigo-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'audit' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Journal d'Audit</span>
+            <span>Journal d’audit</span>
           </button>
         )}
         {isSuperAdmin && (
@@ -775,7 +827,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('staff')}
             className={`admin-nav-staff py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'staff' ? 'bg-purple-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'staff' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -787,7 +839,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('settings')}
             className={`admin-nav-settings py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'settings' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'settings' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Settings className="w-3.5 h-3.5" />
@@ -799,7 +851,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => selectAdminTab('export-deploy')}
             className={`admin-nav-export py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-              activeTab === 'export-deploy' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              activeTab === 'export-deploy' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Database className="w-3.5 h-3.5" />
@@ -809,9 +861,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </nav>
 
       <main id="admin-dashboard-main" className="admin-dashboard-main admin-workspace-main min-w-0 space-y-5 scroll-mt-32 sm:scroll-mt-36">
-      {availableSubTabs.length === 0 && !canManageCampaigns && (
+      {availableSubTabs.length === 0 && (
         <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          Aucun accès opérationnel n’est attribué à ce compte. Demandez au Super Admin de régler vos droits.
+          <p className="font-bold">Aucune rubrique opérationnelle n’est encore accessible.</p>
+          <p className="mt-1">{canManageCampaigns
+            ? 'Votre accès permet de gérer les campagnes depuis le bouton « Campagne » en haut de page. Demandez au Super Admin les rubriques dont vous avez besoin.'
+            : 'Demandez au Super Admin d’ajouter les droits nécessaires à votre rôle.'}</p>
         </div>
       )}
 
@@ -1741,21 +1796,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 const currentQty = p.quantityAvailable ?? p.stockQuantity ?? 0;
                 const draftQty = stockDrafts[p.id] !== undefined ? stockDrafts[p.id] : String(currentQty);
                 const isQuoteOnly = p.isQuote || p.variants.every(v => v.price === 0);
+                const productBrand = getProductBrand(p);
                 return (
                   <div key={p.id} className="dashboard-row-interactive p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center overflow-hidden shrink-0 border border-slate-200">
-                        {p.thumbnailUrl || p.image ? (
-                          <img src={p.thumbnailUrl || p.image} alt={p.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <Package className="w-5 h-5 text-slate-400" />
-                        )}
-                      </div>
+                      <ProductImage
+                        product={p}
+                        src={p.thumbnailUrl || p.image}
+                        className="w-10 h-10 rounded-xl shrink-0 border border-slate-200"
+                      />
                       <div className="min-w-0">
                         <h4 className="font-bold text-slate-900 truncate">{p.name}</h4>
                         <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                          {productBrand && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-800">Marque : {productBrand}</span>}
+                          {p.supplier && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Fournisseur : {p.supplier}</span>}
                           {p.reference && <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-800">Réf. {p.reference}</span>}
+                          {isProductPromoted(p) && <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-black text-rose-700">PROMOTION</span>}
                           <span className="text-[11px] text-slate-500">{p.category} · {p.variants.length} variante(s)</span>
+                          {!p.modeOfOperation?.trim() && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Mode d’utilisation à compléter</span>}
+                          {!p.pdfNoticeUrl && <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">Notice PDF absente</span>}
+                          {!(p.image || p.thumbnailUrl) && hasKnownProductBrand(p) && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Photo fabricant à ajouter</span>}
+                          {p.packagingNeedsReview && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Conditionnement à confirmer</span>}
+                          {p.stockCountStatus === 'not_recorded' && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Stock non renseigné dans l’inventaire</span>}
+                          {p.inventoryStockEntries?.some((entry) => entry.expiryYear || entry.expiryRaw) && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Date de péremption à préciser</span>}
                           {canViewStockCosts && (p.purchasePriceVerified === true && Number(p.purchasePrice) > 0 ? (
                             Number(p.variants[0]?.price) > 0 ? (
                               <span className="text-[11px] font-semibold text-amber-800">
@@ -1919,8 +1982,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {activeTab === 'messages' && hasPerm('messages_view') && (
         <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Chargement des messages…</div>}>
-          <StaffMessagesModule clients={clients} canSend={hasPerm('messages_send')} initialConversationId={focusedMessageConversationId} />
+          <StaffMessagesModule
+            clients={clients}
+            canSend={hasPerm('messages_send')}
+            initialConversationId={focusedMessageConversationId}
+            onOpenRelatedOrder={canViewOrders ? (reference) => {
+              setSearchQuery(reference);
+              selectAdminTab('orders');
+            } : undefined}
+          />
         </React.Suspense>
+      )}
+
+      {activeTab === 'quotes' && canViewQuotes && (
+        <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Chargement des devis…</div>}>
+          <CommercialQuotesModule
+            quotes={quotes}
+            assignedClients={clients}
+            products={products}
+            currentCommercial={currentUser}
+            onRefreshQuotes={onRefreshQuotes}
+          />
+        </React.Suspense>
+      )}
+
+      {activeTab === 'prospecting' && canViewClients && (
+        <div key="tab-prospecting" className="dashboard-tab-enter space-y-4">
+          <div>
+            <p className="admin-workspace-eyebrow">RELATION CLIENT</p>
+            <h1 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">Prospection et relances</h1>
+            <p className="mt-1 text-sm text-slate-600">Retrouvez les établissements à contacter et l’historique des échanges.</p>
+          </div>
+          <BestClientsModule
+            clients={clients}
+            orders={orders}
+            commercials={[]}
+            canSendMessages={hasPerm('messages_send')}
+            onRefreshClients={onRefresh}
+            onOpenMessageModal={hasPerm('messages_send') ? (client) => {
+              setTargetMessageClient(client);
+              setIsMessageModalOpen(true);
+            } : undefined}
+            onViewOrderPdf={onViewOrderPdf}
+          />
+        </div>
       )}
 
       {/* 7. TAB 5: CLIENTS & CONTACTS */}
@@ -2227,6 +2332,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onClose={() => { setIsProductModalOpen(false); setEditingProduct(null); }}
           onSuccess={(prod: Product) => { onProductSaved(prod); setIsProductModalOpen(false); }}
           initialProduct={editingProduct || undefined}
+          supplierOptions={products.map((product) => product.supplier).filter((supplier): supplier is string => Boolean(supplier?.trim()))}
           canManageStock={canAdjustStock}
           canManagePurchasePrice={canManagePurchasePrice}
         />

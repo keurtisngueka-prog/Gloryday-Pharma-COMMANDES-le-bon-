@@ -2012,7 +2012,7 @@ export class SupabaseStorePersistence {
       facility_name: user.facilityName || 'Direction Gloryday Pharma',
       contact_name: user.contactName || null,
       facility_type: user.facilityType || 'Clinique',
-      job_title: ['directeur', 'docteur', 'charge_commandes'].includes(String(user.jobTitle)) ? user.jobTitle : null,
+      job_title: ['directeur', 'docteur', 'charge_commandes', 'pharmacien', 'autre'].includes(String(user.jobTitle)) ? user.jobTitle : null,
       director_approval_status: user.directorApprovalStatus || 'none',
       role: user.role,
       is_active: user.accountStatus ? user.accountStatus === 'actif' : true,

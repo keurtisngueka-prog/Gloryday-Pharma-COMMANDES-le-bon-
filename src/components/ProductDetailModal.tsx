@@ -15,6 +15,8 @@ import {
 import { Product, ProductVariant } from '../types';
 import { getProductSpecialty, getSpecialtyLabel } from '../utils/specialties';
 import { calculateItemVolumePrice, VOLUME_TIERS } from '../utils/volumeDiscount';
+import { getProductBrand } from '../utils/productBrandMetadata';
+import { ProductImage } from './ProductImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -29,12 +31,12 @@ export function ProductDetailModal({
   onClose,
   onAddToCart
 }: ProductDetailModalProps) {
-  if (!isOpen || !product) return null;
-
   const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [addedSuccess, setAddedSuccess] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+
+  if (!isOpen || !product) return null;
 
   const currentVariant = product.variants[selectedVariantIndex] || product.variants[0] || { label: 'Standard', price: 0 };
   const isQuote = currentVariant.price === 0;
@@ -46,6 +48,9 @@ export function ProductDetailModal({
     product.image || product.thumbnailUrl,
     ...(product.galleryImages || [])
   ].filter(Boolean) as string[];
+  const productBrand = getProductBrand(product);
+  const noticeUrl = product.pdfNoticeUrl;
+  const noticeName = product.pdfNoticeName || 'Documentation_produit.pdf';
 
   const specialtyId = getProductSpecialty(product);
   const specialtyLabel = getSpecialtyLabel(specialtyId);
@@ -63,8 +68,13 @@ export function ProductDetailModal({
   const latexText = product.specifications?.latexFree === undefined
     ? 'Non renseignée'
     : product.specifications.latexFree ? 'Sans latex' : 'Contient du latex';
-  const packagingText = product.specifications?.packaging || 'Non renseigné';
+  const packagingText = product.specifications?.packaging ||
+    product.variants.map(variant => variant.label.trim()).filter(Boolean).join(' · ') ||
+    'Non renseigné';
   const storageText = product.specifications?.storage || 'Non renseignées';
+  const operationText = product.modeOfOperation?.trim() || (noticeUrl
+    ? 'Suivre le document PDF associé au produit. Vérifier la référence du kit et le type d’échantillon avant utilisation.'
+    : 'Mode opératoire non documenté dans cette fiche. Vérifier la notice correspondant exactement au produit et à sa référence avant utilisation.');
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm overflow-y-auto">
@@ -78,7 +88,7 @@ export function ProductDetailModal({
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <span className="font-semibold text-[#0d44e8]">{specialtyLabel}</span>
             <span aria-hidden="true">·</span>
-            <span>Réf: {product.id.toUpperCase()}</span>
+            <span>Réf. : {product.reference || product.id.toUpperCase()}</span>
           </div>
           <button
             onClick={onClose}
@@ -96,18 +106,12 @@ export function ProductDetailModal({
             {/* Visual Container */}
             <div className="space-y-3">
               <div className="relative aspect-4/3 rounded-2xl bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center group">
-                {images.length > 0 ? (
-                  <img
-                    src={images[activeImageIndex] || images[0]}
-                    alt={product.name}
-                    className="w-full h-full object-contain p-4 group-hover:scale-105 transition-transform duration-300"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center text-slate-300 p-4 text-center">
-                    <ShieldCheck className="w-12 h-12 mb-2 stroke-[1.5]" />
-                    <span className="text-xs font-medium">Image du produit non disponible</span>
-                  </div>
-                )}
+                <ProductImage
+                  product={product}
+                  src={images[activeImageIndex] || images[0]}
+                  className="absolute inset-0 h-full w-full"
+                  imageClassName="p-4 group-hover:scale-105 transition-transform duration-300"
+                />
                 
               </div>
 
@@ -136,6 +140,11 @@ export function ProductDetailModal({
                   {product.name}
                 </h3>
                 {product.reference && <p className="mt-1 text-xs font-bold text-blue-700">Référence catalogue : {product.reference}</p>}
+                {productBrand && (
+                  <p className="mt-1 text-[11px] text-slate-600">
+                    <strong>Marque :</strong> {productBrand}
+                  </p>
+                )}
                 <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
                   {product.description || 'Description à compléter.'}
                 </p>
@@ -169,22 +178,30 @@ export function ProductDetailModal({
                 </div>
               </div>
 
-              {product.pdfNoticeUrl && (
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                  <Info className="w-4 h-4 text-[#0d44e8]" />
+                  Mode de fonctionnement / d’utilisation
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">{operationText}</p>
+              </div>
+
+              {noticeUrl && (
                 <div className="p-3 rounded-2xl bg-blue-50/70 border border-blue-100 flex items-center justify-between gap-2.5 text-xs">
                   <div className="flex items-center gap-2 min-w-0">
                     <FileText className="w-4 h-4 text-[#0d44e8] shrink-0" />
                     <span className="font-bold text-slate-800 truncate">
-                      {product.pdfNoticeName || 'Notice_technique.pdf'}
+                      {noticeName}
                     </span>
                   </div>
                   <a
-                    href={product.pdfNoticeUrl}
-                    download={product.pdfNoticeName || 'Notice_technique.pdf'}
-                    target={product.pdfNoticeUrl.startsWith('data:') || product.pdfNoticeUrl.startsWith('blob:') ? undefined : '_blank'}
+                    href={noticeUrl}
+                    download={noticeName}
+                    target={noticeUrl.startsWith('data:') || noticeUrl.startsWith('blob:') ? undefined : '_blank'}
                     rel="noopener noreferrer"
                     className="px-3 py-1.5 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold shrink-0 transition-colors"
                   >
-                    Notice PDF
+                    Ouvrir le PDF
                   </a>
                 </div>
               )}

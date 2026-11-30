@@ -15,6 +15,8 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { Product, ProductVariant } from '../types';
+import { getProductBrand } from '../utils/productBrandMetadata';
+import { ProductImage } from './ProductImage';
 
 interface BulkOrderViewProps {
   products: Product[];
@@ -377,13 +379,11 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
                       {/* Product Name & Subcategory */}
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
-                          {(product.image || product.thumbnailUrl) && (
-                            <img 
-                              src={product.image || product.thumbnailUrl} 
-                              alt={product.name} 
-                              className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
-                            />
-                          )}
+                          <ProductImage
+                            product={product}
+                            src={product.image || product.thumbnailUrl}
+                            className="w-10 h-10 rounded-lg border border-slate-200 shrink-0"
+                          />
                           <div>
                             <div className="font-bold text-slate-900 text-xs sm:text-sm">
                               {product.name}
@@ -391,6 +391,8 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
                             <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
                               <span className="font-mono text-slate-400">Réf: {product.id.slice(0, 10)}</span>
                               <span>·</span>
+                              {getProductBrand(product) && <span className="font-semibold text-violet-700">Marque : {getProductBrand(product)}</span>}
+                              {getProductBrand(product) && <span>·</span>}
                               <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-medium">
                                 {product.subcategory || product.category}
                               </span>

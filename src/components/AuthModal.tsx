@@ -16,7 +16,7 @@ import {
   ImagePlus
 } from 'lucide-react';
 import { api } from '../api';
-import { User, FacilityType, Coordinates } from '../types';
+import { User, FacilityType, Coordinates, JobTitle } from '../types';
 import { processAvatarFile } from '../utils/avatarImage';
 import { PhoneNumberInput } from './PhoneNumberInput';
 import { GabonLocationPicker } from './GabonLocationPicker';
@@ -58,12 +58,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   initialMode = 'guest_choice'
 }) => {
   const [mode, setMode] = useState<'guest_choice' | 'login' | 'register' | 'admin' | 'google_complete' | 'recover'>(initialMode);
+  const [registrationStep, setRegistrationStep] = useState<1 | 2 | 3>(1);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [companyPhone, setCompanyPhone] = useState('');
   const [invoiceName, setInvoiceName] = useState('');
   const [directorName, setDirectorName] = useState('');
   const [contactName, setContactName] = useState('');
+  const [jobTitle, setJobTitle] = useState<JobTitle | ''>('');
   const [facilityName, setFacilityName] = useState('');
   const [facilityType, setFacilityType] = useState<FacilityType>('Clinique');
   const [city, setCity] = useState('Libreville');
@@ -254,7 +256,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!phone || !facilityName || !password) {
+    if (!contactName.trim() || !jobTitle || !phone || !facilityName || !password) {
       setError('Veuillez remplir tous les champs obligatoires.');
       return;
     }
@@ -278,6 +280,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         companyPhone: companyPhone.trim() || undefined,
         invoiceName: invoiceName.trim() || undefined,
         directorName: directorName.trim() || undefined,
+        jobTitle: jobTitle || undefined,
         facilityName,
         contactName,
         facilityType,
@@ -296,6 +299,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError(err.message || 'Erreur lors de l inscription.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRegistrationContinue = () => {
+    setError(null);
+    if (registrationStep === 1) {
+      if (!contactName.trim() || !jobTitle || !phone.trim()) {
+        setError('Indiquez le nom, la fonction du responsable et son téléphone de connexion.');
+        return;
+      }
+      setRegistrationStep(2);
+      return;
+    }
+    if (registrationStep === 2) {
+      if (!facilityName.trim()) {
+        setError('Indiquez le nom de votre établissement.');
+        return;
+      }
+      if (!hasValidRegistrationLocation()) {
+        setError('Choisissez la ville et le quartier de votre établissement.');
+        return;
+      }
+      setRegistrationStep(3);
     }
   };
 
@@ -402,10 +428,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const isLoginScreen = mode === 'login';
+  const isBrandedEntryScreen = mode === 'login' || mode === 'register' || mode === 'google_complete' || mode === 'admin';
 
   return (
-    <div className={isLoginScreen
+    <div className={isBrandedEntryScreen
       ? 'fixed inset-0 z-50 flex min-h-[100dvh] items-stretch justify-center bg-slate-100 p-0 sm:items-center sm:p-6 animate-in fade-in duration-200'
       : 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-in fade-in duration-200'}>
       <div
@@ -415,16 +441,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         aria-labelledby="auth-modal-title"
         aria-describedby="auth-modal-description"
         onKeyDown={handleDialogKeyDown}
-        className={isLoginScreen
+        className={isBrandedEntryScreen
           ? 'relative flex min-h-[100dvh] w-full max-w-[30rem] flex-col overflow-hidden bg-white sm:min-h-[38rem] sm:max-h-[calc(100dvh-3rem)] sm:rounded-[2rem] sm:border sm:border-slate-200 sm:shadow-xl'
           : 'w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden relative max-h-[90vh] flex flex-col'}
       >
-        {isLoginScreen ? (
+        {isBrandedEntryScreen ? (
           <header className="relative shrink-0 px-6 pb-2 pt-[calc(env(safe-area-inset-top)+1.25rem)] sm:px-10 sm:pt-8">
             <button
               type="button"
               onClick={onClose}
-              aria-label="Fermer la connexion et revenir au catalogue"
+              aria-label={mode === 'admin' ? 'Fermer l’accès équipe' : mode === 'register' ? 'Fermer la création de compte et revenir au catalogue' : 'Fermer la connexion et revenir au catalogue'}
               className="absolute right-5 top-[calc(env(safe-area-inset-top)+1rem)] flex h-10 w-10 items-center justify-center rounded-full bg-[#f6f4ea] text-slate-700 transition hover:bg-[#efe8c9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176645]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -437,9 +463,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 decoding="async"
               />
               <span className="-mt-1 text-[11px] font-black uppercase tracking-[0.24em] text-[#176645]">Pharma</span>
-              <h2 id="auth-modal-title" className="mt-7 text-2xl font-extrabold tracking-tight text-slate-950 sm:text-[1.75rem]">Bienvenue chez vous</h2>
+              <h2 id="auth-modal-title" className="mt-7 text-2xl font-extrabold tracking-tight text-slate-950 sm:text-[1.75rem]">
+                {mode === 'admin'
+                  ? 'Espace équipe Gloryday'
+                  : mode === 'register'
+                    ? 'Créer votre compte'
+                    : mode === 'google_complete'
+                      ? 'Finaliser votre espace'
+                      : 'Bienvenue chez vous'}
+              </h2>
               <p id="auth-modal-description" className="mt-2 max-w-xs text-sm leading-relaxed text-slate-600">
-                Votre partenaire en matériel médical au Gabon.
+                {mode === 'admin'
+                  ? 'Connectez-vous pour accéder aux commandes, aux clients et aux opérations de l’équipe.'
+                  : mode === 'register'
+                    ? 'Renseignez les coordonnées de votre établissement pour suivre vos commandes et factures.'
+                    : mode === 'google_complete'
+                      ? 'Ajoutez les coordonnées de votre établissement pour terminer la création de votre espace.'
+                      : 'Votre partenaire en matériel médical au Gabon.'}
               </p>
             </div>
           </header>
@@ -471,7 +511,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         )}
 
         {/* Content Body */}
-        <div className={isLoginScreen
+        <div className={isBrandedEntryScreen
           ? 'min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pt-4 sm:px-10'
           : 'p-5 overflow-y-auto flex-1'}>
           {error && (
@@ -577,7 +617,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setMode('register'); setError(null); }}
+                  onClick={() => { setMode('register'); setRegistrationStep(1); setError(null); }}
                   className="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   Créer un compte
@@ -822,7 +862,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 Vous découvrez Gloryday ?{' '}
                 <button
                   type="button"
-                  onClick={() => { setMode('register'); setError(null); }}
+                  onClick={() => { setMode('register'); setRegistrationStep(1); setError(null); }}
                   className="font-bold text-[#176645] hover:underline"
                 >
                   Créer un compte
@@ -884,6 +924,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {/* REGISTER */}
           {mode === 'register' && (
             <form onSubmit={handleRegister} className="space-y-3 text-xs">
+              <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-800">Création du compte</p>
+                    <h3 className="mt-1 text-sm font-extrabold text-slate-900">{registrationStep === 1 ? 'Le responsable' : registrationStep === 2 ? 'L’établissement' : 'Sécuriser le compte'}</h3>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-white px-3 py-1 text-[10px] font-bold text-emerald-900">Étape {registrationStep} sur 3</span>
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-1.5" aria-hidden="true">
+                  {[1, 2, 3].map((step) => <span key={step} className={`h-1.5 rounded-full ${registrationStep >= step ? 'bg-emerald-800' : 'bg-emerald-100'}`} />)}
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
+                  {registrationStep === 1 ? 'Vos coordonnées personnelles servent à vous connecter et à vous joindre.' : registrationStep === 2 ? 'Ajoutez les informations de la structure et son adresse de livraison.' : 'Choisissez un mot de passe pour protéger votre espace client.'}
+                </p>
+              </div>
+
+              {registrationStep === 2 && <div className="space-y-3">
               <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white flex items-center justify-center text-[#0d44e8]">
                   {registrationAvatarUrl ? <img src={registrationAvatarUrl} alt="Aperçu du logo" className="h-full w-full object-cover" /> : <Building2 className="h-6 w-6" />}
@@ -939,14 +996,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <option value="Autre">Autre structure</option>
                 </select>
               </div>
+              </div>}
 
+              {registrationStep === 1 && <div className="space-y-3">
               <div>
                 <label htmlFor="register-contact-name" className="block font-bold text-slate-700 uppercase mb-0.5">
-                  Contact opérationnel
+                  Nom du responsable / contact principal *
                 </label>
                 <input
                   id="register-contact-name"
                   type="text"
+                  required
                   placeholder="Dr. / Mme / M."
                   value={contactName}
                   onChange={(e) => setContactName(e.target.value)}
@@ -954,7 +1014,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
                 <div>
                   <label htmlFor="register-director-name" className="block font-bold text-slate-700 uppercase mb-0.5">
                     Propriétaire / directeur général
@@ -968,21 +1028,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     className="w-full p-2 rounded-xl border border-slate-300"
                   />
                 </div>
-                <div>
-                  <label htmlFor="register-invoice-name" className="block font-bold text-slate-700 uppercase mb-0.5">
-                    Nom court sur facture
-                  </label>
-                  <input
-                    id="register-invoice-name"
-                    type="text"
-                    maxLength={120}
-                    placeholder="Facultatif"
-                    value={invoiceName}
-                    onChange={(e) => setInvoiceName(e.target.value)}
-                    className="w-full p-2 rounded-xl border border-slate-300"
-                  />
-                </div>
               </div>
+
+              <label htmlFor="register-job-title" className="block font-bold text-slate-700 uppercase mb-0.5">
+                Fonction du responsable *
+                <select id="register-job-title" required value={jobTitle} onChange={(event) => setJobTitle(event.target.value as JobTitle | '')} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white p-2.5 font-normal normal-case text-slate-900">
+                  <option value="">Choisir une fonction…</option>
+                  <option value="directeur">Directeur / Directrice</option>
+                  <option value="docteur">Docteur</option>
+                  <option value="charge_commandes">Responsable des commandes</option>
+                  <option value="pharmacien">Pharmacien / Pharmacienne</option>
+                  <option value="autre">Autre fonction</option>
+                </select>
+              </label>
 
               <div>
                 <label htmlFor="register-phone" className="block font-bold text-slate-700 uppercase mb-0.5">
@@ -1004,6 +1062,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   placeholder="nom@structure.ga"
                   className="w-full p-2 rounded-xl border border-slate-300"
                 />
+              </div>
+              </div>}
+              {registrationStep === 2 && <div className="space-y-3">
+              <div>
+                <label htmlFor="register-invoice-name" className="block font-bold text-slate-700 uppercase mb-0.5">
+                  Nom court sur facture <span className="font-normal normal-case text-slate-500">(facultatif)</span>
+                </label>
+                <input id="register-invoice-name" type="text" maxLength={120} value={invoiceName} onChange={(e) => setInvoiceName(e.target.value)} className="w-full p-2 rounded-xl border border-slate-300" />
               </div>
               <div>
                 <label htmlFor="register-company-phone" className="block font-bold text-slate-700 uppercase mb-0.5">
@@ -1052,7 +1118,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </p>
                 )}
               </div>
+              </div>}
 
+              {registrationStep === 3 && <div className="space-y-3">
               <div>
                   <label htmlFor="register-password" className="block font-bold text-slate-700 uppercase mb-0.5">
                   Mot de passe (8 caractères minimum) *
@@ -1110,14 +1178,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
                 <p className="mt-1 text-[10px] text-slate-500" aria-live="polite">{confirmPassword.length}/85 caractères saisis</p>
               </div>
+              </div>}
 
-              <button
-                type="submit"
-                disabled={loading || processingAvatar}
-                className="w-full py-2.5 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold text-xs shadow-md cursor-pointer mt-1"
-              >
-                {loading ? 'Création...' : 'Créer mon compte'}
-              </button>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+                {registrationStep > 1 && <button type="button" onClick={() => { setRegistrationStep((step) => (step - 1) as 1 | 2 | 3); setError(null); }} disabled={loading} className="min-h-11 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Étape précédente</button>}
+                {registrationStep < 3 ? (
+                  <button type="button" onClick={handleRegistrationContinue} disabled={loading || processingAvatar} className="min-h-11 w-full rounded-xl bg-[#176645] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#145a3d] disabled:cursor-wait disabled:opacity-70 sm:ml-auto sm:w-auto">Continuer</button>
+                ) : (
+                  <button type="submit" disabled={loading || processingAvatar} className="min-h-11 w-full rounded-xl bg-[#176645] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#145a3d] disabled:cursor-wait disabled:opacity-70 sm:ml-auto sm:w-auto">{loading ? 'Création…' : 'Créer mon compte'}</button>
+                )}
+              </div>
 
               <div className="text-center pt-1">
                 <button
@@ -1133,18 +1203,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {/* ADMIN & STAFF LOGIN */}
           {mode === 'admin' && (
-            <form onSubmit={handleAdminLogin} className="space-y-3.5 text-xs">
-              <div className="p-3 bg-purple-50 rounded-xl border border-purple-200 text-purple-950 text-[11px] leading-relaxed">
-                <div className="font-bold mb-0.5 flex items-center gap-1.5 text-purple-900">
-                  <Lock className="w-3.5 h-3.5 text-purple-700" />
-                  Espace Réservé : Collaborateurs & Direction Gloryday
+            <form onSubmit={handleAdminLogin} className="mx-auto flex min-h-[25rem] max-w-sm flex-col gap-4 text-sm">
+              <div className="rounded-2xl border border-[#dce9df] bg-[#f4f8f4] p-4 text-sm leading-relaxed text-slate-700">
+                <div className="mb-1 flex items-center gap-2 font-bold text-[#145d3f]">
+                  <Lock className="h-4 w-4" aria-hidden="true" />
+                  Accès réservé aux collaborateurs et à la direction
                 </div>
-                Authentification sécurisée requise pour accéder au portail d'administration, aux expéditions et aux paramètres.
+                Vos identifiants personnels déterminent les opérations auxquelles vous avez accès.
               </div>
 
               <div>
-                <label htmlFor="admin-identifier" className="block font-bold text-slate-700 uppercase mb-1">
-                  Email ou Identifiant Administrateur
+                <label htmlFor="admin-identifier" className="mb-2 block text-sm font-semibold text-slate-900">
+                  E-mail ou identifiant
                 </label>
                 <input
                   id="admin-identifier"
@@ -1154,13 +1224,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   placeholder="direction@glorydaypharma.ga"
                   value={adminIdentifier}
                   onChange={(e) => setAdminIdentifier(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-purple-600 focus:outline-none"
+                  className="min-h-[3.25rem] w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 outline-none transition focus:border-[#176645] focus:ring-4 focus:ring-emerald-50"
                 />
               </div>
 
               <div>
-                <label htmlFor="admin-password" className="block font-bold text-slate-700 uppercase mb-1">
-                  Mot de passe de sécurité
+                <label htmlFor="admin-password" className="mb-2 block text-sm font-semibold text-slate-900">
+                  Mot de passe
                 </label>
                 <div className="relative">
                   <input
@@ -1171,14 +1241,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     placeholder="••••••••••••"
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
-                    className="w-full p-2.5 pr-12 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-purple-600 focus:outline-none"
+                    className="min-h-[3.25rem] w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 pr-12 text-sm font-medium text-slate-900 outline-none transition focus:border-[#176645] focus:ring-4 focus:ring-emerald-50"
                   />
                   <button
                     type="button"
                     onClick={() => setShowAdminPassword((visible) => !visible)}
                     aria-label={showAdminPassword ? 'Masquer le mot de passe administrateur' : 'Afficher le mot de passe administrateur'}
                     aria-pressed={showAdminPassword}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-600"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#176645]"
                   >
                     {showAdminPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                   </button>
@@ -1186,8 +1256,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
 
               <div>
-                <label htmlFor="staff-access-code" className="block font-bold text-slate-700 uppercase mb-1">
-                  Code espace collaborateur <span className="font-medium normal-case text-slate-500">(4 chiffres)</span>
+                <label htmlFor="staff-access-code" className="mb-2 block text-sm font-semibold text-slate-900">
+                  Code équipe <span className="font-normal text-slate-500">(4 chiffres)</span>
                 </label>
                 <input
                   id="staff-access-code"
@@ -1196,35 +1266,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   autoComplete="one-time-code"
                   maxLength={4}
                   pattern="[0-9]{4}"
-                  placeholder="Requis pour les collaborateurs"
+                  placeholder="Code communiqué à l’équipe"
                   value={staffAccessCode}
                   onChange={(event) => setStaffAccessCode(event.target.value.replace(/\D/g, '').slice(0, 4))}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 font-mono tracking-[0.4em] focus:ring-2 focus:ring-purple-600 focus:outline-none"
+                  className="min-h-[3.25rem] w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 font-mono text-sm tracking-[0.4em] outline-none transition focus:border-[#176645] focus:ring-4 focus:ring-emerald-50"
                 />
-                <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
-                  Le code ouvre l’espace collaborateur en plus de votre compte personnel. Il ne remplace pas vos droits individuels et ne donne pas accès au Super-Admin.
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                  Le code complète votre connexion ; il ne remplace pas vos droits et ne donne pas accès au Super-Admin.
                 </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-slate-500 gap-1">
-                <span>Accès strictement réservé au personnel autorisé.</span>
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 rounded-xl bg-purple-900 hover:bg-purple-800 text-white font-bold shadow-md cursor-pointer transition-colors"
+                className="mt-1 min-h-[3.25rem] w-full rounded-2xl bg-[#176645] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#145a3d] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-100 disabled:cursor-wait disabled:opacity-70"
               >
-                {loading ? 'Authentification...' : "S'identifier & Ouvrir la session"}
+                {loading ? 'Connexion…' : 'Se connecter à l’espace équipe'}
               </button>
 
-              <div className="text-center pt-1">
+              <div className="mt-auto pt-2 text-center">
                 <button
                   type="button"
                   onClick={() => { setMode('guest_choice'); setError(null); }}
-                  className="text-slate-500 hover:text-slate-800 font-medium"
+                  className="rounded-lg px-3 py-2 text-sm font-semibold text-[#176645] hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#176645]"
                 >
-                  Retour à l'accueil
+                  Retour à l’accueil
                 </button>
               </div>
             </form>

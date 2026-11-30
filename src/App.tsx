@@ -47,6 +47,7 @@ import { userHasPermission } from './permissions';
 // Components
 import { Navbar } from './components/Navbar';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import type { AdminMobileTabOption } from './components/MobileBottomNav';
 import { AppSidebar } from './components/AppSidebar';
 import { ProductCard } from './components/ProductCard';
 import { PWAInstallBanner, OfflineIndicator } from './components/PWAInstallBanner';
@@ -55,11 +56,9 @@ import { RestrictedAccessView } from './components/RestrictedAccessView';
 const AuthModal = React.lazy(() => import('./components/AuthModal').then(module => ({ default: module.AuthModal })));
 const DeliveryTrackingModal = React.lazy(() => import('./components/DeliveryTrackingModal').then(module => ({ default: module.DeliveryTrackingModal })));
 const OrderFinanceModal = React.lazy(() => import('./components/OrderFinanceModal').then(module => ({ default: module.OrderFinanceModal })));
-const DirectMessagingModal = React.lazy(() => import('./components/DirectMessagingModal').then(module => ({ default: module.DirectMessagingModal })));
 const OrderPreviewModal = React.lazy(() => import('./components/OrderPreviewModal').then(module => ({ default: module.OrderPreviewModal })));
 const OrderConfirmationView = React.lazy(() => import('./components/OrderConfirmationView').then(module => ({ default: module.OrderConfirmationView })));
 const OrderPdfDocumentModal = React.lazy(() => import('./components/OrderPdfDocumentModal').then(module => ({ default: module.OrderPdfDocumentModal })));
-const BestClientsModule = React.lazy(() => import('./components/BestClientsModule').then(module => ({ default: module.BestClientsModule })));
 const NotificationModal = React.lazy(() => import('./components/NotificationModal').then(module => ({ default: module.NotificationModal })));
 const ProductFormModal = React.lazy(() => import('./components/ProductFormModal').then(module => ({ default: module.ProductFormModal })));
 const DraftsManagerModal = React.lazy(() => import('./components/DraftsManagerModal').then(module => ({ default: module.DraftsManagerModal })));
@@ -69,7 +68,6 @@ const CartView = React.lazy(() => import('./components/CartView').then(module =>
 const BulkOrderView = React.lazy(() => import('./components/BulkOrderView').then(module => ({ default: module.BulkOrderView })));
 const ClientDashboard = React.lazy(() => import('./components/ClientDashboard').then(module => ({ default: module.ClientDashboard })));
 const AdminDashboard = React.lazy(() => import('./components/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
-const CommercialQuotesModule = React.lazy(() => import('./components/CommercialQuotesModule').then(module => ({ default: module.CommercialQuotesModule })));
 
 function warmFirstCatalogImages(products: Product[]): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
@@ -129,6 +127,8 @@ export type AppTab =
 const ADMIN_SUBTAB_ROUTES = {
   kpi: 'admin',
   orders: 'admin-orders',
+  quotes: 'commercial-quotes',
+  prospecting: 'clients-list',
   messages: 'admin-messages',
   stock: 'admin-catalog',
   packs: 'admin-packs',
@@ -172,6 +172,24 @@ const getStaffLandingTab = (user: User): AppTab => {
   if (canReadStaffClients(user)) return 'clients-list';
   if (canReadStaffOrders(user)) return 'admin-orders';
   return 'catalog';
+};
+
+const getStaffMobileTabs = (user: User): AdminMobileTabOption[] => {
+  const has = (permission: StaffPermission) => user.role === 'Super-Admin' || userHasPermission(user, permission);
+  const canUseCatalog = ['catalog_view', 'catalog_manage', 'stock_view', 'stock_receive', 'stock_adjust', 'stock_availability_manage', 'stock_costs_view', 'stock_costs_manage']
+    .some(permission => has(permission as StaffPermission));
+  const canViewClients = canReadStaffClients(user);
+  const candidates: Array<AdminMobileTabOption & { available: boolean }> = [
+    { route: 'admin', label: 'Accueil', icon: 'home', available: has('stats_view') || has('campaigns_manage') },
+    { route: 'admin-orders', label: 'Commandes', icon: 'orders', available: canReadStaffOrders(user) },
+    { route: 'admin-messages', label: 'Messages', icon: 'messages', available: has('messages_view') },
+    { route: 'admin-catalog', label: 'Produits', icon: 'products', available: canUseCatalog },
+  ];
+  // The bottom bar is deliberately limited to the four destinations shown in
+  // the approved team layout. Less frequent tools stay in the top menu.
+  return candidates
+    .filter(({ available: isAvailable }) => isAvailable)
+    .map(({ available: _available, ...tab }) => tab);
 };
 
 const getTabFromHash = (): AppTab => {
@@ -252,8 +270,6 @@ export default function App() {
 
   // Global Product Creation Modal State
   const [isGlobalProductModalOpen, setIsGlobalProductModalOpen] = useState(false);
-  const [isGlobalMessageModalOpen, setIsGlobalMessageModalOpen] = useState(false);
-  const [globalMessageTarget, setGlobalMessageTarget] = useState<any | null>(null);
 
   // Cart Storage Partitioning Helpers (Strict Account Isolation)
   const getCartStorageKey = (user: User | null): string => {
@@ -1181,7 +1197,24 @@ export default function App() {
     return result;
   }, [products, searchQuery, selectedSpecialty, selectedCategory, selectedSubcategory, onlySelected, onlyPromotions, priceRange, sortBy, cartItems]);
 
+  const hasActiveCatalogFilters = Boolean(
+    searchQuery.trim() || selectedSpecialty !== 'all' || selectedCategory !== 'Tous les articles' ||
+    selectedSubcategory !== 'Toutes les sous-catégories' || onlySelected || onlyPromotions ||
+    priceRange !== 'all' || sortBy !== 'default'
+  );
+  const resetCatalogFilters = () => {
+    setSearchQuery('');
+    setSelectedSpecialty('all');
+    setSelectedCategory('Tous les articles');
+    setSelectedSubcategory('Toutes les sous-catégories');
+    setOnlySelected(false);
+    setOnlyPromotions(false);
+    setPriceRange('all');
+    setSortBy('default');
+  };
+
   const isAdminWorkspace = Boolean(currentUser && currentUser.role !== 'client' && ADMIN_TABS.includes(activeTab));
+  const mobileAdminTabs = currentUser && currentUser.role !== 'client' ? getStaffMobileTabs(currentUser) : [];
 
   return (
     <div className={`gloryday-app min-h-screen flex flex-col bg-white text-slate-900 font-['Plus_Jakarta_Sans',sans-serif] ${isAdminWorkspace ? 'admin-workspace-app' : ''}`}>
@@ -1343,50 +1376,6 @@ export default function App() {
               />
             )}
 
-            {/* VIEW 5: COMMERCIAL QUOTES TAB */}
-            {activeTab === 'commercial-quotes' && currentUser && (userHasPermission(currentUser, 'quotes_view') || userHasPermission(currentUser, 'quotes_manage')) && (
-              <CommercialQuotesModule
-                quotes={quotes}
-                assignedClients={clients}
-                products={products}
-                currentCommercial={currentUser || {
-                  id: 'user-commercial-1',
-                  phone: '+24166240399',
-                  facilityName: 'Équipe Commerciale Libreville',
-                  contactName: 'Marc Commercial',
-                  role: 'Commercial',
-                  createdAt: ''
-                }}
-                onRefreshQuotes={() => api.getQuotes().then(setQuotes)}
-              />
-            )}
-
-            {/* VIEW 6: BEST CLIENTS & RELANCES */}
-            {activeTab === 'clients-list' && currentUser && (userHasPermission(currentUser, 'clients_view') || userHasPermission(currentUser, 'clients_manage') || userHasPermission(currentUser, 'clients_credit_manage')) && (
-              <div className="space-y-4">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                    {currentUser?.role === 'Commercial' ? 'Mes Clients Assignés' : 'Gestion des Établissements & Relances'}
-                  </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Suivi de l'activité, détection d'inactivité &gt; 10 jours et préparation d'une relance WhatsApp manuelle.
-                  </p>
-                </div>
-                <BestClientsModule
-                  clients={clients}
-                  orders={orders}
-                  commercials={[]}
-                  canSendMessages={userHasPermission(currentUser, 'messages_send')}
-                  onRefreshClients={() => api.getClients().then(setClients)}
-                  onOpenMessageModal={(client) => {
-                    setGlobalMessageTarget(client);
-                    setIsGlobalMessageModalOpen(true);
-                  }}
-                  onViewOrderPdf={handleViewOrderPdf}
-                />
-              </div>
-            )}
-
             {/* VIEW 7: ADMIN DASHBOARD (GUARDED BY ROLE OR GRANULAR PERMISSIONS) */}
             {ADMIN_TABS.includes(activeTab) && (
               currentUser && currentUser.role !== 'client' ? (
@@ -1397,6 +1386,7 @@ export default function App() {
                     packs={packs}
                     products={products}
                     clients={clients}
+                    quotes={quotes}
                     currentUser={currentUser}
                     onUpdateStatus={handleAdminUpdateStatus}
                     onUpdatePayment={handleAdminUpdatePayment}
@@ -1424,6 +1414,7 @@ export default function App() {
                       }
                       if (canReadStaffOrders(currentUser)) api.getOrders().then(setOrders).catch(() => {});
                     }}
+                    onRefreshQuotes={() => { api.getQuotes().then(setQuotes).catch(() => {}); }}
                     defaultSubTab={ADMIN_ROUTE_SUBTABS[activeTab] || 'kpi'}
                     notifications={notifications}
                     onViewOrderPdf={handleViewOrderPdf}
@@ -1458,12 +1449,12 @@ export default function App() {
                 {/* Hero Banner (CleanShot X Minimalist Editorial) */}
                 <div className="py-2 sm:py-6 px-1">
                   <div className="max-w-2xl">
-                    <span className="text-[10px] font-bold text-[#0d44e8] uppercase tracking-wider block mb-1">
+                    <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block mb-1">
                       Fournisseur de matériel médical · Libreville
                     </span>
                     <h1 className="text-2xl sm:text-4xl font-extrabold text-[#000000] tracking-tight leading-tight">
                       Le matériel médical, <br className="hidden sm:inline" />
-                      commandé <span className="text-[#0d44e8]">simplement.</span>
+                      commandé <span className="text-[#176645]">simplement.</span>
                     </h1>
                     <p className="text-xs sm:text-sm text-[#6a6a6b] mt-2 leading-relaxed">
                       Consommables, équipements et réactifs pour cliniques, pharmacies et laboratoires. Proforma PDF et message WhatsApp préparés pour envoi.
@@ -1476,31 +1467,22 @@ export default function App() {
                   <a href="#catalogue" className="inline-flex min-h-10 items-center rounded-full border border-emerald-200 bg-white px-4 text-xs font-bold text-emerald-900 transition hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">Parcourir les produits</a>
                 </nav>
 
-                {/* Promotional Packs Carousel */}
-                <div id="packs-promotionnels" className="scroll-mt-28">
-                  <PacksSection
-                    packs={packs}
-                    products={products}
-                    onAddPackToCart={handleAddPackToCart}
-                  />
-                </div>
-
-                {/* Search & Categories Bar (Sticky below header if desired) */}
+                {/* Recherche, catégories et filtres du catalogue */}
                 <div id="catalogue" className="scroll-mt-28 space-y-3 pt-2">
                   <div className="flex flex-wrap items-start justify-between gap-2 px-1">
                     <div>
-                      <h2 className="text-base sm:text-lg font-bold text-[#161618]">
+                      <h2 aria-live="polite" className="text-base sm:text-lg font-bold text-[#161618]">
                         Catalogue ({filteredProducts.length} articles)
                       </h2>
                       <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-slate-600">Vous pouvez commander un article même si sa disponibilité reste à confirmer. L’équipe Gloryday vous précise le stock avant validation.</p>
                     </div>
-                    {searchQuery && (
+                    {hasActiveCatalogFilters && (
                       <button
                         type="button"
-                        onClick={() => setSearchQuery('')}
-                        className="text-xs text-[#0d44e8] font-bold hover:underline"
+                        onClick={resetCatalogFilters}
+                        className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-50"
                       >
-                        Effacer la recherche
+                        Réinitialiser les filtres
                       </button>
                     )}
                   </div>
@@ -1513,7 +1495,7 @@ export default function App() {
                       placeholder="Rechercher : seringue, gants, test paludisme..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-10 pr-9 py-2.5 rounded-[14px] border border-slate-200 bg-slate-50/60 focus:bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#0d44e8] transition-all"
+                        className="w-full pl-10 pr-9 py-2.5 rounded-[14px] border border-slate-200 bg-slate-50/60 focus:bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700 transition-all"
                     />
                     {searchQuery && (
                       <button
@@ -1530,7 +1512,7 @@ export default function App() {
                   <div className="space-y-1.5 pt-1">
                     <div className="flex items-center justify-between text-[11px] text-slate-500 font-semibold px-0.5">
                       <span className="flex items-center gap-1.5 text-slate-700">
-                        <Stethoscope className="w-3.5 h-3.5 text-[#0d44e8]" />
+                        <Stethoscope className="w-3.5 h-3.5 text-emerald-800" />
                         Spécialités & Services Hospitaliers :
                       </span>
                       {selectedSpecialty !== 'all' && (
@@ -1551,7 +1533,7 @@ export default function App() {
                           onClick={() => setSelectedSpecialty(spec.id)}
                           className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                             selectedSpecialty === spec.id
-                              ? 'bg-[#0d44e8] text-white shadow-xs font-bold'
+                              ? 'bg-emerald-800 text-white shadow-xs font-bold'
                               : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                           }`}
                         >
@@ -1593,7 +1575,7 @@ export default function App() {
                           onClick={() => setSelectedSubcategory(sub)}
                           className={`px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors cursor-pointer ${
                             selectedSubcategory === sub
-                              ? 'bg-[#eef3ff] text-[#0d44e8] font-bold border border-blue-200'
+                              ? 'bg-emerald-50 text-emerald-900 font-bold border border-emerald-200'
                               : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
                           }`}
                         >
@@ -1611,7 +1593,7 @@ export default function App() {
                         onClick={() => setOnlySelected(!onlySelected)}
                         className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 transition-all cursor-pointer ${
                           onlySelected
-                            ? 'bg-[#0d44e8] text-white font-bold'
+                            ? 'bg-[#176645] text-white font-bold'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                         }`}
                       >
@@ -1622,7 +1604,11 @@ export default function App() {
                       {/* PROMOTIONS FAST ACCESS BUTTON (Positioned right next to Ma sélection as requested) */}
                       <button
                         type="button"
-                        onClick={() => setOnlyPromotions(!onlyPromotions)}
+                        onClick={() => {
+                          const nextOnlyPromotions = !onlyPromotions;
+                          setOnlyPromotions(nextOnlyPromotions);
+                          if (!nextOnlyPromotions && priceRange === 'promotions') setPriceRange('all');
+                        }}
                         className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs ${
                           onlyPromotions
                             ? 'bg-gradient-to-r from-rose-600 to-red-500 text-white ring-2 ring-rose-300'
@@ -1638,9 +1624,7 @@ export default function App() {
                         onChange={(e: any) => {
                           const val = e.target.value;
                           setPriceRange(val);
-                          if (val === 'promotions') {
-                            setOnlyPromotions(true);
-                          }
+                          setOnlyPromotions(val === 'promotions');
                         }}
                         className="py-1 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
                       >
@@ -1669,7 +1653,15 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Product Grid: 2 COLUMNS ON MOBILE (grid-cols-2) and 3/4 COLUMNS ON DESKTOP */}
+                <div id="packs-promotionnels" className="scroll-mt-28">
+                  <PacksSection
+                    packs={packs}
+                    products={products}
+                    onAddPackToCart={handleAddPackToCart}
+                  />
+                </div>
+
+                {/* Produits : 2 colonnes sur téléphone, 3 sur ordinateur, 4 sur grand écran */}
                 {catalogLoadError && products.length > 0 && (
                   <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                     <span>La dernière actualisation a échoué. Les produits déjà chargés restent visibles.</span>
@@ -1680,7 +1672,7 @@ export default function App() {
                 )}
                 {isCatalogLoading && products.length === 0 ? (
                   <div role="status" aria-live="polite" className="rounded-2xl border border-slate-200 bg-slate-50 p-10 text-center text-sm font-semibold text-slate-600">
-                    <span className="mx-auto mb-3 block h-6 w-6 animate-spin rounded-full border-2 border-blue-200 border-t-[#0d44e8]" />
+                    <span className="mx-auto mb-3 block h-6 w-6 animate-spin rounded-full border-2 border-emerald-200 border-t-emerald-700" />
                     Chargement des produits…
                   </div>
                 ) : catalogLoadError && products.length === 0 ? (
@@ -1688,7 +1680,7 @@ export default function App() {
                     <AlertCircle className="mx-auto mb-2 h-8 w-8 text-rose-600" />
                     <h3 className="text-sm font-bold text-rose-900">Le catalogue est momentanément indisponible</h3>
                     <p className="mt-1 text-xs text-rose-800">{catalogLoadError}</p>
-                    <button type="button" onClick={() => void refreshProductCatalog()} disabled={isCatalogLoading} className="mt-3 rounded-xl bg-[#0d44e8] px-4 py-2 text-xs font-bold text-white disabled:opacity-60">
+                    <button type="button" onClick={() => void refreshProductCatalog()} disabled={isCatalogLoading} className="mt-3 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-60">
                       {isCatalogLoading ? 'Chargement…' : 'Réessayer'}
                     </button>
                   </div>
@@ -1701,20 +1693,14 @@ export default function App() {
                     </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setSelectedCategory('Tous les articles');
-                        setSelectedSubcategory('Toutes les sous-catégories');
-                        setOnlySelected(false);
-                        setPriceRange('all');
-                      }}
+                      onClick={resetCatalogFilters}
                       className="mt-3 px-3 py-1.5 bg-white border border-slate-300 text-slate-800 text-xs font-bold rounded-xl hover:bg-slate-50"
                     >
                       Réinitialiser
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5 sm:gap-4">
                     {filteredProducts.map((prod) => {
                       const cartItem = cartItems.find(it => it.productId === prod.id);
                       const promoted = !prod.isQuote
@@ -1724,18 +1710,9 @@ export default function App() {
                         <div
                           key={prod.id}
                           className={promoted
-                            ? 'relative rounded-[20px] border-2 border-rose-300 bg-gradient-to-br from-rose-50/90 via-white to-white p-1.5 pt-7 shadow-[0_8px_24px_rgba(190,18,60,0.12)]'
+                            ? 'rounded-[20px] bg-rose-50/70 p-1 ring-1 ring-rose-200 shadow-[0_8px_24px_rgba(190,18,60,0.10)]'
                             : undefined}
                         >
-                          {promoted && (
-                            <span
-                              aria-label="Produit en promotion"
-                              className="absolute left-3 top-1.5 z-10 inline-flex items-center gap-1 rounded-full bg-rose-700 px-2.5 py-1 text-[9px] font-black uppercase tracking-wide text-white shadow-sm"
-                            >
-                              <Sparkles className="h-3 w-3 text-rose-100" aria-hidden="true" />
-                              Offre sur ce produit
-                            </span>
-                          )}
                           <ProductCard
                             product={prod}
                             onAddToCart={handleAddToCart}
@@ -1761,7 +1738,8 @@ export default function App() {
         cartCount={cartCount}
         onOpenSidebar={() => setIsSidebarOpen(true)}
         isClientSpace={!currentUser || currentUser.role === 'client'}
-        isAdminSpace={isAdminWorkspace}
+        isAdminSpace={Boolean(currentUser && currentUser.role !== 'client')}
+        adminTabs={mobileAdminTabs}
         onSelectClientSpace={() => {
           setActiveTab('dashboard');
           setClientHomeRequestVersion(version => version + 1);
@@ -1881,15 +1859,6 @@ export default function App() {
         canManageStock={userHasPermission(currentUser, 'stock_adjust')}
         canManagePurchasePrice={userHasPermission(currentUser, 'stock_costs_manage')}
       />}
-
-      {isGlobalMessageModalOpen && globalMessageTarget && (
-        <DirectMessagingModal
-          isOpen={true}
-          targetClient={globalMessageTarget}
-          onClose={() => { setIsGlobalMessageModalOpen(false); setGlobalMessageTarget(null); }}
-          onSuccess={() => { setIsGlobalMessageModalOpen(false); setGlobalMessageTarget(null); }}
-        />
-      )}
 
       {/* Interactive Delivery Tracking Modal */}
       {isDeliveryModalOpen && activeDeliveryOrder && (

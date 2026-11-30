@@ -215,22 +215,24 @@
 .admin-workspace-nav .admin-nav-group-relation { order: 3; }
 .admin-workspace-nav .admin-nav-orders { order: 4; }
 .admin-workspace-nav .admin-nav-clients { order: 5; }
-.admin-workspace-nav .admin-nav-messages { order: 6; }
-.admin-workspace-nav .admin-nav-group-catalog { order: 7; }
-.admin-workspace-nav .admin-nav-packs { order: 8; }
-.admin-workspace-nav .admin-nav-stock { order: 9; }
-.admin-workspace-nav .admin-nav-lots { order: 10; }
-.admin-workspace-nav .admin-nav-movements { order: 11; }
-.admin-workspace-nav .admin-nav-group-finance { order: 12; }
-.admin-workspace-nav .admin-nav-stats { order: 13; }
-.admin-workspace-nav .admin-nav-receivables { order: 14; }
-.admin-workspace-nav .admin-nav-finance { order: 15; }
-.admin-workspace-nav .admin-nav-group-admin { order: 16; }
-.admin-workspace-nav .admin-nav-logs { order: 17; }
-.admin-workspace-nav .admin-nav-audit { order: 18; }
-.admin-workspace-nav .admin-nav-staff { order: 19; }
-.admin-workspace-nav .admin-nav-settings { order: 20; }
-.admin-workspace-nav .admin-nav-export { order: 21; }
+.admin-workspace-nav .admin-nav-prospecting { order: 6; }
+.admin-workspace-nav .admin-nav-quotes { order: 7; }
+.admin-workspace-nav .admin-nav-messages { order: 8; }
+.admin-workspace-nav .admin-nav-group-catalog { order: 9; }
+.admin-workspace-nav .admin-nav-packs { order: 10; }
+.admin-workspace-nav .admin-nav-stock { order: 11; }
+.admin-workspace-nav .admin-nav-lots { order: 12; }
+.admin-workspace-nav .admin-nav-movements { order: 13; }
+.admin-workspace-nav .admin-nav-group-finance { order: 14; }
+.admin-workspace-nav .admin-nav-stats { order: 15; }
+.admin-workspace-nav .admin-nav-receivables { order: 16; }
+.admin-workspace-nav .admin-nav-finance { order: 17; }
+.admin-workspace-nav .admin-nav-group-admin { order: 18; }
+.admin-workspace-nav .admin-nav-logs { order: 19; }
+.admin-workspace-nav .admin-nav-audit { order: 20; }
+.admin-workspace-nav .admin-nav-staff { order: 21; }
+.admin-workspace-nav .admin-nav-settings { order: 22; }
+.admin-workspace-nav .admin-nav-export { order: 23; }
 
 .admin-workspace-nav > button {
   min-height: 2.7rem;
@@ -357,6 +359,7 @@
 .staff-messages-compact-body { display: grid; min-width: 0; gap: 0.25rem; }
 .staff-messages-compact-body strong { overflow: hidden; color: #17221b; font-size: 0.68rem; font-weight: 850; text-overflow: ellipsis; white-space: nowrap; }
 .staff-messages-compact-body small { overflow: hidden; color: #728077; font-size: 0.61rem; text-overflow: ellipsis; white-space: nowrap; }
+.staff-messages-compact-body small.staff-messages-compact-request { color: #8a5700; font-weight: 850; }
 .staff-messages-compact-row time { color: #7c8981; font-size: 0.57rem; white-space: nowrap; }
 .staff-messages-compact-unread { grid-column: 3; grid-row: 2; justify-self: end; width: 0.42rem; height: 0.42rem; border-radius: 50%; background: #176645; }
 .staff-messages-compact-empty { display: flex; min-height: 8rem; align-items: center; justify-content: center; color: #718076; font-size: 0.7rem; line-height: 1.55; text-align: center; }
@@ -465,6 +468,64 @@ html[data-gloryday-theme='dark'] .staff-messages-compact-row,
 html[data-gloryday-theme='dark'] .admin-workspace-activity-row { border-color: #303a34; }
 html[data-gloryday-theme='dark'] .staff-messages-compact-body strong { color: #edf2ee; }
 html[data-gloryday-theme='dark'] .staff-messages-compact-body small { color: #b4beb7; }
+html[data-gloryday-theme='dark'] .staff-messages-compact-body small.staff-messages-compact-request { color: #f0ca70; }
+
+/* Keep the team drawer and mobile navigation in the same Gloryday palette. */
+.admin-workspace-drawer[data-workspace-role='staff'] button:focus-visible,
+.admin-mobile-bottom-nav button:focus-visible { outline: 3px solid rgba(23, 102, 69, 0.42); outline-offset: 2px; }
+
+.admin-mobile-bottom-nav { border-color: #dce6de; color: #24352b; }
+.admin-mobile-bottom-nav button { min-height: 44px; }
+
+html[data-gloryday-theme='dark'] .admin-mobile-bottom-nav { border-color: #36423b; background: rgba(28, 36, 32, 0.96); }
+html[data-gloryday-theme='dark'] .admin-mobile-bottom-nav button:not([aria-current='page']) { color: #b4beb7; }
+html[data-gloryday-theme='dark'] .admin-mobile-bottom-nav button[aria-current='page'] { color: #8be0ad; }
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] { border-color: #36423b; background: #1c2420; color: #edf2ee; }
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .border-slate-100,
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .border-slate-200 { border-color: #36423b; }
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .bg-slate-50\/50,
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .bg-slate-50\/70,
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .bg-white { background: #1c2420; }
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .text-slate-900,
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .text-slate-800,
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .text-slate-700 { color: #edf2ee; }
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .text-slate-600,
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .text-slate-500,
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] .text-slate-400 { color: #b4beb7; }
+html[data-gloryday-theme='dark'] .admin-workspace-drawer[data-workspace-role='staff'] button:hover { background: #28352e; }
+
+/* Apply the team appearance to every operational screen, not only the home view. */
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='bg-white'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='bg-white/90'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='bg-slate-50'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='bg-slate-100'] { background-color: #1c2420 !important; }
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='bg-slate-50/50'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='bg-slate-50/60'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='bg-slate-50/70'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='bg-slate-50/80'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='bg-slate-100/50'] { background-color: #171e1a !important; }
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='text-slate-950'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='text-slate-900'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='text-slate-800'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='text-slate-700'] { color: #edf2ee !important; }
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='text-slate-600'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='text-slate-500'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='text-slate-400'] { color: #b4beb7 !important; }
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='border-slate-100'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='border-slate-200'],
+html[data-gloryday-theme='dark'] .admin-dashboard-main [class~='border-slate-300'] { border-color: #36423b !important; }
+html[data-gloryday-theme='dark'] .admin-dashboard-main input:not([type='checkbox']):not([type='radio']),
+html[data-gloryday-theme='dark'] .admin-dashboard-main select,
+html[data-gloryday-theme='dark'] .admin-dashboard-main textarea {
+  border-color: #3d4942 !important;
+  background-color: #171e1a !important;
+  color: #edf2ee !important;
+}
+html[data-gloryday-theme='dark'] .admin-dashboard-main input::placeholder,
+html[data-gloryday-theme='dark'] .admin-dashboard-main textarea::placeholder { color: #9aa79f !important; }
+html[data-gloryday-theme='dark'] .admin-dashboard-main input:focus,
+html[data-gloryday-theme='dark'] .admin-dashboard-main select:focus,
+html[data-gloryday-theme='dark'] .admin-dashboard-main textarea:focus { border-color: #76c49a !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .admin-workspace-shell *,

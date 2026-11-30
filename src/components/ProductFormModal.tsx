@@ -18,12 +18,14 @@ import {
 import { Product, ProductVariant } from '../types';
 import { api } from '../api';
 import { CATEGORIES, CONSUMABLE_SUBCATEGORIES } from '../data/initialProducts';
+import { inferProductBrand, inferProductManufacturer } from '../utils/productBrandMetadata';
 
 interface ProductFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (product: Product) => void;
   initialProduct?: Product | null;
+  supplierOptions?: string[];
   canManageStock?: boolean;
   canManagePurchasePrice?: boolean;
 }
@@ -105,14 +107,21 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onClose,
   onSuccess,
   initialProduct,
+  supplierOptions = [],
   canManageStock = true,
   canManagePurchasePrice = true
 }) => {
   const [reference, setReference] = useState(initialProduct?.reference || '');
   const [name, setName] = useState(initialProduct?.name || '');
+  const [brand, setBrand] = useState(initialProduct?.brand || inferProductBrand(initialProduct?.name || '') || '');
+  const [manufacturer, setManufacturer] = useState(initialProduct?.manufacturer || '');
+  const [supplier, setSupplier] = useState(initialProduct?.supplier || '');
+  const [imageSourceUrl, setImageSourceUrl] = useState(initialProduct?.imageSourceUrl || '');
   const [category, setCategory] = useState(initialProduct?.category || 'Consommables médicaux');
   const [subcategory, setSubcategory] = useState(initialProduct?.subcategory || 'Seringues et perfusion');
   const [description, setDescription] = useState(initialProduct?.description || '');
+  const [modeOfOperation, setModeOfOperation] = useState(initialProduct?.modeOfOperation || '');
+  const [packagingNeedsReview, setPackagingNeedsReview] = useState(initialProduct?.packagingNeedsReview ?? true);
   const [status, setStatus] = useState<'disponible' | 'rupture'>(initialProduct?.status || 'disponible');
   const [imageUrl, setImageUrl] = useState(initialProduct?.image || '');
   const [imageSourceMode, setImageSourceMode] = useState<'gallery_camera' | 'url'>('gallery_camera');
@@ -194,10 +203,16 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       return;
     }
     setName(initialProduct?.name || '');
+    setBrand(initialProduct?.brand || inferProductBrand(initialProduct?.name || '') || '');
+    setManufacturer(initialProduct?.manufacturer || '');
+    setSupplier(initialProduct?.supplier || '');
+    setImageSourceUrl(initialProduct?.imageSourceUrl || '');
     setReference(initialProduct?.reference || '');
     setCategory(initialProduct?.category || 'Consommables médicaux');
     setSubcategory(initialProduct?.subcategory || 'Seringues et perfusion');
     setDescription(initialProduct?.description || '');
+    setModeOfOperation(initialProduct?.modeOfOperation || '');
+    setPackagingNeedsReview(initialProduct?.packagingNeedsReview ?? true);
     setStatus(initialProduct?.status || 'disponible');
     setImageUrl(initialProduct?.image || '');
     setCompressedSizeInfo(
@@ -416,6 +431,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setSubmitting(true);
       setError(null);
       let cleanImage = imageUrl.trim();
+      const cleanImageSourceUrl = imageSourceUrl.trim();
       let cleanPdfUrl = pdfNoticeUrl.trim();
       const cleanPdfName = pdfNoticeName.trim();
 
@@ -438,9 +454,15 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       const productPayload: Partial<Product> = {
         reference: reference.trim().slice(0, 40) || undefined,
         name: name.trim(),
+        brand: brand.trim().slice(0, 80) || inferProductBrand(name.trim()),
+        manufacturer: manufacturer.trim().slice(0, 160) || inferProductManufacturer(name.trim(), brand.trim()),
+        supplier: supplier.trim().slice(0, 160) || undefined,
+        imageSourceUrl: cleanImageSourceUrl.slice(0, 500) || undefined,
         category,
         subcategory: category === 'Consommables médicaux' ? subcategory : undefined,
         description: description.trim() || undefined,
+        modeOfOperation: modeOfOperation.trim() || undefined,
+        packagingNeedsReview,
         status,
         variants,
         image: cleanImage,
@@ -476,7 +498,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   return createPortal((
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4 animate-in fade-in duration-200 overscroll-contain">
-      <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-xl">
+      <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-5xl">
         {/* Header */}
         <div className="p-4 px-6 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
           <div>
@@ -508,7 +530,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="min-h-0 p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+        <form onSubmit={handleSubmit} className="min-h-0 flex-1 overflow-y-auto p-4 text-xs grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,0.95fr)] lg:items-start lg:gap-5 lg:p-5">
+          <div className="space-y-4 lg:col-start-1 lg:row-start-1">
           <div>
             <label className="block font-bold text-slate-700 uppercase mb-1">
               Référence catalogue / facture
@@ -521,7 +544,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               onChange={(e) => setReference(e.target.value)}
               className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
             />
-            <p className="mt-1 text-[10px] text-slate-500">Cette référence apparaîtra sur la facture. Renseignez le code officiel du produit.</p>
+            <p className="mt-1 text-[10px] text-slate-500">Cette référence apparaîtra sur les proformas et les factures. Elle est attribuée automatiquement si ce champ reste vide.</p>
           </div>
           <div>
             <label className="block font-bold text-slate-700 uppercase mb-1">
@@ -532,9 +555,61 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               required
               placeholder="Ex: Seringue 3 pièces 5ml..."
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                const nextName = e.target.value;
+                const previousInferredBrand = inferProductBrand(name);
+                setName(nextName);
+                if (!brand.trim() || brand.trim() === previousInferredBrand) {
+                  setBrand(inferProductBrand(nextName) || '');
+                }
+              }}
               className="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-slate-700 uppercase mb-1">Marque</label>
+              <input
+                type="text"
+                maxLength={80}
+                placeholder="Ex. Promed"
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 uppercase mb-1">Fabricant</label>
+              <input
+                type="text"
+                maxLength={160}
+                placeholder="Ex. Nantong Egens Biotechnology Co., Ltd."
+                value={manufacturer || inferProductManufacturer(name, brand) || ''}
+                onChange={(e) => setManufacturer(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="product-supplier" className="block font-bold text-slate-700 uppercase mb-1">Fournisseur</label>
+            <input
+              id="product-supplier"
+              type="text"
+              list="gloryday-product-suppliers"
+              maxLength={160}
+              value={supplier}
+              onChange={(event) => setSupplier(event.target.value)}
+              placeholder="Choisir ou saisir le fournisseur"
+              className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
+            />
+            <datalist id="gloryday-product-suppliers">
+              {Array.from(new Set(['SINIS', ...supplierOptions])).sort((a, b) => a.localeCompare(b, 'fr')).map((supplierName) => (
+                <option key={supplierName} value={supplierName} />
+              ))}
+            </datalist>
+            <p className="mt-1 text-[10px] text-slate-500">Choisissez un fournisseur déjà utilisé ou saisissez-en un nouveau; rien n’est attribué automatiquement.</p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -584,10 +659,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               </div>
             )}
           </div>
+          </div>
 
           {/* ==========================================
               PHOTO PRINCIPALE : GALERIE, APPAREIL PHOTO & URL
              ========================================== */}
+          <div className="order-first space-y-4 lg:order-none lg:col-start-2 lg:row-start-1 lg:row-span-2">
           <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -807,6 +884,18 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               </div>
             )}
 
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Page source de la photo ou du fabricant</label>
+              <input
+                type="url"
+                maxLength={500}
+                placeholder="https://fabricant.example/produit"
+                value={imageSourceUrl}
+                onChange={(e) => setImageSourceUrl(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white p-2 text-[11px]"
+              />
+            </div>
+
             {/* Preview of current product photo */}
             {imageUrl && (
               <div className="p-2.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-3">
@@ -866,7 +955,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               <div className="flex items-center gap-1.5">
                 <FileText className="w-4 h-4 text-[#0d44e8]" />
                 <span className="font-bold text-slate-800 uppercase">
-                  Notice / Fiche technique PDF (Depuis vos documents)
+                  Notice / Fiche technique PDF
                 </span>
               </div>
               <span className="text-[10px] font-semibold text-slate-500">
@@ -883,21 +972,21 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             />
 
             {!pdfNoticeUrl ? (
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => pdfInputRef.current?.click()}
-                  disabled={submitting}
-                  className="py-2.5 px-3.5 rounded-xl bg-white hover:bg-blue-50 border border-blue-200 text-[#0d44e8] font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-2xs"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>
-                    Importer un PDF depuis mes documents
+              <div className="space-y-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => pdfInputRef.current?.click()}
+                    disabled={submitting}
+                    className="py-2.5 px-3.5 rounded-xl bg-white hover:bg-blue-50 border border-blue-200 text-[#0d44e8] font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-2xs"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>Importer un PDF depuis mes documents</span>
+                  </button>
+                  <span className="text-[10px] text-slate-500">
+                    Choisissez une notice, une fiche technique ou un certificat du produit.
                   </span>
-                </button>
-                <span className="text-[10px] text-slate-500">
-                  Permet aux cliniques et hôpitaux de télécharger la fiche technique ou le certificat CE/ISO.
-                </span>
+                </div>
               </div>
             ) : (
               <div className="p-2.5 rounded-xl bg-white border border-blue-200 flex items-center justify-between gap-2.5">
@@ -954,7 +1043,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               </div>
             )}
           </div>
+          </div>
 
+          <div className="space-y-4 lg:col-start-1 lg:row-start-2">
           <div>
             <label className="block font-bold text-slate-700 uppercase mb-1">
               Description technique
@@ -966,6 +1057,20 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               onChange={(e) => setDescription(e.target.value)}
               className="w-full p-2 rounded-xl border border-slate-300"
             />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-700 uppercase mb-1">
+              Mode de fonctionnement / d’utilisation
+            </label>
+            <textarea
+              rows={4}
+              maxLength={4000}
+              placeholder="Saisissez les étapes vérifiées dans la notice du fabricant. Pour les dispositifs médicaux, ne pas déduire le mode d’emploi du seul nom du produit."
+              value={modeOfOperation}
+              onChange={(e) => setModeOfOperation(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 p-2"
+            />
+            <p className="mt-1 text-[10px] text-slate-500">Affiché sur la fiche du produit. Utilisez la notice PDF du fabricant comme référence.</p>
           </div>
 
           {/* Promotion / Réduction */}
@@ -1150,10 +1255,20 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 </div>
               ))}
             </div>
+            <label className="mt-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-[11px] leading-4 text-slate-700">
+              <input
+                type="checkbox"
+                checked={!packagingNeedsReview}
+                onChange={(event) => setPackagingNeedsReview(!event.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0d44e8] focus:ring-[#0d44e8]"
+              />
+              <span><strong>Conditionnement vérifié.</strong> Le libellé correspond au produit et au format fourni.</span>
+            </label>
+          </div>
           </div>
 
           {/* Footer */}
-          <div className="sticky bottom-0 -mx-5 bg-white/95 px-5 pb-1 pt-3 flex justify-end gap-2 border-t border-slate-100 backdrop-blur">
+          <div className="sticky bottom-0 -mx-4 bg-white/95 px-4 pb-1 pt-3 flex justify-end gap-2 border-t border-slate-100 backdrop-blur lg:col-span-2 lg:-mx-5 lg:px-5">
             <button
               type="button"
               onClick={() => {

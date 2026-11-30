@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Layers, Sparkles, Zap, ShoppingBag, FileText, Menu, CircleUserRound, LayoutDashboard, MessageCircle } from 'lucide-react';
+import { Layers, Sparkles, Zap, ShoppingBag, FileText, Menu, CircleUserRound, LayoutDashboard, MessageCircle, Package, Users, Briefcase, Receipt } from 'lucide-react';
+
+export interface AdminMobileTabOption {
+  route: string;
+  label: string;
+  icon: 'home' | 'orders' | 'messages' | 'products' | 'clients' | 'quotes' | 'finance';
+}
 
 interface MobileBottomNavProps {
   activeTab: string;
@@ -8,6 +14,7 @@ interface MobileBottomNavProps {
   onOpenSidebar: () => void;
   isClientSpace?: boolean;
   isAdminSpace?: boolean;
+  adminTabs?: AdminMobileTabOption[];
   onSelectClientSpace?: () => void;
   draftsCount?: number;
 }
@@ -19,6 +26,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onOpenSidebar,
   isClientSpace = false,
   isAdminSpace = false,
+  adminTabs = [],
   onSelectClientSpace,
   draftsCount
 }) => {
@@ -34,10 +42,53 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     }
     prevCountRef.current = cartCount;
   }, [cartCount]);
+
+  if (isAdminSpace) {
+    const iconByName = {
+      home: LayoutDashboard,
+      orders: FileText,
+      messages: MessageCircle,
+      products: Package,
+      clients: Users,
+      quotes: Briefcase,
+      finance: Receipt,
+    } as const;
+    const visibleTabs = adminTabs.slice(0, 4);
+
+    return (
+      <nav
+        aria-label="Navigation de l’équipe"
+        data-admin-space="true"
+        className="admin-mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-4px_20px_rgba(22,22,24,0.06)] backdrop-blur-md"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      >
+        <div className="grid h-16 max-w-md mx-auto px-1" style={{ gridTemplateColumns: `repeat(${Math.max(visibleTabs.length, 1)}, minmax(0, 1fr))` }}>
+          {visibleTabs.map(tab => {
+            const Icon = iconByName[tab.icon];
+            const isCurrent = activeTab === tab.route;
+            return (
+              <button
+                key={tab.route}
+                type="button"
+                onClick={() => setActiveTab(tab.route)}
+                aria-current={isCurrent ? 'page' : undefined}
+                className={`flex min-h-[44px] h-full flex-col items-center justify-center transition-colors ${isCurrent ? 'font-bold text-[#176645]' : 'font-medium text-slate-500 hover:text-slate-900'}`}
+              >
+                <Icon className="h-5 w-5 stroke-[2.2]" aria-hidden="true" />
+                <span className="mt-1 max-w-full truncate px-1 text-[10px] leading-none tracking-tight">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    );
+  }
+
   return (
     <nav 
-      aria-label="Navigation principale mobile"
-      className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(22,22,24,0.06)]"
+      aria-label={isAdminSpace ? 'Navigation de l’équipe' : 'Navigation principale mobile'}
+      data-admin-space={isAdminSpace ? 'true' : undefined}
+      className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(22,22,24,0.06)] ${isAdminSpace ? 'admin-mobile-bottom-nav' : ''}`}
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <div className={`grid ${isClientSpace || isAdminSpace ? 'grid-cols-4' : 'grid-cols-5'} items-center h-16 max-w-md mx-auto px-1`}>
@@ -45,20 +96,21 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <button
           type="button"
           onClick={() => setActiveTab(isAdminSpace ? 'admin' : 'catalog')}
+          aria-current={isAdminSpace ? (activeTab === 'admin' ? 'page' : undefined) : (activeTab === 'catalog' ? 'page' : undefined)}
           className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
             (isAdminSpace ? activeTab === 'admin' : activeTab === 'catalog')
-              ? (isClientSpace ? 'text-[#176645] font-bold' : 'text-[#0d44e8] font-bold')
+              ? (isClientSpace || isAdminSpace ? 'text-[#176645] font-bold' : 'text-[#0d44e8] font-bold')
               : 'text-slate-500 hover:text-slate-900 font-medium'
           }`}
         >
           <div className="relative">
             {isAdminSpace ? <LayoutDashboard className="w-5 h-5 stroke-[2.2]" /> : <Layers className="w-5 h-5 stroke-[2.2]" />}
             {(isAdminSpace ? activeTab === 'admin' : activeTab === 'catalog') && (
-              <span className={`absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ${isClientSpace ? 'bg-[#176645]' : 'bg-[#0d44e8]'}`}></span>
+              <span className={`absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ${isClientSpace || isAdminSpace ? 'bg-[#176645]' : 'bg-[#0d44e8]'}`}></span>
             )}
           </div>
           <span className="text-[10px] tracking-tight mt-1 leading-none">
-            {isAdminSpace ? 'Vue' : 'Catalogue'}
+            {isAdminSpace ? 'Accueil' : 'Catalogue'}
           </span>
         </button>
 
@@ -66,16 +118,17 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <button
           type="button"
           onClick={() => setActiveTab(isClientSpace ? 'bulk-order' : isAdminSpace ? 'admin-orders' : 'packs')}
+          aria-current={isAdminSpace ? (activeTab === 'admin-orders' ? 'page' : undefined) : (activeTab === (isClientSpace ? 'bulk-order' : 'packs') ? 'page' : undefined)}
           className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
             activeTab === (isClientSpace ? 'bulk-order' : isAdminSpace ? 'admin-orders' : 'packs')
-              ? (isClientSpace ? 'text-[#176645] font-bold' : 'text-[#0d44e8] font-bold')
+              ? (isClientSpace || isAdminSpace ? 'text-[#176645] font-bold' : 'text-[#0d44e8] font-bold')
               : 'text-slate-500 hover:text-slate-900 font-medium'
           }`}
         >
           <div className="relative">
             {isClientSpace ? <Zap className="w-5 h-5 stroke-[2.2]" /> : isAdminSpace ? <FileText className="w-5 h-5 stroke-[2.2]" /> : <Sparkles className="w-5 h-5 stroke-[2.2]" />}
             {activeTab === (isClientSpace ? 'bulk-order' : isAdminSpace ? 'admin-orders' : 'packs') && (
-              <span className={`absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ${isClientSpace ? 'bg-[#176645]' : 'bg-[#0d44e8]'}`}></span>
+              <span className={`absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ${isClientSpace || isAdminSpace ? 'bg-[#176645]' : 'bg-[#0d44e8]'}`}></span>
             )}
           </div>
           <span className="text-[10px] tracking-tight mt-1 leading-none">
@@ -150,6 +203,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <button
             type="button"
             onClick={onOpenSidebar}
+            aria-label="Ouvrir le menu de l’équipe"
             className="flex flex-col items-center justify-center h-full min-h-[44px] text-slate-500 hover:text-slate-900 font-medium transition-colors cursor-pointer relative"
           >
             <Menu className="w-5 h-5 stroke-[2.2]" />

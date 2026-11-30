@@ -1,4 +1,5 @@
 import { Product, ProductVariant, Order, User, Pack, AppNotification } from '../types';
+import { getCuratedProductImage, getCuratedProductNotice, inferProductBrand, inferProductManufacturer } from './productBrandMetadata';
 
 export interface CatalogImportDiffItem {
   id: string;
@@ -121,9 +122,17 @@ export function downloadProductsCSV(products: Product[]) {
     'ID Article',
     'Référence catalogue',
     'Nom du Produit',
+    'Marque',
+    'Fabricant',
+    'Fournisseur',
+    'URL image produit',
+    'Source photo / fabricant',
+    'URL notice PDF',
+    'Nom notice PDF',
     'Catégorie',
     'Sous-catégorie',
     'Conditionnement (Variante)',
+    'Conditionnement vérifié',
     'Prix Net (FCFA)',
     'Quantité en Stock',
     'Seuil Alerte Stock',
@@ -131,12 +140,14 @@ export function downloadProductsCSV(products: Product[]) {
     'En Promotion',
     'Pourcentage Remise (%)',
     'Ancien Prix Barré (FCFA)',
-    'Description'
+    'Description',
+    'Mode de fonctionnement / d’utilisation'
   ];
 
   const rows: string[][] = [];
 
   products.forEach(p => {
+    const curatedNotice = getCuratedProductNotice(p.name, p.brand, p.manufacturer);
     const stockQty = p.quantityAvailable ?? p.stockQuantity ?? 0;
     const alertThreshold = p.alertThreshold ?? p.lowStockAlertThreshold ?? 10;
     const variantsList = Array.isArray(p.variants) && p.variants.length > 0
@@ -152,9 +163,17 @@ export function downloadProductsCSV(products: Product[]) {
         p.id,
         p.reference || '',
         p.name,
+        p.brand || inferProductBrand(p.name) || '',
+        p.manufacturer || inferProductManufacturer(p.name, p.brand) || '',
+        p.supplier || '',
+        p.image || p.thumbnailUrl || getCuratedProductImage(p.name, p.brand, p.manufacturer)?.imageUrl || '',
+        p.imageSourceUrl || getCuratedProductImage(p.name, p.brand, p.manufacturer)?.sourceUrl || '',
+        p.pdfNoticeUrl || curatedNotice?.pdfUrl || '',
+        p.pdfNoticeName || curatedNotice?.pdfName || '',
         p.category,
         p.subcategory || '',
         v.label,
+        p.packagingNeedsReview === false ? 'OUI' : 'NON',
         String(v.price ?? 0),
         String(stockQty),
         String(alertThreshold),
@@ -162,7 +181,8 @@ export function downloadProductsCSV(products: Product[]) {
         isPromo ? 'OUI' : 'NON',
         discount > 0 ? String(discount) : '0',
         origPrice ? String(origPrice) : '',
-        p.description || ''
+        p.description || '',
+        p.modeOfOperation || ''
       ]);
     });
   });
@@ -182,6 +202,7 @@ export async function downloadProductsXLSX(products: Product[]) {
   const sheetRows: Record<string, string | number>[] = [];
 
   products.forEach(p => {
+    const curatedNotice = getCuratedProductNotice(p.name, p.brand, p.manufacturer);
     const stockQty = p.quantityAvailable ?? p.stockQuantity ?? 0;
     const alertThreshold = p.alertThreshold ?? p.lowStockAlertThreshold ?? 10;
     const variantsList = Array.isArray(p.variants) && p.variants.length > 0
@@ -197,9 +218,17 @@ export async function downloadProductsXLSX(products: Product[]) {
         'ID Article': p.id,
         'Référence catalogue': p.reference || '',
         'Nom du Produit': p.name,
+        'Marque': p.brand || inferProductBrand(p.name) || '',
+        'Fabricant': p.manufacturer || inferProductManufacturer(p.name, p.brand) || '',
+        'Fournisseur': p.supplier || '',
+        'URL image produit': p.image || p.thumbnailUrl || getCuratedProductImage(p.name, p.brand, p.manufacturer)?.imageUrl || '',
+        'Source photo / fabricant': p.imageSourceUrl || getCuratedProductImage(p.name, p.brand, p.manufacturer)?.sourceUrl || '',
+        'URL notice PDF': p.pdfNoticeUrl || curatedNotice?.pdfUrl || '',
+        'Nom notice PDF': p.pdfNoticeName || curatedNotice?.pdfName || '',
         'Catégorie': p.category,
         'Sous-catégorie': p.subcategory || '',
         'Conditionnement (Variante)': v.label,
+        'Conditionnement vérifié': p.packagingNeedsReview === false ? 'OUI' : 'NON',
         'Prix Net (FCFA)': Number(v.price ?? 0),
         'Quantité en Stock': Number(stockQty),
         'Seuil Alerte Stock': Number(alertThreshold),
@@ -207,7 +236,8 @@ export async function downloadProductsXLSX(products: Product[]) {
         'En Promotion': isPromo ? 'OUI' : 'NON',
         'Pourcentage Remise (%)': Number(discount || 0),
         'Ancien Prix Barré (FCFA)': origPrice !== '' ? Number(origPrice) : '',
-        'Description': p.description || ''
+        'Description': p.description || '',
+        'Mode de fonctionnement / d’utilisation': p.modeOfOperation || ''
       });
     });
   });
@@ -217,9 +247,17 @@ export async function downloadProductsXLSX(products: Product[]) {
     { wch: 20 }, // ID Article
     { wch: 22 }, // Référence catalogue
     { wch: 38 }, // Nom du Produit
+    { wch: 18 }, // Marque
+    { wch: 38 }, // Fabricant
+    { wch: 28 }, // Fournisseur
+    { wch: 52 }, // URL image produit
+    { wch: 52 }, // Source photo / fabricant
+    { wch: 52 }, // URL notice PDF
+    { wch: 32 }, // Nom notice PDF
     { wch: 24 }, // Catégorie
     { wch: 22 }, // Sous-catégorie
     { wch: 26 }, // Conditionnement
+    { wch: 24 }, // Conditionnement vérifié
     { wch: 16 }, // Prix Net
     { wch: 18 }, // Quantité en Stock
     { wch: 18 }, // Seuil Alerte
@@ -228,6 +266,7 @@ export async function downloadProductsXLSX(products: Product[]) {
     { wch: 20 }, // Remise %
     { wch: 22 }, // Ancien Prix
     { wch: 45 }, // Description
+    { wch: 58 }, // Mode de fonctionnement / d’utilisation
   ];
 
   const workbook = XLSX.utils.book_new();
@@ -334,6 +373,15 @@ function parseCleanNumber(val: any, fallback = 0): number {
   if (!cleaned) return fallback;
   const num = Number(cleaned);
   return Number.isFinite(num) ? Math.max(0, Math.round(num)) : fallback;
+}
+
+function parseBooleanCell(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value;
+  if (value === null || value === undefined) return undefined;
+  const normalized = String(value).trim().toLocaleLowerCase('fr');
+  if (['oui', 'o', 'yes', 'y', 'true', '1'].includes(normalized)) return true;
+  if (['non', 'n', 'no', 'false', '0'].includes(normalized)) return false;
+  return undefined;
 }
 
 // 2C. PARSE & DIFF EXCEL (.XLSX / .CSV) CATALOG FOR ADMIN IMPORT
@@ -502,10 +550,30 @@ export async function parseCatalogSpreadsheet(
         getRowField(firstRow, ['Nom du Produit', 'Nom', 'Produit', 'Désignation', 'Article', 'Libellé', 'name']) ?? ''
       ).trim();
       const finalName = rawName || existing?.name || 'Article Médical';
+      const rawBrand = String(getRowField(firstRow, ['Marque', 'Brand', 'brand']) ?? '').trim();
+      const finalBrand = rawBrand || existing?.brand || inferProductBrand(finalName);
+      const rawManufacturer = String(getRowField(firstRow, ['Fabricant', 'Manufacturer', 'manufacturer']) ?? '').trim();
+      const finalManufacturer = rawManufacturer || existing?.manufacturer || inferProductManufacturer(finalName, finalBrand);
+      const rawSupplier = String(getRowField(firstRow, ['Fournisseur', 'Supplier', 'supplier']) ?? '').trim();
+      const finalSupplier = rawSupplier || existing?.supplier;
+      const curatedImage = getCuratedProductImage(finalName, finalBrand, finalManufacturer);
+      const curatedNotice = getCuratedProductNotice(finalName, finalBrand, finalManufacturer);
+      const rawImageUrl = String(getRowField(firstRow, ['URL image produit', 'Image du produit (URL)', 'Photo produit', 'image', 'productImage']) ?? '').trim();
+      const finalImage = rawImageUrl || existing?.image || existing?.thumbnailUrl || curatedImage?.imageUrl;
+      const rawImageSourceUrl = String(getRowField(firstRow, ['Source photo / fabricant', 'Source image', 'Source photo', 'Image source', 'imageSourceUrl']) ?? '').trim();
+      const finalImageSourceUrl = rawImageSourceUrl || existing?.imageSourceUrl || curatedImage?.sourceUrl;
+      const rawPdfNoticeUrl = String(getRowField(firstRow, ['URL notice PDF', 'Notice PDF', 'Notice technique PDF', 'pdfNoticeUrl']) ?? '').trim();
+      const finalPdfNoticeUrl = rawPdfNoticeUrl || existing?.pdfNoticeUrl || curatedNotice?.pdfUrl;
+      const rawPdfNoticeName = String(getRowField(firstRow, ['Nom notice PDF', 'Nom notice', 'Nom du PDF', 'pdfNoticeName']) ?? '').trim();
+      const finalPdfNoticeName = rawPdfNoticeName || existing?.pdfNoticeName || curatedNotice?.pdfName;
       const rawReference = String(
         getRowField(firstRow, ['Référence catalogue', 'Reference catalogue', 'Référence produit', 'Reference produit', 'Référence', 'Reference', 'productReference', 'reference']) ?? ''
       ).trim();
       const finalReference = rawReference || group.reference || existing?.reference;
+      const packagingVerified = parseBooleanCell(getRowField(firstRow, ['Conditionnement vérifié', 'Conditionnement verifie', 'Packaging verified']));
+      const finalPackagingNeedsReview = packagingVerified === undefined
+        ? existing?.packagingNeedsReview ?? true
+        : !packagingVerified;
 
       const rawCategory = String(
         getRowField(firstRow, ['Catégorie', 'Categorie', 'Category', 'Famille']) ?? ''
@@ -521,6 +589,10 @@ export async function parseCatalogSpreadsheet(
         getRowField(firstRow, ['Description', 'Détails', 'Details']) ?? ''
       ).trim();
       const finalDescription = rawDescription !== '' ? rawDescription : existing?.description;
+      const rawModeOfOperation = String(
+        getRowField(firstRow, ['Mode de fonctionnement / d’utilisation', 'Mode de fonctionnement', 'Mode d’utilisation', 'Mode d’emploi', 'Instructions d’utilisation', 'modeOfOperation']) ?? ''
+      ).trim();
+      const finalModeOfOperation = rawModeOfOperation !== '' ? rawModeOfOperation : existing?.modeOfOperation;
 
       // Stock quantity parsing
       const rawStockCell = getRowField(firstRow, [
@@ -652,6 +724,21 @@ export async function parseCatalogSpreadsheet(
         if (existing.name !== finalName) {
           changes.push(`Nom : ${existing.name} ➔ ${finalName}`);
         }
+        if ((existing.brand || inferProductBrand(existing.name) || '') !== (finalBrand || '')) {
+          changes.push(`Marque mise à jour : ${existing.brand || inferProductBrand(existing.name) || '—'} ➔ ${finalBrand || '—'}`);
+        }
+        if ((existing.manufacturer || inferProductManufacturer(existing.name, existing.brand) || '') !== (finalManufacturer || '')) {
+          changes.push('Fabricant mis à jour');
+        }
+        if ((existing.imageSourceUrl || '') !== (finalImageSourceUrl || '')) {
+          changes.push('Source de la photo ou du fabricant mise à jour');
+        }
+        if ((existing.image || existing.thumbnailUrl || '') !== (finalImage || '')) {
+          changes.push('Photo du produit mise à jour');
+        }
+        if ((existing.pdfNoticeUrl || '') !== (finalPdfNoticeUrl || '') || (existing.pdfNoticeName || '') !== (finalPdfNoticeName || '')) {
+          changes.push('Notice PDF mise à jour');
+        }
         if ((existing.reference || '') !== (finalReference || '')) {
           changes.push(`Référence catalogue mise à jour : ${existing.reference || '—'} ➔ ${finalReference || '—'}`);
         }
@@ -660,6 +747,15 @@ export async function parseCatalogSpreadsheet(
         }
         if ((existing.description || '') !== (finalDescription || '')) {
           changes.push('Description mise à jour');
+        }
+        if ((existing.modeOfOperation || '') !== (finalModeOfOperation || '')) {
+          changes.push('Mode de fonctionnement / d’utilisation mis à jour');
+        }
+        if ((existing.supplier || '') !== (finalSupplier || '')) {
+          changes.push(`Fournisseur : ${existing.supplier || '—'} ➔ ${finalSupplier || '—'}`);
+        }
+        if ((existing.packagingNeedsReview ?? true) !== finalPackagingNeedsReview) {
+          changes.push(finalPackagingNeedsReview ? 'Conditionnement à vérifier' : 'Conditionnement confirmé');
         }
         if (JSON.stringify(existing.variants) !== JSON.stringify(finalVariants) && prevMainPrice === newMainPrice) {
           changes.push(`Variantes / conditionnements mis à jour (${finalVariants.length})`);
@@ -670,9 +766,19 @@ export async function parseCatalogSpreadsheet(
             ...existing,
             reference: finalReference || undefined,
             name: finalName,
+            brand: finalBrand,
+            manufacturer: finalManufacturer,
+            supplier: finalSupplier,
+            image: finalImage,
+            thumbnailUrl: finalImage || existing.thumbnailUrl,
+            imageSourceUrl: finalImageSourceUrl,
+            pdfNoticeUrl: finalPdfNoticeUrl,
+            pdfNoticeName: finalPdfNoticeName,
             category: finalCategory,
             subcategory: finalSubcategory,
             description: finalDescription,
+            modeOfOperation: finalModeOfOperation,
+            packagingNeedsReview: finalPackagingNeedsReview,
             variants: finalVariants,
             status: newStatus,
             quantityAvailable: newStock,
@@ -704,9 +810,19 @@ export async function parseCatalogSpreadsheet(
           id: newId,
           reference: finalReference || undefined,
           name: finalName,
+          brand: finalBrand,
+          manufacturer: finalManufacturer,
+          supplier: finalSupplier,
+          image: finalImage,
+          thumbnailUrl: finalImage,
+          imageSourceUrl: finalImageSourceUrl,
+          pdfNoticeUrl: finalPdfNoticeUrl,
+          pdfNoticeName: finalPdfNoticeName,
           category: finalCategory,
           subcategory: finalSubcategory,
           description: finalDescription,
+          modeOfOperation: finalModeOfOperation,
+          packagingNeedsReview: finalPackagingNeedsReview,
           variants: finalVariants,
           status: newStatus,
           quantityAvailable: newStock,

@@ -93,7 +93,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
       {/* Lateral Drawer Container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 w-80 max-w-[85vw] bg-white text-slate-900 flex flex-col justify-between transition-transform duration-300 ease-in-out border-r border-slate-200 shadow-2xl ${
+        data-workspace-role={role !== 'client' ? 'staff' : undefined}
+        className={`admin-workspace-drawer fixed top-0 bottom-0 left-0 z-50 w-80 max-w-[85vw] bg-white text-slate-900 flex flex-col justify-between transition-transform duration-300 ease-in-out border-r border-slate-200 shadow-2xl ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -171,7 +172,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           </div>
 
           {/* 3. Client drawer: profile, preferences, notifications, help */}
-          {role === 'client' ? (
+          {role === 'client' && (
             <div className="p-4 space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 block mb-1">Mes informations</span>
               {currentUser ? (
@@ -231,35 +232,15 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 </button>
               )}
             </div>
-          ) : (
-            <div className="p-4 space-y-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 block mb-1">Navigation Client</span>
-              <button type="button" onClick={() => handleNav('catalog')} className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${activeTab === 'catalog' ? 'bg-[#eef3ff] text-[#0d44e8] font-bold' : 'text-slate-700 hover:bg-slate-50'}`}>
-                <span className="flex items-center gap-2.5"><Layers className="w-4 h-4 text-[#0d44e8]" />Catalogue médical</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-              <button type="button" onClick={() => handleNav('bulk-order')} className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${activeTab === 'bulk-order' ? 'bg-[#eef3ff] text-[#0d44e8] font-bold' : 'text-slate-700 hover:bg-slate-50'}`}>
-                <span className="flex items-center gap-2.5"><Zap className="w-4 h-4 text-[#0d44e8]" />Saisie rapide</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-              <button type="button" onClick={() => handleNav('packs')} className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${activeTab === 'packs' ? 'bg-[#eef3ff] text-[#0d44e8] font-bold' : 'text-slate-700 hover:bg-slate-50'}`}>
-                <span className="flex items-center gap-2.5"><Sparkles className="w-4 h-4 text-amber-500" />Packs promotionnels</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-              <button type="button" onClick={() => handleNav('cart')} className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${activeTab === 'cart' ? 'bg-[#eef3ff] text-[#0d44e8] font-bold' : 'text-slate-700 hover:bg-slate-50'}`}>
-                <span className="flex items-center gap-2.5"><ShoppingBag className="w-4 h-4 text-[#0d44e8]" />Mon panier {cartCount > 0 ? `(${cartCount})` : ''}</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-              <button type="button" onClick={() => handleNav('dashboard')} className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${activeTab === 'dashboard' ? 'bg-[#eef3ff] text-[#0d44e8] font-bold' : 'text-slate-700 hover:bg-slate-50'}`}>
-                <span className="flex items-center gap-2.5"><FileText className="w-4 h-4 text-[#0d44e8]" />Mes commandes et suivi</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-            </div>
           )}
 
           {/* 4. Professional Back-Office Modules (STRICTLY HIDDEN FROM CLIENTS - ONLY VISIBLE WHEN AUTHENTICATED STAFF) */}
           {currentUser && role !== 'client' && (
-            <div className="p-4 pt-1 space-y-1 border-t border-purple-100 bg-purple-50/30">
-              <div className="flex items-center justify-between px-2 mb-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-800">
-                  Espace Opérationnel [{role}]
+            <div className="p-4 pt-1 space-y-1 border-t border-emerald-100 bg-emerald-50/30">
+              <div className="px-2 mb-1">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                  Espace équipe
                 </span>
-                <span className="w-2 h-2 rounded-full bg-purple-600 animate-pulse"></span>
               </div>
 
               {(hasPermission('quotes_view') || hasPermission('quotes_manage') || hasPermission('clients_view') || hasPermission('clients_manage') || hasPermission('clients_credit_manage')) && (
@@ -269,11 +250,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     type="button"
                     onClick={() => handleNav('commercial-quotes')}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'commercial-quotes' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'
+                      activeTab === 'commercial-quotes' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <Briefcase className="w-4 h-4 text-purple-600" />
+                      <Briefcase className="w-4 h-4 text-emerald-600" />
                       <span>Devis & Remises Commerciales</span>
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -284,11 +265,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     type="button"
                     onClick={() => handleNav('clients-list')}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'clients-list' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'
+                      activeTab === 'clients-list' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <Users className="w-4 h-4 text-purple-600" />
+                      <Users className="w-4 h-4 text-emerald-600" />
                       <span>Clients Assignés & Relances 10j</span>
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -303,11 +284,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     type="button"
                     onClick={() => handleNav('admin-catalog')}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'admin-catalog' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'
+                      activeTab === 'admin-catalog' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <Package className="w-4 h-4 text-purple-600" />
+                      <Package className="w-4 h-4 text-emerald-600" />
                       <span>Gestion Produits & Stocks</span>
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -317,11 +298,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     type="button"
                     onClick={() => handleNav('admin-orders')}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'admin-orders' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'
+                      activeTab === 'admin-orders' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <Truck className="w-4 h-4 text-purple-600" />
+                      <Truck className="w-4 h-4 text-emerald-600" />
                       <span>Colisage & Expéditions (RG6)</span>
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -331,11 +312,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     type="button"
                     onClick={() => handleNav('admin')}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'admin' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'
+                      activeTab === 'admin' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <ShieldCheck className="w-4 h-4 text-purple-600" />
+                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
                       <span>Tableau de Bord Super-Admin</span>
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -345,11 +326,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     type="button"
                     onClick={() => handleNav('admin-staff')}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'admin-staff' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'
+                      activeTab === 'admin-staff' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <Users className="w-4 h-4 text-purple-600" />
+                      <Users className="w-4 h-4 text-emerald-600" />
                       <span>Comptes employés & rôles</span>
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -378,11 +359,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     type="button"
                     onClick={() => handleNav('admin')}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'admin' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'
+                      activeTab === 'admin' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <ShieldCheck className="w-4 h-4 text-purple-600" />
+                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
                       <span>Tableau de bord</span>
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -393,11 +374,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     type="button"
                     onClick={() => handleNav('admin-orders')}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'admin-orders' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'
+                      activeTab === 'admin-orders' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <Truck className="w-4 h-4 text-purple-600" />
+                      <Truck className="w-4 h-4 text-emerald-600" />
                       <span>Commandes & livraisons</span>
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -407,8 +388,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               )}
 
               {role !== 'Super-Admin' && (hasPermission('catalog_view') || hasPermission('catalog_manage') || hasPermission('packs_manage') || hasPermission('stock_view') || hasPermission('stock_receive') || hasPermission('stock_adjust') || hasPermission('stock_availability_manage') || hasPermission('stock_costs_view') || hasPermission('stock_costs_manage') || hasPermission('stock_export') || hasPermission('catalog_stock')) && (
-                <button type="button" onClick={() => handleNav('admin-catalog')} className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold ${activeTab === 'admin-catalog' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'}`}>
-                  <span className="flex items-center gap-2.5"><Package className="w-4 h-4 text-purple-600" /><span>Catalogue & stocks</span></span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                <button type="button" onClick={() => handleNav('admin-catalog')} className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold ${activeTab === 'admin-catalog' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'}`}>
+                  <span className="flex items-center gap-2.5"><Package className="w-4 h-4 text-emerald-600" /><span>Catalogue & stocks</span></span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                 </button>
               )}
 
@@ -417,11 +398,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   type="button"
                   onClick={() => handleNav('admin-orders')}
                   className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'admin-orders' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'
+                    activeTab === 'admin-orders' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <Truck className="w-4 h-4 text-purple-600" />
+                    <Truck className="w-4 h-4 text-emerald-600" />
                     <span>Commandes & livraisons</span>
                   </div>
                   <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -429,8 +410,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               )}
 
               {role !== 'Super-Admin' && (hasPermission('stats_view') || hasPermission('settings_manage') || hasPermission('finance_view') || hasPermission('expenses_manage') || hasPermission('audit_view') || hasPermission('campaigns_manage')) && (
-                <button type="button" onClick={() => handleNav('admin')} className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold ${activeTab === 'admin' ? 'bg-purple-100 text-purple-900 font-bold' : 'text-slate-700 hover:bg-white'}`}>
-                  <span className="flex items-center gap-2.5"><ShieldCheck className="w-4 h-4 text-purple-600" /><span>Tableau de bord</span></span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                <button type="button" onClick={() => handleNav('admin')} className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold ${activeTab === 'admin' ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-white'}`}>
+                  <span className="flex items-center gap-2.5"><ShieldCheck className="w-4 h-4 text-emerald-600" /><span>Tableau de bord</span></span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                 </button>
               )}
             </div>
@@ -440,7 +421,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           {currentUser && role !== 'client' && (
             <div className="p-4 pt-2 space-y-2 border-t border-slate-200 bg-slate-50/70">
               <div className="flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200 text-xs shadow-2xs">
-                <ShieldCheck className="w-4 h-4 text-purple-700 shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
                 <div className="overflow-hidden">
                   <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
                     Session Collaborateur
@@ -448,7 +429,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   <span className="font-bold text-slate-900 truncate block">
                     {currentUser.contactName || currentUser.facilityName}
                   </span>
-                  <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800">
+                  <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
                     {role}
                   </span>
                 </div>

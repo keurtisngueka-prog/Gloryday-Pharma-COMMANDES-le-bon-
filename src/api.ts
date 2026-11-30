@@ -14,6 +14,7 @@ import {
   DirectMessageAttachment,
   ClientRecord,
   AppRole,
+  JobTitle,
   DeliveryStage,
   CourierInfo,
   DeliveryProof,
@@ -333,6 +334,7 @@ export const api = {
     companyPhone?: string;
     invoiceName?: string;
     directorName?: string;
+    jobTitle?: JobTitle;
     facilityName: string;
     contactName?: string;
     facilityType?: string;
@@ -354,7 +356,7 @@ export const api = {
   },
 
   async updateClientProfile(profileData: Partial<Pick<User,
-    'facilityName' | 'invoiceName' | 'directorName' | 'companyPhone' | 'contactName' | 'secondaryPhone' | 'facilityType' | 'facilityTypeOther' |
+    'facilityName' | 'invoiceName' | 'directorName' | 'jobTitle' | 'companyPhone' | 'contactName' | 'secondaryPhone' | 'facilityType' | 'facilityTypeOther' |
     'city' | 'neighborhoodId' | 'neighborhoodName' | 'deliveryInstructions'
   >> & { avatarUrl?: string | null }): Promise<{ user: User }> {
     return request<{ user: User }>('/api/auth/profile', {

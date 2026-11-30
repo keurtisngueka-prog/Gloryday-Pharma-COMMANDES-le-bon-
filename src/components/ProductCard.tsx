@@ -9,15 +9,15 @@ import {
   X, 
   Maximize2,
   MessageCircle,
-  Package,
-  Activity,
-  Stethoscope,
-  ShieldCheck,
   Sparkles,
   TrendingDown
 } from 'lucide-react';
 import { Product, ProductVariant } from '../types';
 import { calculateItemVolumePrice, getActiveVolumeDiscountSettings } from '../utils/volumeDiscount';
+import { getVariantPromotion } from '../utils/productPromotions';
+import { getProductBrand } from '../utils/productBrandMetadata';
+import { formatProductNameWithVariant } from '../utils/productDisplay';
+import { ProductImage } from './ProductImage';
 
 interface ProductCardProps {
   product: Product;
@@ -40,12 +40,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
   const selectedVariant = product.variants[selectedVariantIndex] || product.variants[0];
+  const displayProductName = formatProductNameWithVariant(product.name, selectedVariant?.label);
+  const productBrand = getProductBrand(product);
   const isQuote = selectedVariant?.price === 0 || Boolean(product.isQuote);
   const volumeConfig = getActiveVolumeDiscountSettings();
 
-  const discountPercent = selectedVariant?.discountPercentage || product.discountPercentage || 0;
-  const originalPrice = selectedVariant?.originalPrice || product.originalPrice;
-  const hasDiscount = Boolean(!isQuote && discountPercent > 0 && originalPrice && originalPrice > selectedVariant.price);
+  const promotion = getVariantPromotion(product, selectedVariant);
+  const discountPercent = promotion.discountPercent;
+  const originalPrice = promotion.originalPrice;
+  const hasDiscount = Boolean(!isQuote && originalPrice && originalPrice > selectedVariant.price);
+  const showPromotionBadge = !isQuote && promotion.active;
 
   // Handle escape key to close bottom sheet
   useEffect(() => {
@@ -93,14 +97,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const activePhoto = allImages[selectedImageIndex] || product.image || product.thumbnailUrl;
 
-  const renderCategoryIcon = () => {
-    const cat = (product.category || '').toLowerCase();
-    if (cat.includes('consommable')) return <Package className="w-8 h-8 text-slate-400" />;
-    if (cat.includes('équipement') || cat.includes('materiel')) return <Activity className="w-8 h-8 text-[#0d44e8]/70" />;
-    if (cat.includes('mobilier')) return <ShieldCheck className="w-8 h-8 text-slate-400" />;
-    return <Stethoscope className="w-8 h-8 text-slate-400" />;
-  };
-
   const generateWhatsAppInquiryUrl = () => {
     const message = `Bonjour Gloryday Pharma Gabon, je souhaite des informations sur l'article "${product.name}" (${selectedVariant?.label || 'Standard'})${product.reference ? ` - Réf. ${product.reference}` : ''}.`;
     return `https://wa.me/24177003004?text=${encodeURIComponent(message)}`;
@@ -110,45 +106,42 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     <>
       {/* 2-Column Responsive Card (CleanShot X: 20px radius, soft shadow, clean typography) */}
       <article
-        onClick={() => setIsDetailOpen(true)}
-        className="group relative flex flex-col justify-between rounded-2xl bg-white border border-slate-200/80 transition-all duration-200 cursor-pointer overflow-hidden hover:border-slate-300 hover:shadow-[0_8px_24px_rgba(22,22,24,0.08)]"
+        className="group relative flex flex-col justify-between rounded-2xl bg-white border border-slate-200/80 transition-all duration-200 overflow-hidden hover:border-slate-300 hover:shadow-[0_8px_24px_rgba(22,22,24,0.08)]"
         style={{
           boxShadow: 'rgba(22, 22, 24, 0.04) 0px 4px 16px -4px, rgba(22, 22, 24, 0.04) 0px 0px 0px 1px'
         }}
       >
         {/* Top Visual Area */}
         <div className="relative aspect-square m-2 sm:m-2.5 rounded-xl bg-slate-50 border border-slate-100/80 flex items-center justify-center overflow-hidden">
-          {product.image ? (
-            <img
+          <button type="button" onClick={() => setIsDetailOpen(true)} aria-label={`Voir la fiche de ${product.name}`} className="absolute inset-0 z-0 cursor-pointer">
+            <ProductImage
+              product={product}
               src={product.thumbnailUrl || product.image}
-              alt={product.name}
-              loading="lazy"
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              fallbackSrcs={[product.image, ...(product.galleryImages || [])].filter((candidate): candidate is string => Boolean(candidate))}
+              className="absolute inset-0 h-full w-full"
+              imageClassName="transition-transform duration-300 group-hover:scale-105"
             />
-          ) : (
-            <div className="flex flex-col items-center justify-center p-2 text-center">
-              {renderCategoryIcon()}
-            </div>
-          )}
+          </button>
 
           {/* Cart and promotion badges; inventory availability stays private. */}
-          <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none gap-1">
-            {isInCart ? (
-              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50/95 backdrop-blur-xs px-2 py-0.5 rounded-md border border-emerald-200 shadow-2xs">
-                {cartQuantity} au panier
-              </span>
-            ) : hasDiscount ? (
-              <span className="text-[10px] font-black text-white bg-gradient-to-r from-rose-600 to-red-500 px-2 py-0.5 rounded-md shadow-2xs flex items-center gap-1 tracking-tight">
-                <Sparkles className="w-2.5 h-2.5 text-amber-200" />
-                -{discountPercent}%
-              </span>
-            ) : (
-              null
-            )}
+          <div className="absolute top-2 left-2 right-2 flex items-start justify-between pointer-events-none gap-1">
+            <div className="flex flex-wrap items-center gap-1">
+              {isInCart && (
+                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50/95 backdrop-blur-xs px-2 py-0.5 rounded-md border border-emerald-200 shadow-2xs">
+                  {cartQuantity} au panier
+                </span>
+              )}
+              {showPromotionBadge && (
+                <span className="text-[10px] font-black text-white bg-gradient-to-r from-rose-600 to-red-500 px-2 py-0.5 rounded-md shadow-2xs flex items-center gap-1 tracking-tight">
+                  <Sparkles className="w-2.5 h-2.5 text-amber-200" />
+                  {discountPercent > 0 ? `PROMO −${discountPercent}%` : 'PROMOTION'}
+                </span>
+              )}
+            </div>
 
             <div className="flex items-center gap-1">
               {product.pdfNoticeUrl && (
-                <span className="text-[9px] font-bold text-[#0d44e8] bg-white/95 backdrop-blur-xs px-1.5 py-0.5 rounded border border-blue-200 shadow-2xs flex items-center gap-0.5">
+                <span className="text-[9px] font-bold text-emerald-800 bg-white/95 backdrop-blur-xs px-1.5 py-0.5 rounded border border-emerald-200 shadow-2xs flex items-center gap-0.5">
                   <FileText className="w-2.5 h-2.5" />
                   PDF
                 </span>
@@ -166,24 +159,38 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 {product.subcategory || product.category}
               </span>
               {!isQuote && volumeConfig.enabled && volumeConfig.tier1Percent > 0 && (
-                <span className="text-[9px] font-bold text-[#0d44e8] bg-blue-50/90 px-1.5 py-0.5 rounded border border-blue-200/80 whitespace-nowrap">
+                <span className="text-[9px] font-bold text-emerald-800 bg-emerald-50/90 px-1.5 py-0.5 rounded border border-emerald-200/80 whitespace-nowrap">
                   -{volumeConfig.tier1Percent}% dès {volumeConfig.tier1Qty}
                 </span>
               )}
             </div>
 
             {/* Product Title */}
-            <h3 className="text-xs sm:text-sm font-bold text-[#161618] line-clamp-2 leading-snug group-hover:text-[#0d44e8] transition-colors">
-              {product.name}
+            <h3 className="text-xs sm:text-sm font-bold text-[#161618] line-clamp-2 leading-snug group-hover:text-[#176645] transition-colors">
+              <button type="button" onClick={() => setIsDetailOpen(true)} className="text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+              {displayProductName}
+              </button>
             </h3>
-            {product.reference && <p className="mt-1 text-[10px] font-semibold text-blue-700">Réf. {product.reference}</p>}
+            {productBrand && <p className="mt-1 text-[10px] font-semibold text-slate-600">Marque : <span className="text-slate-800">{productBrand}</span></p>}
+            {product.reference && <p className="mt-1 text-[10px] font-semibold text-emerald-800">Réf. {product.reference}</p>}
 
-            {/* Conditionnement hint */}
-            <p className="text-[11px] text-[#6a6a6b] mt-1 truncate">
-              {product.variants.length > 1 
-                ? `${product.variants.length} conditionnements` 
-                : selectedVariant.label}
-            </p>
+            {product.variants.length > 1 ? (
+              <label className="mt-2 block text-[10px] font-bold text-slate-600" onClick={event => event.stopPropagation()}>
+                Conditionnement · {product.variants.length} choix
+                <select
+                  value={selectedVariantIndex}
+                  onChange={event => setSelectedVariantIndex(Number(event.target.value))}
+                  aria-label={`Choisir le conditionnement de ${product.name}`}
+                  className="mt-1 min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                >
+                  {product.variants.map((variant, index) => (
+                    <option key={`${variant.label}-${index}`} value={index}>
+                      {variant.label} · {variant.price > 0 ? `${variant.price.toLocaleString('fr-FR')} FCFA` : 'Sur devis'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
           </div>
 
           {/* Bottom Price & Quick Add Button */}
@@ -209,7 +216,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     <span className="text-xs sm:text-sm font-extrabold text-[#000000] tabular-nums tracking-tight">
                       {selectedVariant.price.toLocaleString('fr-FR')}
                     </span>
-                    <span className="text-[10px] font-bold text-slate-500">F</span>
+                    <span className="text-[10px] font-bold text-slate-500">FCFA</span>
                   </div>
                 </div>
               )}
@@ -225,14 +232,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     ? 'bg-emerald-600 text-white scale-95'
                     : isQuote
                       ? 'bg-amber-600 hover:bg-amber-700 text-white active:scale-95 text-[11px] font-bold'
-                      : 'bg-[#0d44e8] hover:bg-[#0b3ac7] text-white active:scale-90 min-w-[40px] sm:min-w-[36px]'
+                      : 'bg-emerald-800 hover:bg-emerald-900 text-white active:scale-90 min-w-[40px] sm:min-w-[36px]'
                 }`}
                 style={{
                   boxShadow: justAdded 
                     ? 'none' 
                     : isQuote
                       ? 'rgba(180, 83, 9, 0.28) 0px 2px 6px -1px'
-                      : 'rgba(4, 24, 85, 0.28) 0px 2px 6px -1px, rgba(66, 174, 247, 0.48) 0px 6px 14px 0px inset'
+                      : 'rgba(23, 102, 69, 0.24) 0px 2px 6px -1px, rgba(65, 160, 111, 0.24) 0px 6px 14px 0px inset'
                 }}
               >
                 {justAdded ? (
@@ -288,24 +295,24 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {/* Scrollable Content */}
             <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
               {/* Photo Area */}
-              {activePhoto ? (
-                <div className="space-y-2">
-                  <div className="relative rounded-2xl overflow-hidden bg-slate-50 border border-slate-100 h-52 sm:h-64 flex items-center justify-center">
-                    <img 
-                      src={activePhoto} 
-                      alt={product.name} 
-                      className="w-full h-full object-contain p-2"
-                    />
-                    <button
+              <div className="space-y-2">
+                <div className="relative rounded-2xl overflow-hidden bg-slate-50 border border-slate-100 h-52 sm:h-64 flex items-center justify-center">
+                  <ProductImage
+                    product={product}
+                    src={activePhoto}
+                    className="absolute inset-0 h-full w-full"
+                    imageClassName="p-2"
+                  />
+                    {activePhoto && <button
                       type="button"
                       onClick={() => setIsImageExpanded(true)}
                       className="absolute bottom-2.5 right-2.5 bg-black/75 hover:bg-black text-white text-[10px] font-bold px-2.5 py-1 rounded-lg flex items-center gap-1 backdrop-blur-xs transition-colors"
                     >
                       <Maximize2 className="w-3 h-3" />
                       Grand format
-                    </button>
-                  </div>
-                  {allImages.length > 1 && (
+                    </button>}
+                </div>
+                {allImages.length > 1 && (
                     <div className="flex gap-2 overflow-x-auto pb-1">
                       {allImages.map((img, idx) => (
                         <button
@@ -314,7 +321,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                           onClick={() => setSelectedImageIndex(idx)}
                           className={`w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 transition-all cursor-pointer ${
                             selectedImageIndex === idx
-                              ? 'border-[#0d44e8] ring-2 ring-[#0d44e8]/20'
+                              ? 'border-emerald-700 ring-2 ring-emerald-700/20'
                               : 'border-slate-200 opacity-70 hover:opacity-100'
                           }`}
                         >
@@ -322,30 +329,33 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                         </button>
                       ))}
                     </div>
-                  )}
-                </div>
-              ) : (
-                <div className="h-36 rounded-2xl bg-slate-50 border border-slate-100 flex flex-col items-center justify-center text-center p-4">
-                  {renderCategoryIcon()}
-                  <span className="text-xs text-[#6a6a6b] mt-2 font-medium">Photo produit non disponible</span>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Technical Description */}
               <div>
                 <h4 className="text-xs font-bold text-[#161618] uppercase tracking-wider mb-1.5">
-                  Description technique
+                  Informations produit
                 </h4>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed bg-slate-50/80 p-3.5 rounded-xl border border-slate-100">
-                  {product.description || "Consommable et matériel médical homologué pour structures de santé."}
+                  {product.description || 'Aucune description technique renseignée.'}
+                </p>
+              </div>
+
+              <div>
+                <h4 className="text-xs font-bold text-[#161618] uppercase tracking-wider mb-1.5">
+                  Mode de fonctionnement / d’utilisation
+                </h4>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line bg-slate-50/80 p-3.5 rounded-xl border border-slate-100">
+                  {product.modeOfOperation || 'Mode d’utilisation à confirmer à partir de la notice du fabricant.'}
                 </p>
               </div>
 
               {/* Technical Notice PDF if available */}
               {product.pdfNoticeUrl && (
-                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 flex items-center justify-between gap-3">
+                <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-100 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <FileText className="w-5 h-5 text-[#0d44e8] shrink-0" />
+                    <FileText className="w-5 h-5 text-emerald-800 shrink-0" />
                     <div className="min-w-0">
                       <span className="text-xs font-bold text-slate-900 block truncate">
                         Fiche technique (PDF)
@@ -360,7 +370,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     download={product.pdfNoticeName || 'Notice_medicale.pdf'}
                     target={product.pdfNoticeUrl.startsWith('data:') || product.pdfNoticeUrl.startsWith('blob:') ? undefined : '_blank'}
                     rel="noopener noreferrer"
-                    className="py-1.5 px-3 rounded-lg bg-[#0d44e8] text-white text-xs font-bold shrink-0 hover:bg-[#0b3ac7] transition-colors"
+                    className="py-1.5 px-3 rounded-lg bg-emerald-800 text-white text-xs font-bold shrink-0 hover:bg-emerald-900 transition-colors"
                   >
                     Télécharger / Ouvrir
                   </a>
@@ -380,7 +390,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                       onClick={() => setSelectedVariantIndex(i)}
                       className={`w-full p-3 rounded-xl flex items-center justify-between text-xs text-left transition-all cursor-pointer ${
                         selectedVariantIndex === i
-                          ? 'bg-[#eef3ff] border-2 border-[#0d44e8] font-bold text-[#0d44e8]'
+                          ? 'bg-emerald-50 border-2 border-emerald-700 font-bold text-emerald-900'
                           : 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-800'
                       }`}
                     >
@@ -548,12 +558,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               <X className="h-5 w-5" />
             </button>
           </div>
-          <img
-            src={activePhoto}
-            alt={product.name}
+          <div
             onClick={(event) => event.stopPropagation()}
-            className="max-h-[86vh] max-w-[96vw] select-none object-contain"
-          />
+            className="h-[86vh] max-h-[86vh] w-[96vw] max-w-[96vw] select-none"
+          >
+            <ProductImage
+              product={product}
+              src={activePhoto}
+              className="h-full w-full"
+            />
+          </div>
         </div>
       )}
     </>

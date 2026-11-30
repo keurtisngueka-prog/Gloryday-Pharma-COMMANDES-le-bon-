@@ -288,7 +288,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 }) => {
   const [selectedPaymentOrder, setSelectedPaymentOrder] = useState<Order | null>(null);
   const [conversationOrder, setConversationOrder] = useState<Order | null>(null);
-  const [conversationIntent, setConversationIntent] = useState<'message' | 'modification'>('message');
+  const [conversationIntent, setConversationIntent] = useState<'message' | 'modification' | 'annulation'>('message');
   const [selectedActiveDeliveryId, setSelectedActiveDeliveryId] = useState('');
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [remainderChoiceOrderId, setRemainderChoiceOrderId] = useState<string | null>(null);
@@ -305,11 +305,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [viewMode, setViewMode] = useState<'overview' | 'list' | 'calendar' | 'payments' | 'invoices' | 'messages'>('overview');
   const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
   const [invoiceDownloadError, setInvoiceDownloadError] = useState('');
-  const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
-  const [cancelOrderReason, setCancelOrderReason] = useState('');
-  const [cancelOrderError, setCancelOrderError] = useState('');
-  const [cancelOrderSucceeded, setCancelOrderSucceeded] = useState(false);
-  const [savingCancellation, setSavingCancellation] = useState(false);
 
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
@@ -359,29 +354,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     }
   };
 
-  const submitClientCancellation = async () => {
-    if (!cancelOrderId || savingCancellation || cancelOrderSucceeded) return;
-    setSavingCancellation(true);
-    setCancelOrderError('');
-    try {
-      await api.updateOrderStatus(cancelOrderId, 'Annulée', cancelOrderReason.trim() || 'Annulation demandée par le client');
-      setCancelOrderSucceeded(true);
-      void onRefreshOrders().catch(() => {});
-    } catch (error) {
-      setCancelOrderError(error instanceof Error ? error.message : 'La commande n’a pas pu être annulée. Réessayez.');
-    } finally {
-      setSavingCancellation(false);
-    }
-  };
-
-  const closeCancellationDialog = () => {
-    setCancelOrderId(null);
-    setCancelOrderReason('');
-    setCancelOrderError('');
-    setCancelOrderSucceeded(false);
-  };
-
-  const openOrderConversation = (order: Order, intent: 'message' | 'modification' = 'message') => {
+  const openOrderConversation = (order: Order, intent: 'message' | 'modification' | 'annulation' = 'message') => {
     setConversationIntent(intent);
     setConversationOrder(order);
   };
@@ -1677,9 +1650,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                 Demander une modification
                               </button>
                             )}
-                            {order.status === 'À confirmer' && (
-                              <button type="button" onClick={() => { setCancelOrderId(order.id); setCancelOrderReason(''); setCancelOrderError(''); setCancelOrderSucceeded(false); }} className="py-1.5 px-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 text-xs font-bold whitespace-nowrap">
-                                Annuler ma commande
+                            {order.status !== 'Annulée' && order.status !== 'Livrée' && (
+                              <button type="button" onClick={() => openOrderConversation(order, 'annulation')} className="py-1.5 px-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 text-xs font-bold whitespace-nowrap">
+                                Demander l’annulation
                               </button>
                             )}
                             {onTrackDelivery && (
@@ -2238,8 +2211,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         </button>
                       )}
                       {order.status === 'À confirmer' && (
-                        <button type="button" onClick={() => { setCancelOrderId(order.id); setCancelOrderReason(''); setCancelOrderError(''); setCancelOrderSucceeded(false); }} className="py-1.5 px-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 font-bold text-xs whitespace-nowrap">
-                          Annuler ma commande
+                        <button type="button" onClick={() => openOrderConversation(order, 'annulation')} className="py-1.5 px-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 font-bold text-xs whitespace-nowrap">
+                          Demander l’annulation
                         </button>
                       )}
                       {isMobilePayment && remainingBalance > 0 && (
@@ -2366,31 +2339,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       )}
       {conversationOrder && currentUser?.role === 'client' && (
         <OrderConversationModal order={conversationOrder} currentUser={currentUser} intent={conversationIntent} onClose={() => setConversationOrder(null)} />
-      )}
-      {cancelOrderId && (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center bg-slate-950/55 p-4" role="dialog" aria-modal="true" aria-labelledby="client-cancel-order-title">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-            <h2 id="client-cancel-order-title" className="text-base font-black text-slate-900">Annuler cette commande ?</h2>
-            {cancelOrderSucceeded ? (
-              <>
-                <p className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">La commande est annulée. Appuyez sur « Reprendre et modifier » pour corriger les articles dans le panier avant de renvoyer une nouvelle demande.</p>
-                <button type="button" onClick={closeCancellationDialog} className="mt-4 w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-800">Fermer</button>
-              </>
-            ) : (
-              <>
-                <p className="mt-2 text-xs leading-relaxed text-slate-600">L’annulation en libre-service est possible tant que l’équipe n’a pas confirmé la commande. Après l’annulation, vous pourrez reprendre son contenu et le modifier dans le panier.</p>
-                <label className="mt-4 block text-xs font-bold text-slate-700">Motif (facultatif)
-                  <textarea value={cancelOrderReason} onChange={(event) => setCancelOrderReason(event.target.value)} maxLength={500} rows={3} className="mt-1.5 w-full rounded-xl border border-slate-300 p-3 text-sm font-normal outline-none focus:border-rose-500" placeholder="Indiquez brièvement la raison de l’annulation" />
-                </label>
-                {cancelOrderError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{cancelOrderError}</p>}
-                <div className="mt-4 flex gap-2">
-                  <button type="button" onClick={closeCancellationDialog} disabled={savingCancellation} className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Garder la commande</button>
-                  <button type="button" onClick={() => void submitClientCancellation()} disabled={savingCancellation} className="flex-1 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50">{savingCancellation ? 'Annulation…' : 'Confirmer l’annulation'}</button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
       )}
     </div>
   );

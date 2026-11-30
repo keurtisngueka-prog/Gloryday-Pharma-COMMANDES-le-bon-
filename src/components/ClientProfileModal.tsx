@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Building2, Camera, CheckCircle2, ImagePlus, KeyRound, LoaderCircle, MapPin, MapPinned, Phone, Save, ShieldCheck, UserRound, X } from 'lucide-react';
-import type { FacilityType, User } from '../types';
+import type { FacilityType, JobTitle, User } from '../types';
 import { api } from '../api';
 import { processAvatarFile } from '../utils/avatarImage';
 import {
@@ -45,6 +45,7 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
   const [neighborhoodName, setNeighborhoodName] = useState(user.neighborhoodName || '');
   const [facilityName, setFacilityName] = useState(user.facilityName || '');
   const [contactName, setContactName] = useState(user.contactName || '');
+  const [jobTitle, setJobTitle] = useState<JobTitle>(user.jobTitle || 'autre');
   const [directorName, setDirectorName] = useState(user.directorName || '');
   const [companyPhone, setCompanyPhone] = useState(user.companyPhone || '');
   const [secondaryPhone, setSecondaryPhone] = useState(user.secondaryPhone || '');
@@ -99,6 +100,7 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
 
   const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (activeSection === 'security') return;
     setErrorMessage(null);
     setSuccessMessage(null);
     if (!facilityName.trim()) {
@@ -120,6 +122,7 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
       const profileData: Parameters<typeof api.updateClientProfile>[0] = {
         facilityName: facilityName.trim(),
         contactName: contactName.trim(),
+        jobTitle,
         directorName: directorName.trim(),
         companyPhone: companyPhone.trim(),
         secondaryPhone: secondaryPhone.trim(),
@@ -262,6 +265,7 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-700">Responsable à contacter</span><input maxLength={120} value={contactName} onChange={(event) => setContactName(event.target.value)} placeholder="Nom et prénom" className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" /></label>
+                  <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-700">Fonction du responsable</span><select value={jobTitle} onChange={(event) => setJobTitle(event.target.value as JobTitle)} className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"><option value="directeur">Directeur / Directrice</option><option value="docteur">Docteur</option><option value="charge_commandes">Responsable des commandes</option><option value="pharmacien">Pharmacien / Pharmacienne</option><option value="autre">Autre fonction</option></select></label>
                   <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-700">Directeur / direction</span><input maxLength={120} value={directorName} onChange={(event) => setDirectorName(event.target.value)} placeholder="Nom ou fonction" className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" /></label>
                   <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-700">Téléphone de l’établissement</span><input type="tel" inputMode="tel" maxLength={32} value={companyPhone} onChange={(event) => setCompanyPhone(event.target.value)} placeholder="Numéro de la clinique ou pharmacie" className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" /></label>
                   <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-700">Autre numéro (facultatif)</span><input type="tel" inputMode="tel" maxLength={32} value={secondaryPhone} onChange={(event) => setSecondaryPhone(event.target.value)} placeholder="Ex. +241 06 12 34 56" className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" /><span className="mt-1 block text-[11px] leading-relaxed text-slate-500">À utiliser si le contact principal ne répond pas.</span></label>
@@ -308,12 +312,12 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
           </div>
 
           <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] sm:flex-row sm:items-center sm:justify-between sm:px-8">
-            <p className="hidden text-xs text-slate-500 sm:block"><UserRound className="mr-1 inline h-3.5 w-3.5" />Modifiez une rubrique à la fois.</p>
+            <p className="hidden text-xs text-slate-500 sm:block"><UserRound className="mr-1 inline h-3.5 w-3.5" />{activeSection === 'security' ? 'Le mot de passe se modifie séparément du profil.' : 'Modifiez une rubrique à la fois.'}</p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button type="button" onClick={onClose} disabled={isSaving || isChangingPassword} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Fermer</button>
-              <button type="submit" disabled={isSaving || isProcessingPhoto || isChangingPassword} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-wait disabled:opacity-60">
+              {activeSection !== 'security' && <button type="submit" disabled={isSaving || isProcessingPhoto || isChangingPassword} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-wait disabled:opacity-60">
                 {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{isSaving ? 'Enregistrement…' : 'Enregistrer le profil'}
-              </button>
+              </button>}
             </div>
           </footer>
         </form>
