@@ -72,6 +72,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   const [showCreate, setShowCreate] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [photoError, setPhotoError] = useState('');
   const [coordinates, setCoordinates] = useState<SalesProspect['activities'][number]['coordinates']>();
   const [locationBusy, setLocationBusy] = useState(false);
   const [locationMessage, setLocationMessage] = useState('');
@@ -167,6 +168,25 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
     );
   };
 
+  const selectSitePhoto = (file: File | undefined) => {
+    setPhotoError('');
+    if (!file) {
+      setPhoto(null);
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setPhoto(null);
+      setPhotoError('Choisissez une photo JPG, PNG ou WebP.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setPhoto(null);
+      setPhotoError('La photo doit peser au maximum 5 Mo.');
+      return;
+    }
+    setPhoto(file);
+  };
+
   const recordActivity = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selected || saving) return;
@@ -182,7 +202,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
         coordinates,
       });
       setShowActivity(false);
-      setPhoto(null); setCoordinates(undefined); setLocationMessage('');
+      setPhoto(null); setPhotoError(''); setCoordinates(undefined); setLocationMessage('');
       setActivityDraft({ channel: 'visite', contactPerson: '', outcome: '', note: '', nextContactAt: '' });
       await refresh(selected.id);
     } catch (cause) {
@@ -271,9 +291,10 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
 
             {showActivity && <form onSubmit={recordActivity} className="mt-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 sm:p-4">
               <div className="flex items-center justify-between gap-2"><div><h3 className="text-sm font-extrabold text-slate-900">Compte rendu de contact</h3><p className="mt-0.5 text-[10px] text-slate-500">Notez ce qui a été dit et quand reprendre contact.</p></div><button type="button" onClick={() => setShowActivity(false)} className="rounded-lg p-1.5 text-slate-500 hover:bg-white" aria-label="Fermer"><X className="h-4 w-4" /></button></div>
-              <div className="grid gap-3 sm:grid-cols-2"><label className="text-[10px] font-bold text-slate-700">Canal<select value={activityDraft.channel} onChange={event => setActivityDraft(previous => ({ ...previous, channel: event.target.value as ProspectContactChannel }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs">{Object.entries(CHANNEL_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="text-[10px] font-bold text-slate-700">Personne rencontrée<input maxLength={120} value={activityDraft.contactPerson} onChange={event => setActivityDraft(previous => ({ ...previous, contactPerson: event.target.value }))} placeholder={selected.contactName} className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700 sm:col-span-2">Résultat *<input required maxLength={180} value={activityDraft.outcome} onChange={event => setActivityDraft(previous => ({ ...previous, outcome: event.target.value }))} placeholder="Demande de catalogue, rendez-vous fixé, absent…" className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700 sm:col-span-2">Compte rendu<textarea maxLength={2000} rows={3} value={activityDraft.note} onChange={event => setActivityDraft(previous => ({ ...previous, note: event.target.value }))} placeholder="Produits recherchés, besoin, objection, engagement…" className="mt-1 block w-full resize-y rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700">Relancer le<input type="date" min={today} value={activityDraft.nextContactAt} onChange={event => setActivityDraft(previous => ({ ...previous, nextContactAt: event.target.value }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><div className="flex flex-wrap items-end gap-2"><label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"><Camera className="h-3.5 w-3.5" />{photo ? photo.name : 'Ajouter une photo'}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={event => setPhoto(event.target.files?.[0] || null)} /></label>{coordinates && <span className="text-[10px] text-slate-600">GPS prêt</span>}<button type="button" disabled={locationBusy} onClick={captureLocation} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[10px] font-bold text-slate-700 disabled:opacity-50"><MapPin className="h-3.5 w-3.5" />{locationBusy ? 'Localisation…' : coordinates ? 'Reprendre le GPS' : 'Ajouter le GPS'}</button></div></div>
+              <div className="grid gap-3 sm:grid-cols-2"><label className="text-[10px] font-bold text-slate-700">Canal<select value={activityDraft.channel} onChange={event => setActivityDraft(previous => ({ ...previous, channel: event.target.value as ProspectContactChannel }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs">{Object.entries(CHANNEL_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="text-[10px] font-bold text-slate-700">Personne rencontrée<input maxLength={120} value={activityDraft.contactPerson} onChange={event => setActivityDraft(previous => ({ ...previous, contactPerson: event.target.value }))} placeholder={selected.contactName} className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700 sm:col-span-2">Résultat *<input required maxLength={180} value={activityDraft.outcome} onChange={event => setActivityDraft(previous => ({ ...previous, outcome: event.target.value }))} placeholder="Demande de catalogue, rendez-vous fixé, absent…" className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700 sm:col-span-2">Compte rendu<textarea maxLength={2000} rows={3} value={activityDraft.note} onChange={event => setActivityDraft(previous => ({ ...previous, note: event.target.value }))} placeholder="Produits recherchés, besoin, objection, engagement…" className="mt-1 block w-full resize-y rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700">Relancer le<input type="date" min={today} value={activityDraft.nextContactAt} onChange={event => setActivityDraft(previous => ({ ...previous, nextContactAt: event.target.value }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><div className="flex flex-wrap items-end gap-2"><label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"><Camera className="h-3.5 w-3.5" />{photo ? photo.name : 'Ajouter une photo'}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={event => { selectSitePhoto(event.target.files?.[0]); event.currentTarget.value = ''; }} /></label>{coordinates && <span className="text-[10px] text-slate-600">GPS prêt</span>}<button type="button" disabled={locationBusy} onClick={captureLocation} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[10px] font-bold text-slate-700 disabled:opacity-50"><MapPin className="h-3.5 w-3.5" />{locationBusy ? 'Localisation…' : coordinates ? 'Reprendre le GPS' : 'Ajouter le GPS'}</button></div></div>
+              {photoError && <p role="alert" className="text-[10px] font-semibold text-rose-700">{photoError}</p>}
               {locationMessage && <p role="status" className="text-[10px] text-slate-600">{locationMessage}</p>}
-              {photo && <div className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-[10px] text-slate-700"><span className="truncate">{photo.name} · {(photo.size / 1024 / 1024).toFixed(1)} Mo</span><button type="button" onClick={() => setPhoto(null)} className="font-bold text-rose-700">Retirer</button></div>}
+              {photo && <div className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-[10px] text-slate-700"><span className="truncate">{photo.name} · {(photo.size / 1024 / 1024).toFixed(1)} Mo</span><button type="button" onClick={() => { setPhoto(null); setPhotoError(''); }} className="font-bold text-rose-700">Retirer</button></div>}
               <div className="flex justify-end"><button type="submit" disabled={saving} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-xs font-extrabold text-white disabled:opacity-60">{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{saving ? 'Enregistrement…' : 'Enregistrer le compte rendu'}</button></div>
             </form>}
 

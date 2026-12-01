@@ -3530,8 +3530,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(404).json({ error: 'La fiche de prospection est introuvable.' });
       return;
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType) || !Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > 6 * 1024 * 1024) {
-      res.status(400).json({ error: 'Choisissez une photo JPG, PNG ou WebP de 6 Mo maximum.' });
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType) || !Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > 5 * 1024 * 1024) {
+      res.status(400).json({ error: 'Choisissez une photo JPG, PNG ou WebP de 5 Mo maximum.' });
       return;
     }
     if (!persistence) {
