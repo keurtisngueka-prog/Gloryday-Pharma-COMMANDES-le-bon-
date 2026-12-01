@@ -5,6 +5,7 @@ import { Pack, PackItem, Product, User } from '../types';
 import { logAuditEvent } from '../utils/auditLogger';
 import { api } from '../api';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
+import { formatPromotionEndDate } from '../utils/productPromotions';
 
 async function compressPackPhoto(file: File): Promise<Blob> {
   let bitmap: ImageBitmap;
@@ -62,6 +63,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
   // Form states
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [price, setPrice] = useState('50000');
   const [image, setImage] = useState('');
   const [productSearch, setProductSearch] = useState('');
@@ -130,6 +132,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
     setEditingPack(null);
     setTitle('');
     setDescription('');
+    setEndDate('');
     setPrice('45000');
     setImage('');
     setProductSearch('');
@@ -143,6 +146,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
     setEditingPack(pack);
     setTitle(pack.title);
     setDescription(pack.description);
+    setEndDate(pack.endDate || '');
     setPrice(String(pack.price));
     setImage(pack.image);
     setProductSearch('');
@@ -182,6 +186,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
       await onUpdatePack(editingPack.id, {
         title: title.trim(),
         description: description.trim(),
+        endDate,
         price: Number(price),
         image: image.trim() || 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=400',
         items: normalizedItems
@@ -197,6 +202,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
       await onCreatePack({
         title: title.trim(),
         description: description.trim(),
+        endDate: endDate || undefined,
         price: Number(price),
         image: image.trim() || 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=400',
         items: normalizedItems,
@@ -280,6 +286,9 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
                 </span>
               </div>
               <p className="text-slate-500 text-xs line-clamp-2 mb-2">{pack.description}</p>
+              <p className="mb-2 text-[10px] font-semibold text-amber-800">
+                {pack.endDate ? `Valable jusqu’au ${formatPromotionEndDate(pack.endDate) || pack.endDate}` : 'Aucune date limite précisée'}
+              </p>
               
               <div className="bg-slate-50 p-2 rounded-lg space-y-1 mb-3">
                 <div className="text-[10px] font-bold text-slate-500 uppercase">Composition du pack :</div>
@@ -348,14 +357,27 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Description</label>
+                <label className="block font-semibold text-slate-700 mb-1">Description et conditions de l’offre</label>
                 <textarea
                   rows={2}
                   required
+                  maxLength={500}
+                  placeholder="Contenu du pack, conditions de vente, disponibilité…"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full p-2 border border-slate-300 rounded-xl"
                 />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Offre valable jusqu’au</label>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={event => setEndDate(event.target.value)}
+                  className="w-full rounded-xl border border-slate-300 p-2 text-sm"
+                />
+                <p className="mt-1 text-[10px] text-slate-500">Sans date, l’offre reste affichée jusqu’à sa désactivation par l’équipe.</p>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">

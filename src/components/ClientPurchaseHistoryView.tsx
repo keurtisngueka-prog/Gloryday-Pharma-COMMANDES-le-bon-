@@ -28,7 +28,7 @@ interface ClientPurchaseHistoryViewProps {
   onBackToDirectory?: () => void;
   onViewOrderPdf?: (order: Order) => void;
   onOpenDeliveryModal?: (order: Order) => void;
-  onUpdatePayment?: (orderId: string, isPaid: boolean) => Promise<void>;
+  onOpenFinanceModal?: (order: Order, initialTab?: 'installments' | 'invoices' | 'delivery' | 'partial') => void;
   onOpenMessageModal?: (client: any) => void;
 }
 
@@ -43,7 +43,7 @@ export const ClientPurchaseHistoryView: React.FC<ClientPurchaseHistoryViewProps>
   onBackToDirectory,
   onViewOrderPdf,
   onOpenDeliveryModal,
-  onUpdatePayment,
+  onOpenFinanceModal,
   onOpenMessageModal
 }) => {
   const [clientFilterQuery, setClientFilterQuery] = useState('');
@@ -824,20 +824,14 @@ export const ClientPurchaseHistoryView: React.FC<ClientPurchaseHistoryViewProps>
                         </button>
                       )}
 
-                      {onUpdatePayment && ord.status !== 'Annulée' && (
+                      {onOpenFinanceModal && ord.status !== 'Annulée' && (
                         <button
                           type="button"
-                          onClick={() => void onUpdatePayment(ord.id, !ord.isPaid)}
-                          className={`py-1.5 px-3 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer ${
-                            getOrderRemainingBalance(ord) <= 0
-                              ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-50 hover:bg-amber-100 text-amber-800'
-                          }`}
+                          onClick={() => onOpenFinanceModal(ord, 'installments')}
+                          className="py-1.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold flex items-center gap-1.5 cursor-pointer"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>
-                            {getOrderRemainingBalance(ord) <= 0 ? 'Marquer non soldée' : 'Marquer soldée'}
-                          </span>
+                          <CreditCard className="w-3.5 h-3.5" />
+                          <span>Consulter les versements</span>
                         </button>
                       )}
                     </div>

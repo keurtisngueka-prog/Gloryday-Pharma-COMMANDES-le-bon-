@@ -32,7 +32,10 @@ import {
   OperatingExpenseCategory,
   CollectionReminder,
   CollectionReminderChannel,
-  CollectionReminderOutcome
+  CollectionReminderOutcome,
+  SalesProspect,
+  ProspectActivity,
+  MobilePaymentVerificationDecision
 } from './types';
 import type { PushSubscriptionPayload } from './utils/pushNotifications';
 import { clearLegacyCourierDirectory, getLegacyCouriersForMigration } from './utils/courierDirectory';
@@ -480,6 +483,39 @@ export const api = {
     return request<any[]>('/api/clients');
   },
 
+  async getProspects(): Promise<SalesProspect[]> {
+    return request<SalesProspect[]>('/api/prospects');
+  },
+
+  async createProspect(data: Omit<SalesProspect, 'id' | 'ownerId' | 'ownerName' | 'lastContactAt' | 'activities' | 'createdAt' | 'updatedAt'>): Promise<SalesProspect> {
+    return request<SalesProspect>('/api/prospects', { method: 'POST', body: JSON.stringify(data) });
+  },
+
+  async updateProspect(prospectId: string, data: Partial<Pick<SalesProspect, 'facilityName' | 'facilityType' | 'contactName' | 'contactRole' | 'phone' | 'secondaryPhone' | 'city' | 'neighborhood' | 'address' | 'stage' | 'interest' | 'nextContactAt' | 'notes'>>): Promise<SalesProspect> {
+    return request<SalesProspect>(`/api/prospects/${encodeURIComponent(prospectId)}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+
+  async addProspectActivity(prospectId: string, data: Omit<ProspectActivity, 'id' | 'contactedAt' | 'sitePhotoUrl' | 'createdById' | 'createdByName'>): Promise<ProspectActivity> {
+    return request<ProspectActivity>(`/api/prospects/${encodeURIComponent(prospectId)}/activities`, { method: 'POST', body: JSON.stringify(data) });
+  },
+
+  async uploadProspectPhoto(file: File, prospectId: string): Promise<string> {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 6 * 1024 * 1024) {
+      throw new Error('Choisissez une photo JPG, PNG ou WebP de 6 Mo maximum.');
+    }
+    const upload = await request<{ path: string; signedUrl: string }>('/api/prospects/media-upload-url', {
+      method: 'POST',
+      body: JSON.stringify({ prospectId, contentType: file.type, fileSize: file.size }),
+    });
+    const response = await fetch(upload.signedUrl, {
+      method: 'PUT',
+      headers: { 'cache-control': 'max-age=3600', 'content-type': file.type, 'x-upsert': 'false' },
+      body: file,
+    });
+    if (!response.ok) throw new Error('La photo de la visite n’a pas pu être enregistrée.');
+    return upload.path;
+  },
+
   async createClientRecord(data: Omit<ClientRecord, 'id' | 'createdAt' | 'updatedAt' | 'linkedUserId' | 'assignedToCommercialId'>): Promise<ClientRecord> {
     return request<ClientRecord>('/api/clients', { method: 'POST', body: JSON.stringify(data) });
   },
@@ -624,10 +660,40 @@ export const api = {
     });
   },
 
-  async updateOrderStatus(orderId: string, status: Order['status'], cancellationReason?: string): Promise<Order> {
+  async submitClientOrderChangeRequest(
+    orderId: string,
+    type: import('./types').ClientOrderChangeRequestType,
+    message: string
+  ): Promise<Order> {
+    return request<Order>(`/api/orders/${encodeURIComponent(orderId)}/change-requests`, {
+      method: 'POST',
+      body: JSON.stringify({ type, message })
+    });
+  },
+
+  async decideClientOrderChangeRequest(
+    orderId: string,
+    requestId: string,
+    decision: 'accepted' | 'rejected' | 'needs_info' | 'completed',
+    responseNote?: string
+  ): Promise<Order> {
+    return request<Order>(`/api/orders/${encodeURIComponent(orderId)}/change-requests/${encodeURIComponent(requestId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ decision, responseNote })
+    });
+  },
+
+  async replyClientOrderChangeRequest(orderId: string, requestId: string, message: string): Promise<Order> {
+    return request<Order>(`/api/orders/${encodeURIComponent(orderId)}/change-requests/${encodeURIComponent(requestId)}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ message })
+    });
+  },
+
+  async updateOrderStatus(orderId: string, status: Order['status'], cancellationReason?: string, changeRequestId?: string, decisionResponseNote?: string): Promise<Order> {
     return request<Order>(`/api/orders/${orderId}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status, cancellationReason })
+      body: JSON.stringify({ status, cancellationReason, changeRequestId, decisionResponseNote })
     });
   },
 
@@ -639,6 +705,13 @@ export const api = {
     await request<{ success: boolean }>(`/api/orders/${encodeURIComponent(orderId)}/discount`, {
       method: 'PATCH',
       body: JSON.stringify(discount)
+    });
+  },
+
+  async confirmOrderDeliveryFee(orderId: string, details: { deliveryFee: number; expectedDeliveryDate: string }): Promise<void> {
+    await request<{ success: boolean }>(`/api/orders/${encodeURIComponent(orderId)}/delivery-fee`, {
+      method: 'PATCH',
+      body: JSON.stringify(details)
     });
   },
 
@@ -692,13 +765,6 @@ export const api = {
     });
   },
 
-  async updateOrderPayment(orderId: string, isPaid: boolean): Promise<Order> {
-    return request<Order>(`/api/orders/${orderId}/payment`, {
-      method: 'PATCH',
-      body: JSON.stringify({ isPaid })
-    });
-  },
-
   async updateOrderFinance(orderId: string, patch: Partial<Pick<Order,
     'installments' | 'invoices' | 'isPartialDelivery' | 'partialDeliveryNotes' | 'deliveryFulfillments' | 'clientRemainderRequests' | 'customerOrderNumber'
   >> & {
@@ -731,10 +797,10 @@ export const api = {
     });
   },
 
-  async verifyOrderMobilePayment(orderId: string, approved: boolean): Promise<Order> {
+  async verifyOrderMobilePayment(orderId: string, decision: MobilePaymentVerificationDecision): Promise<Order> {
     return request<Order>(`/api/orders/${encodeURIComponent(orderId)}/mobile-payment/verification`, {
       method: 'PATCH',
-      body: JSON.stringify({ approved })
+      body: JSON.stringify(decision)
     });
   },
 

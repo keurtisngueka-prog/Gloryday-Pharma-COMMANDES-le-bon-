@@ -75,6 +75,9 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
               <p className="font-bold text-slate-900">{customer.facilityName}</p>
               <p className="text-slate-600">{customer.contactName}</p>
               <p className="text-slate-600">{customer.phone}</p>
+              {customer.customerOrderNumber && (
+                <p className="mt-1 text-slate-700"><strong>NB commande client :</strong> {customer.customerOrderNumber}</p>
+              )}
             </div>
             <div>
               <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Livraison & Règlement</span>
@@ -86,6 +89,11 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
                 Mode : <strong>{customer.deliveryMode === 'livraison' ? 'Livraison sur site' : 'Retrait au dépôt'}</strong> · 
                 Paiement : <strong>{customer.paymentMethod.replace('_', ' ').toUpperCase()}</strong>
               </p>
+              {customer.deliveryFeePending && customer.deliveryMode === 'livraison' && (
+                <p className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] leading-relaxed text-amber-900">
+                  Les frais et le délai de livraison restent à confirmer par Gloryday. Le montant ci-dessous est provisoire et exclut la livraison.
+                </p>
+              )}
               {customer.mobilePayment && (customer.paymentMethod === 'airtel_money' || customer.paymentMethod === 'moov_money') && (
                 <div className="mt-1.5 p-2 rounded-lg bg-white border border-slate-200 text-[10px] space-y-0.5">
                   <div className="flex items-center justify-between font-bold text-slate-800">
@@ -134,6 +142,11 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
                         {item.productReference && (
                           <span className="mt-0.5 block font-mono text-[10px] text-slate-500">Réf. produit : {item.productReference}</span>
                         )}
+                        {item.availabilityToConfirm && (
+                          <span className="mt-1 block rounded-md bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900">
+                            Disponibilité à confirmer par Gloryday avant préparation.
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-center font-bold text-slate-900">
                         {item.quantity}
@@ -163,7 +176,12 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
               )}
             </div>
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-right w-full sm:w-auto min-w-[200px]">
-              <span className="text-[10px] font-bold uppercase text-slate-400 block">Total net estimé</span>
+              <span className="text-[10px] font-bold uppercase text-slate-400 block">{customer.deliveryFeePending ? 'Total provisoire · hors livraison' : 'Total net estimé'}</span>
+              {customer.deliveryMode === 'livraison' && (
+                <span className="mb-0.5 block text-[10px] text-slate-500">
+                  Livraison : {customer.deliveryFeePending ? 'à confirmer' : `${deliveryFee.toLocaleString('fr-FR')} FCFA`}
+                </span>
+              )}
               <span className="text-xl font-black text-slate-900 tabular-nums">
                 {grandTotal.toLocaleString('fr-FR')} FCFA
               </span>

@@ -17,6 +17,7 @@ import { getProductSpecialty, getSpecialtyLabel } from '../utils/specialties';
 import { calculateItemVolumePrice, VOLUME_TIERS } from '../utils/volumeDiscount';
 import { getProductBrand } from '../utils/productBrandMetadata';
 import { ProductImage } from './ProductImage';
+import { formatPromotionEndDate, getEffectiveProductPrice, getVariantPromotion } from '../utils/productPromotions';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -39,10 +40,12 @@ export function ProductDetailModal({
   if (!isOpen || !product) return null;
 
   const currentVariant = product.variants[selectedVariantIndex] || product.variants[0] || { label: 'Standard', price: 0 };
-  const isQuote = currentVariant.price === 0;
+  const currentPrice = getEffectiveProductPrice(product, currentVariant);
+  const promotion = getVariantPromotion(product, currentVariant);
+  const isQuote = currentPrice === 0;
 
   // Calculation for volume discount
-  const volumeCalc = calculateItemVolumePrice(currentVariant.price, quantity, isQuote);
+  const volumeCalc = calculateItemVolumePrice(currentPrice, quantity, isQuote);
 
   const images = [
     product.image || product.thumbnailUrl,
@@ -56,7 +59,7 @@ export function ProductDetailModal({
   const specialtyLabel = getSpecialtyLabel(specialtyId);
 
   const handleAdd = () => {
-    onAddToCart(product, currentVariant, quantity);
+    onAddToCart(product, { ...currentVariant, price: currentPrice }, quantity);
     setAddedSuccess(true);
     setTimeout(() => {
       setAddedSuccess(false);
@@ -148,6 +151,13 @@ export function ProductDetailModal({
                 <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
                   {product.description || 'Description à compléter.'}
                 </p>
+                {promotion.active && (
+                  <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-950">
+                    <p className="font-bold">Conditions de la promotion</p>
+                    <p className="mt-0.5">{product.promotionEndDate ? `Offre valable jusqu’au ${formatPromotionEndDate(product.promotionEndDate) || product.promotionEndDate}` : 'Aucune date limite n’est précisée.'}</p>
+                    {product.promotionTerms && <p className="mt-1 leading-relaxed">{product.promotionTerms}</p>}
+                  </div>
+                )}
               </div>
 
               {/* Clinical Specs Quick Row */}
@@ -220,7 +230,7 @@ export function ProductDetailModal({
                       </span>
                       {volumeCalc.discountPercent > 0 && (
                         <span className="text-xs line-through text-slate-400 font-mono tabular-nums">
-                          {currentVariant.price.toLocaleString('fr-FR')} FCFA
+                        {currentPrice.toLocaleString('fr-FR')} FCFA
                         </span>
                       )}
                       <span className="text-xs text-slate-500">/ unité</span>
@@ -284,7 +294,7 @@ export function ProductDetailModal({
                   >
                     <span>{v.label}</span>
                     <span className="font-mono tabular-nums text-slate-900 font-bold">
-                      {v.price > 0 ? `${v.price.toLocaleString('fr-FR')} F` : 'Sur devis'}
+                      {getEffectiveProductPrice(product, v) > 0 ? `${getEffectiveProductPrice(product, v).toLocaleString('fr-FR')} F` : 'Sur devis'}
                     </span>
                   </button>
                 ))}

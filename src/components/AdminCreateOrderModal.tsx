@@ -6,7 +6,7 @@ import { NeighborhoodPicker } from './NeighborhoodPicker';
 import { downloadInvoiceProjectPdf } from '../utils/pdfGenerator';
 import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
 import { createShortInvoiceNumber } from '../utils/orderFinance';
-import { formatProductNameWithVariant } from '../utils/productDisplay';
+import { ProductImage } from './ProductImage';
 
 interface AdminCreateOrderModalProps {
   clients: any[];
@@ -125,7 +125,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
     setSelectedProductId('');
     setSelectedVariant('');
     setQuantity('1');
-    setAddedLineMessage(`${formatProductNameWithVariant(product.name, variant.label)} ajouté à la commande.`);
+    setAddedLineMessage(`${product.name} · ${variant.label} ajouté à la commande.`);
   };
 
   const createInvoice = async (order: Order) => {
@@ -316,8 +316,9 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                 {lines.map(line => {
                   const lineGross = (Number(line.price) || 0) * line.quantity;
                   const lineDiscount = Math.round(lineGross * (Number(line.discountPercent) || 0) / 100);
+                  const lineProduct = products.find(candidate => candidate.id === line.productId);
                   return <div key={line.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 text-xs sm:grid-cols-[minmax(0,1fr)_104px_auto_auto]">
-                    <div className="min-w-0"><p className="truncate font-bold text-slate-800">{formatProductNameWithVariant(line.productName, line.variant)}</p><p className="text-slate-500">{line.productReference ? `${line.productReference} · ` : ''}{line.quantity} × {line.isQuote ? 'Sur devis' : formatMoney(line.price)}</p></div>
+                    <div className="flex min-w-0 items-center gap-2.5"><ProductImage product={lineProduct || { id: line.productId, name: line.productName, category: line.category, variants: [], status: 'rupture' }} src={lineProduct?.thumbnailUrl || lineProduct?.image} className="h-9 w-9 shrink-0 rounded-lg border border-slate-200" /><div className="min-w-0"><p className="text-xs font-bold leading-snug text-slate-800">{line.productName}</p><span className="mt-1 inline-flex max-w-full rounded-md border border-blue-100 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold leading-snug text-blue-900">Conditionnement · {line.variant || 'Standard'}</span><p className="mt-0.5 truncate text-[10px] text-slate-500">{line.productReference ? `${line.productReference} · ` : ''}{line.quantity} × {line.isQuote ? 'Sur devis' : formatMoney(line.price)}</p></div></div>
                     {canOfferDiscount && !line.isQuote && <label className="text-[10px] font-bold text-slate-600">Remise %<input aria-label={`Remise pour ${line.productName}`} type="number" min={0} max={100} step={1} value={line.discountPercent || 0} onChange={event => { const value = event.target.value === '' ? 0 : Number(event.target.value); setLines(previous => previous.map(item => item.key === line.key ? { ...item, discountPercent: Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0)) } : item)); }} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-center text-xs" /></label>}
                     <div className="text-right"><strong className="whitespace-nowrap">{line.isQuote ? 'Sur devis' : formatMoney(lineGross - lineDiscount)}</strong>{lineDiscount > 0 && <p className="text-[10px] font-semibold text-emerald-700">−{formatMoney(lineDiscount)}</p>}</div>
                     <button type="button" onClick={() => setLines(previous => previous.filter(item => item.key !== line.key))} className="rounded-lg p-1 text-rose-700 hover:bg-rose-50" aria-label={`Retirer ${line.productName}`}><Trash2 className="h-4 w-4" /></button>

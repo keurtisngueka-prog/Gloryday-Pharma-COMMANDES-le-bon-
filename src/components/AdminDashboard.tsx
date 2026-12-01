@@ -38,17 +38,19 @@ import {
   FileSpreadsheet,
   Upload
 } from 'lucide-react';
-import { Order, OrderStatus, AdminStats, Pack, Product, User, AppRole, DeliveryStage, AppNotification, VolumeDiscountSettings, StaffPermission, PaymentTerms, ClientAccountStatus, ClientRecord, CommercialQuote } from '../types';
+import { Order, OrderStatus, AdminStats, Pack, Product, User, AppRole, DeliveryStage, AppNotification, VolumeDiscountSettings, StaffPermission, PaymentTerms, ClientAccountStatus, ClientRecord, CommercialQuote, MobilePaymentVerificationDecision } from '../types';
 import { api } from '../api';
 import { getActiveVolumeDiscountSettings, setActiveVolumeDiscountSettings } from '../utils/volumeDiscount';
 import { isProductPromoted } from '../utils/productPromotions';
 import { getProductBrand } from '../utils/productBrandMetadata';
 import { ProductImage, hasKnownProductBrand } from './ProductImage';
 import { formatCollectionDueDate, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
+import { getOrderDeliveredQuantity } from '../utils/orderFulfillment';
 import { matchesProductSearch } from '../utils/search';
 import { ProductFormModal } from './ProductFormModal';
 import { StockReceiptModal } from './StockReceiptModal';
 import { BestClientsModule } from './BestClientsModule';
+const ProspectingModule = React.lazy(() => import('./ProspectingModule').then(module => ({ default: module.ProspectingModule })));
 const CommercialQuotesModule = React.lazy(() => import('./CommercialQuotesModule').then(module => ({ default: module.CommercialQuotesModule })));
 import { DirectMessagingModal } from './DirectMessagingModal';
 import { ClientAnnouncementModal } from './ClientAnnouncementModal';
@@ -75,6 +77,8 @@ import { AdminCreateOrderModal } from './AdminCreateOrderModal';
 import { AdminClientRecordModal } from './AdminClientRecordModal';
 import { ClientDirectoryExcelModal } from './ClientDirectoryExcelModal';
 import { OrderDiscountModal } from './OrderDiscountModal';
+import { OrderChangeRequestsPanel } from './OrderChangeRequestsPanel';
+import type { ClientOrderChangeRequest } from '../types';
 import { downloadClientDirectoryXlsx } from '../utils/clientDirectorySpreadsheet';
 
 const hasValidOrderCoordinates = (order: Order): boolean => {
@@ -85,6 +89,127 @@ const hasValidOrderCoordinates = (order: Order): boolean => {
 
 const hasConfirmedOrderGps = (order: Order): boolean =>
   hasValidOrderCoordinates(order) && order.customer.coordinates?.source === 'checkout';
+
+const PendingDeliveryFeeConfirmation: React.FC<{ order: Order; onSaved: () => void }> = ({ order, onSaved }) => {
+  const [deliveryFee, setDeliveryFee] = useState('0');
+  const [expectedDeliveryDate, setExpectedDeliveryDate] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const todayParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Libreville', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const minDate = `${todayParts.find(part => part.type === 'year')?.value}-${todayParts.find(part => part.type === 'month')?.value}-${todayParts.find(part => part.type === 'day')?.value}`;
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await api.confirmOrderDeliveryFee(order.id, {
+        deliveryFee: Number(deliveryFee),
+        expectedDeliveryDate,
+      });
+      onSaved();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Les frais de livraison n’ont pas pu être enregistrés.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="mt-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+      <p className="text-[11px] font-extrabold text-amber-950">Confirmer les frais et la date de livraison</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <label className="text-[10px] font-bold text-slate-700">Frais (FCFA)
+          <input required type="number" min="0" max="1000000000" step="1" value={deliveryFee} onChange={event => setDeliveryFee(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs tabular-nums" />
+        </label>
+        <label className="text-[10px] font-bold text-slate-700">Date prévue
+          <input required type="date" min={minDate} value={expectedDeliveryDate} onChange={event => setExpectedDeliveryDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs" />
+        </label>
+      </div>
+      {error && <p role="alert" className="mt-2 text-[10px] font-semibold text-rose-800">{error}</p>}
+      <button type="submit" disabled={saving} className="mt-2 min-h-9 rounded-lg bg-emerald-800 px-3 text-[11px] font-bold text-white disabled:opacity-60">
+        {saving ? 'Enregistrement…' : 'Confirmer et informer le client'}
+      </button>
+    </form>
+  );
+};
+
+const MobilePaymentReviewModal: React.FC<{
+  order: Order;
+  approved: boolean;
+  onClose: () => void;
+  onSubmit: (decision: MobilePaymentVerificationDecision) => Promise<void>;
+}> = ({ order, approved, onClose, onSubmit }) => {
+  const payment = order.mobilePayment;
+  const [verificationConfirmed, setVerificationConfirmed] = useState(false);
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  if (!payment) return null;
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving || (approved && !verificationConfirmed) || (!approved && reason.trim().length < 5)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await onSubmit({
+        approved,
+        ...(approved ? { verificationConfirmed: true } : { reason: reason.trim() }),
+      });
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'La vérification du versement a échoué. Actualisez et réessayez.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm" role="presentation">
+      <form onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="mobile-payment-review-title" className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6">
+        <header className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-emerald-800">Contrôle du paiement</p>
+            <h2 id="mobile-payment-review-title" className="mt-1 text-lg font-black text-slate-950">{approved ? 'Confirmer le versement reçu' : 'Refuser le versement'}</h2>
+            <p className="mt-1 text-xs text-slate-600">Commande {order.reference} · {order.customer.facilityName}</p>
+          </div>
+          <button type="button" onClick={onClose} disabled={saving} aria-label="Fermer" className="rounded-full border border-slate-200 px-3 py-1.5 text-sm font-bold text-slate-500 hover:bg-slate-50 disabled:opacity-50">×</button>
+        </header>
+
+        <dl className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+          <div><dt className="text-slate-500">Opérateur</dt><dd className="mt-0.5 font-bold text-slate-900">{payment.provider === 'airtel_money' ? 'Airtel Money' : 'Moov Money'}</dd></div>
+          <div><dt className="text-slate-500">Montant déclaré</dt><dd className="mt-0.5 font-bold tabular-nums text-slate-900">{Number(payment.amount || 0).toLocaleString('fr-FR')} FCFA</dd></div>
+          <div className="col-span-2"><dt className="text-slate-500">Référence de transaction</dt><dd className="mt-0.5 break-all font-mono font-bold text-slate-900">{payment.transactionReference || 'Non fournie'}</dd></div>
+          {payment.senderPhone && <div className="col-span-2"><dt className="text-slate-500">Numéro expéditeur</dt><dd className="mt-0.5 font-bold text-slate-900">{payment.senderPhone}</dd></div>}
+          <div className="col-span-2 border-t border-slate-200 pt-2"><dt className="text-slate-500">Solde actuel à recevoir</dt><dd className="mt-0.5 font-bold tabular-nums text-slate-900">{getOrderRemainingBalance(order).toLocaleString('fr-FR')} FCFA</dd></div>
+        </dl>
+
+        {approved ? (
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-950">
+            <input type="checkbox" required checked={verificationConfirmed} onChange={event => setVerificationConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-800" />
+            <span>J’ai vérifié la référence et le montant dans le relevé ou le canal de l’opérateur, et je confirme que les fonds ont réellement été reçus.</span>
+          </label>
+        ) : (
+          <label className="block text-xs font-bold text-slate-700">
+            Motif du refus
+            <textarea required minLength={5} maxLength={300} value={reason} onChange={event => setReason(event.target.value)} placeholder="Ex. Référence introuvable dans le relevé opérateur" className="mt-1.5 min-h-20 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" />
+          </label>
+        )}
+        {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</p>}
+        <footer className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" onClick={onClose} disabled={saving} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Retour</button>
+          <button type="submit" disabled={saving || (approved && !verificationConfirmed) || (!approved && reason.trim().length < 5)} className={`rounded-xl px-4 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50 ${approved ? 'bg-emerald-800 hover:bg-emerald-900' : 'bg-rose-700 hover:bg-rose-800'}`}>
+            {saving ? 'Enregistrement…' : approved ? 'Confirmer le reçu' : 'Enregistrer le refus'}
+          </button>
+        </footer>
+      </form>
+    </div>
+  );
+};
 
 export type AdminSubTab = 'kpi' | 'orders' | 'quotes' | 'clients' | 'prospecting' | 'packs' | 'stock' | 'lots' | 'movements' | 'stats-achats' | 'receivables' | 'finance' | 'messages' | 'logs' | 'audit' | 'settings' | 'staff' | 'export-deploy';
 
@@ -103,8 +228,8 @@ interface AdminDashboardProps {
   isDarkTheme?: boolean;
   onActiveSectionChange?: (section: AdminSubTab) => void;
   onUpdateStatus: (orderId: string, status: OrderStatus, reason?: string) => Promise<void>;
-  onUpdatePayment: (orderId: string, isPaid: boolean) => Promise<void>;
-  onVerifyMobilePayment: (orderId: string, approved: boolean) => Promise<void>;
+  onDecideClientOrderChangeRequest: (orderId: string, request: ClientOrderChangeRequest, decision: 'accepted' | 'rejected' | 'needs_info' | 'completed', responseNote: string) => Promise<void>;
+  onVerifyMobilePayment: (orderId: string, decision: MobilePaymentVerificationDecision) => Promise<void>;
   onCreatePack: (pack: Omit<Pack, 'id'>) => Promise<void>;
   onUpdatePack: (id: string, pack: Partial<Pack>) => Promise<void>;
   onDeletePack: (id: string) => Promise<void>;
@@ -116,7 +241,7 @@ interface AdminDashboardProps {
   onRefreshQuotes: () => void;
   defaultSubTab?: AdminSubTab;
   onOpenDeliveryModal?: (order: Order) => void;
-  onOpenFinanceModal?: (order: Order) => void;
+  onOpenFinanceModal?: (order: Order, initialTab?: 'installments' | 'invoices' | 'delivery' | 'partial') => void;
   onViewOrderPdf?: (order: Order) => void;
   onOrderCreated: (order: Order) => void;
 }
@@ -136,7 +261,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   isDarkTheme = false,
   onActiveSectionChange,
   onUpdateStatus,
-  onUpdatePayment,
+  onDecideClientOrderChangeRequest,
   onVerifyMobilePayment,
   onCreatePack,
   onUpdatePack,
@@ -167,18 +292,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const canManagePayments = hasPerm('payments_manage') || hasPerm('receivables_payments_manage');
   const canVerifyMobilePayments = hasPerm('payments_manage');
   const reviewMobilePayment = async (order: Order, approved: boolean) => {
-    const payment = order.mobilePayment;
-    if (!payment) return;
-    const amountLabel = `${Number(payment.amount || 0).toLocaleString('fr-FR')} FCFA`;
-    const decision = approved
-      ? `Confirmer le versement de ${amountLabel} pour ${order.reference} et l’ajouter à l’historique des paiements ?`
-      : `Refuser la référence de paiement de ${order.reference} ? Le client pourra transmettre un nouveau justificatif.`;
-    if (!window.confirm(decision)) return;
-    try {
-      await onVerifyMobilePayment(order.id, approved);
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'La vérification du versement a échoué. Actualisez et réessayez.');
-    }
+    if (!order.mobilePayment) return;
+    setMobilePaymentReview({ order, approved });
   };
   const canOpenOrderFinanceModal = onOpenFinanceModal && (
     hasPerm('orders_finance_view') || hasPerm('orders_invoice_correct') || canManageFinance || hasPerm('payments_manage') ||
@@ -202,6 +317,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const canManagePurchasePrice = hasPerm('stock_costs_manage') || hasPerm('catalog_stock');
   const isGestionnaire = canManageCatalog || canViewCatalog || canViewStock || canReceiveStock || canAdjustStock || canManageStockAvailability || canViewStockCosts || hasPerm('settings_manage');
   const canViewClients = hasPerm('clients_view') || hasPerm('clients_manage') || hasPerm('clients_credit_manage');
+  const canUseProspecting = role !== 'client';
   const canViewQuotes = hasPerm('quotes_view') || hasPerm('quotes_manage');
   const canManageClients = hasPerm('clients_manage');
   const canManageClientCredit = hasPerm('clients_credit_manage');
@@ -213,7 +329,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     ...(hasPerm('stats_view') ? ['kpi', 'stats-achats'] as AdminSubTab[] : []),
     ...(canViewOrders ? ['orders'] as AdminSubTab[] : []),
     ...(canViewQuotes ? ['quotes'] as AdminSubTab[] : []),
-    ...(canViewClients ? ['prospecting'] as AdminSubTab[] : []),
+    ...(canUseProspecting ? ['prospecting'] as AdminSubTab[] : []),
     ...(canManagePacks ? ['packs'] as AdminSubTab[] : []),
     ...(isGestionnaire ? ['stock'] as AdminSubTab[] : []),
     ...(canViewStock ? ['lots', 'movements'] as AdminSubTab[] : []),
@@ -256,6 +372,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [financialFilter, setFinancialFilter] = useState<'all' | 'outstanding' | 'overdue'>('all');
   const [stockSearchQuery, setStockSearchQuery] = useState('');
   const [cancelModalOrder, setCancelModalOrder] = useState<Order | null>(null);
+  const [mobilePaymentReview, setMobilePaymentReview] = useState<{ order: Order; approved: boolean } | null>(null);
   const [cancellationReason, setCancellationReason] = useState('');
   const [isCancellingOrder, setIsCancellingOrder] = useState(false);
   const [cancelOrderError, setCancelOrderError] = useState<string | null>(null);
@@ -606,7 +723,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <img src="/gloryday-emblem-transparent.png" alt="" />
           <span><strong>GLORYDAY</strong><small>PHARMA · GABON</small></span>
         </div>
-        {(hasPerm('messages_view') || canViewQuotes || canViewClients) && <span className="admin-dashboard-nav-group-label admin-nav-group-relation">Ventes & relation client</span>}
+        {(hasPerm('messages_view') || canViewQuotes || canViewClients || canUseProspecting) && <span className="admin-dashboard-nav-group-label admin-nav-group-relation">Ventes & relation client</span>}
         {canViewQuotes && (
           <button
             type="button"
@@ -620,7 +737,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span>Devis commerciaux</span>
           </button>
         )}
-        {canViewClients && (
+        {canUseProspecting && (
           <button
             type="button"
             aria-current={activeTab === 'prospecting' ? 'page' : undefined}
@@ -1314,9 +1431,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 const paidAmount = getOrderPaidAmount(order);
                 const remainingBalance = getOrderRemainingBalance(order);
                 const collectionOverdue = isCollectionOverdue(order);
+                const deferredLines = order.items.map((item, itemIndex) => ({
+                  item,
+                  itemIndex,
+                  remaining: Math.max(0, item.quantity - getOrderDeliveredQuantity(order, itemIndex)),
+                })).filter(({ item, remaining }) => Boolean(item.isDeferredStock) && remaining > 0);
+                const latestRemainderRequest = order.clientRemainderRequests?.[order.clientRemainderRequests.length - 1];
                 return (
-                <div key={order.id} className="dashboard-row-interactive p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 text-xs">
-                  <div className="space-y-1.5 flex-1">
+                <div key={order.id} className="dashboard-row-interactive grid grid-cols-1 gap-4 p-4 text-xs sm:p-5 xl:grid-cols-[minmax(0,1fr)_260px] xl:items-start">
+                  <div className="min-w-0 space-y-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono font-black text-[#0d44e8] bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
                         {order.reference}
@@ -1339,25 +1462,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </span>
                       )}
 
-                      {order.hasQuoteItems && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                          Inclut Devis / Stock 0
-                        </span>
-                      )}
+                      {deferredLines.length > 0 && <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">{deferredLines.length} ligne(s) · disponibilité à confirmer</span>}
+                      {order.items.some(item => item.isQuote && !item.isDeferredStock) && <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">Sur devis à chiffrer</span>}
 
-                      {/* Payment Checkbox toggle */}
-                      {canManagePayments && (
-                        <label className="flex items-center gap-1.5 cursor-pointer font-bold ml-1 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded transition-colors">
-                          <input
-                            type="checkbox"
-                            checked={order.isPaid}
-                            onChange={(e) => onUpdatePayment(order.id, e.target.checked)}
-                            className="rounded text-[#0d44e8]"
-                          />
-                          <span className={order.isPaid ? 'text-emerald-700' : paidAmount > 0 ? 'text-amber-700' : 'text-slate-500'}>
-                            {order.isPaid ? '✓ Soldée' : paidAmount > 0 ? 'Acompte reçu' : 'Non payée'}
-                          </span>
-                        </label>
+                      <span className={`ml-1 rounded px-2 py-0.5 font-bold ${order.isPaid ? 'bg-emerald-50 text-emerald-800' : paidAmount > 0 ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>
+                        {order.isPaid ? 'Soldée' : paidAmount > 0 ? 'Acompte reçu' : 'Non payée'}
+                      </span>
+                      {canManagePayments && onOpenFinanceModal && (
+                        <button type="button" onClick={() => onOpenFinanceModal(order, 'installments')} className="ml-1 rounded border border-slate-200 bg-white px-2 py-0.5 font-bold text-slate-700 hover:bg-slate-50">
+                          Gérer les versements
+                        </button>
                       )}
 
                       {/* Automated WhatsApp logs badge */}
@@ -1378,6 +1492,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <MapPin className={`mt-0.5 h-4 w-4 shrink-0 ${hasConfirmedOrderGps(order) ? 'text-emerald-600' : 'text-amber-600'}`} />
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-bold leading-relaxed text-slate-800">{order.customer.deliveryMode === 'retrait' ? 'Retrait au dépôt' : order.customer.deliveryAddress || 'Adresse non renseignée'}</div>
+                          {order.customer.deliveryFeePending && <p className="mt-1 text-[10px] font-bold text-amber-800">À confirmer avant validation : frais et délai de livraison.</p>}
                           {order.customer.deliveryMode !== 'retrait' && (
                             <div className={`mt-1 text-[10px] font-extrabold ${hasConfirmedOrderGps(order) ? 'text-emerald-800' : hasValidOrderCoordinates(order) ? 'text-amber-800' : 'text-slate-500'}`}>
                               {hasConfirmedOrderGps(order) ? 'GPS relevé pour cette commande' : hasValidOrderCoordinates(order) ? 'Ancien point GPS — à confirmer' : 'GPS précis non relevé · adresse écrite uniquement'}
@@ -1407,6 +1522,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
                       )}
                     </div>
+                    {order.customer.deliveryFeePending && userHasPermission(currentUser, 'logistics_manage') && (
+                      <PendingDeliveryFeeConfirmation order={order} onSaved={onRefresh} />
+                    )}
+
+                    {deferredLines.length > 0 && (
+                      <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-3" aria-label={`Articles à confirmer pour ${order.reference}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong className="text-[11px] font-black text-amber-950">Stock nul · garder la commande et organiser le reliquat</strong>
+                          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-amber-900">{deferredLines.length} ligne(s)</span>
+                        </div>
+                        <ul className="mt-2 space-y-1.5">
+                          {deferredLines.map(({ item, itemIndex, remaining }) => (
+                            <li key={`${order.id}-deferred-${itemIndex}`} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[11px] text-amber-950">
+                              <span className="min-w-0">{item.productName} · {item.variant} · commandé {item.quantity}{getOrderDeliveredQuantity(order, itemIndex) > 0 ? ` · remis ${getOrderDeliveredQuantity(order, itemIndex)}` : ''}</span>
+                              <strong className="shrink-0 tabular-nums">{item.isQuote ? 'À chiffrer' : `${remaining} à fournir`}</strong>
+                            </li>
+                          ))}
+                        </ul>
+                        {latestRemainderRequest && <p className="mt-2 border-t border-amber-200 pt-2 text-[10px] text-amber-950">Choix client : <strong>{latestRemainderRequest.choice === 'continue_partial' ? 'recevoir les disponibles puis le reliquat' : latestRemainderRequest.choice === 'wait_for_restock' ? 'attendre le réapprovisionnement' : latestRemainderRequest.choice === 'cancel_remaining' ? 'demander l’annulation du reliquat' : 'demander un équivalent'}</strong> · {latestRemainderRequest.status === 'pending' ? 'à traiter' : 'traité'}{latestRemainderRequest.note ? ` · ${latestRemainderRequest.note}` : ''}</p>}
+                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-900">Aucune ligne n’est supprimée. Confirmez un délai ou enregistrez une remise partielle; l’action reste tracée dans le détail de la commande.</p>
+                        {hasPerm('logistics_manage') && onOpenFinanceModal && (
+                          <button type="button" onClick={() => onOpenFinanceModal(order, 'partial')} className="mt-2 w-full rounded-lg bg-amber-700 px-3 py-2 text-left text-[11px] font-bold text-white hover:bg-amber-800 sm:w-auto sm:text-center">
+                            Gérer la remise et le reliquat →
+                          </button>
+                        )}
+                      </section>
+                    )}
 
                     {/* Mobile Payment details banner if present */}
                     {(order.mobilePayment || order.customer.paymentMethod === 'airtel_money' || order.customer.paymentMethod === 'moov_money') && (
@@ -1446,10 +1588,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         )}
                       </div>
                     )}
+
+                    {order.clientOrderChangeRequests?.length ? (
+                      <OrderChangeRequestsPanel
+                        order={order}
+                        canReviewModification={canConfirmOrders}
+                        canReviewCancellation={canCancelOrders}
+                        onDecide={(request, decision, responseNote) => onDecideClientOrderChangeRequest(order.id, request, decision, responseNote)}
+                      />
+                    ) : null}
                   </div>
 
                   {/* Operational & Logistic Action Controls */}
-                  <div className="flex items-center gap-1.5 self-end xl:self-center flex-wrap">
+                  <div className="flex flex-wrap items-center gap-1.5 xl:sticky xl:top-4 xl:justify-end">
                     {canOpenOrderFinanceModal && (
                       <button
                         type="button"
@@ -2006,26 +2157,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </React.Suspense>
       )}
 
-      {activeTab === 'prospecting' && canViewClients && (
-        <div key="tab-prospecting" className="dashboard-tab-enter space-y-4">
-          <div>
-            <p className="admin-workspace-eyebrow">RELATION CLIENT</p>
-            <h1 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">Prospection et relances</h1>
-            <p className="mt-1 text-sm text-slate-600">Retrouvez les établissements à contacter et l’historique des échanges.</p>
-          </div>
-          <BestClientsModule
-            clients={clients}
-            orders={orders}
-            commercials={[]}
-            canSendMessages={hasPerm('messages_send')}
-            onRefreshClients={onRefresh}
-            onOpenMessageModal={hasPerm('messages_send') ? (client) => {
-              setTargetMessageClient(client);
-              setIsMessageModalOpen(true);
-            } : undefined}
-            onViewOrderPdf={onViewOrderPdf}
-          />
-        </div>
+      {activeTab === 'prospecting' && canUseProspecting && (
+        <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Chargement de la prospection…</div>}>
+          <ProspectingModule currentUser={currentUser} />
+        </React.Suspense>
       )}
 
       {/* 7. TAB 5: CLIENTS & CONTACTS */}
@@ -2108,7 +2243,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onBackToDirectory={() => setClientsModuleView('directory')}
               onViewOrderPdf={canViewOrderDocuments ? onViewOrderPdf : undefined}
               onOpenDeliveryModal={canViewDelivery ? onOpenDeliveryModal : undefined}
-              onUpdatePayment={canManagePayments ? onUpdatePayment : undefined}
+              onOpenFinanceModal={canManagePayments ? onOpenFinanceModal : undefined}
               onOpenMessageModal={hasPerm('messages_send') ? (client) => {
                 setTargetMessageClient(client);
                 setIsMessageModalOpen(true);
@@ -2383,6 +2518,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             setIsClientDirectoryExcelOpen(false);
             onRefresh();
           }}
+        />
+      )}
+
+      {mobilePaymentReview && (
+        <MobilePaymentReviewModal
+          order={mobilePaymentReview.order}
+          approved={mobilePaymentReview.approved}
+          onClose={() => setMobilePaymentReview(null)}
+          onSubmit={(decision) => onVerifyMobilePayment(mobilePaymentReview.order.id, decision)}
         />
       )}
 

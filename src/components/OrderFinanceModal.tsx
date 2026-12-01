@@ -37,6 +37,7 @@ interface OrderFinanceModalProps {
   canManagePayments: boolean;
   canManageCollectionDate: boolean;
   canManageLogistics: boolean;
+  initialTab?: 'installments' | 'invoices' | 'delivery' | 'partial';
   onClose: () => void;
   onUpdateOrder: (updated: Order) => Promise<void> | void;
   onOrderUpdated: (updated: Order) => void;
@@ -61,6 +62,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
   canManagePayments,
   canManageCollectionDate,
   canManageLogistics,
+  initialTab,
   onClose,
   onUpdateOrder,
   onOrderUpdated
@@ -70,7 +72,9 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     ...(canViewInvoices ? ['invoices' as const] : []),
     ...(canManageLogistics ? ['delivery' as const, 'partial' as const] : []),
   ];
-  const [activeTab, setActiveTab] = useState<'installments' | 'invoices' | 'delivery' | 'partial'>(availableTabs[0] || 'invoices');
+  const [activeTab, setActiveTab] = useState<'installments' | 'invoices' | 'delivery' | 'partial'>(
+    initialTab && availableTabs.includes(initialTab) ? initialTab : availableTabs[0] || 'invoices'
+  );
   const [isSaving, setIsSaving] = useState(false);
   const paymentSubmitLockRef = useRef(false);
   const invoiceSubmitLockRef = useRef(false);
@@ -84,6 +88,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
   const [installmentType, setInstallmentType] = useState<'acompte' | 'solde'>('acompte');
   const [installmentMethod, setInstallmentMethod] = useState<'especes' | 'airtel_money' | 'moov_money' | 'virement' | 'cheque'>('airtel_money');
   const [installmentRef, setInstallmentRef] = useState('');
+  const [installmentReceiptVerified, setInstallmentReceiptVerified] = useState(false);
   const [collectionDueDate, setCollectionDueDate] = useState(order.collectionDueDate || '');
 
   // Invoice State
@@ -188,7 +193,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
 
   const handleAddInstallment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManagePayments || paymentSubmitLockRef.current) return;
+    if (!canManagePayments || paymentSubmitLockRef.current || !installmentReceiptVerified || !installmentRef.trim()) return;
     const cleanInstallmentAmount = Number(installmentAmount);
     if (!Number.isSafeInteger(cleanInstallmentAmount) || cleanInstallmentAmount <= 0 || cleanInstallmentAmount > remainingDue) {
       setSaveError(`Saisissez un montant entier compris entre 1 et ${remainingDue.toLocaleString('fr-FR')} FCFA.`);
@@ -202,7 +207,8 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       type: installmentType,
       amount: cleanInstallmentAmount,
       paymentMethod: installmentMethod,
-      transactionReference: installmentRef.trim() || undefined,
+      transactionReference: installmentRef.trim(),
+      verificationConfirmed: true,
       status: 'valide',
       paidAt: new Date().toISOString(),
       validatedBy: currentUser.contactName || currentUser.facilityName
@@ -223,6 +229,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     if (!await saveUpdatedOrder(updatedOrder)) return;
     if (isNowFullyPaid) setCollectionDueDate('');
     setInstallmentAmount('');
+    setInstallmentReceiptVerified(false);
 
     logAuditEvent(
       currentUser,
@@ -616,6 +623,9 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
           {/* TAB 1: INSTALLMENTS */}
           {activeTab === 'installments' && (canViewPayments || canManagePayments || canManageCollectionDate) && (
             <div className="space-y-3">
+              {canViewPayments && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+                Un versement n’est comptabilisé qu’après contrôle de la réception réelle. Pour chaque encaissement manuel, renseignez le numéro de reçu ou la référence vérifiée.
+              </p>}
               {canViewPayments && <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between font-mono">
                 <div>
                   <span className="text-[10px] text-slate-500 uppercase block">Total Encaissé</span>
@@ -671,8 +681,8 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                         <span className="font-bold uppercase text-slate-800">{inst.type}</span> · {PAYMENT_METHOD_LABELS[inst.paymentMethod]}
                         {inst.transactionReference && <span className="font-mono text-slate-500 ml-1">({inst.transactionReference})</span>}
                         <span className="block text-[10px] text-slate-500">
-                          {new Date(inst.paidAt).toLocaleString('fr-FR', { timeZone: 'Africa/Libreville' })}
-                          {inst.validatedBy ? ` · reçu par ${inst.validatedBy}` : ''}
+                          Vérifié le {new Date(inst.verificationConfirmedAt || inst.paidAt).toLocaleString('fr-FR', { timeZone: 'Africa/Libreville' })}
+                          {inst.validatedBy ? ` · par ${inst.validatedBy}` : ''}
                         </span>
                       </div>
                       <strong className="text-emerald-700 font-mono">+{inst.amount.toLocaleString('fr-FR')} F</strong>
@@ -728,10 +738,12 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-slate-600 mb-0.5">Réf Transaction</label>
+                      <label className="block text-slate-600 mb-0.5">{installmentMethod === 'especes' ? 'N° du reçu' : installmentMethod === 'cheque' ? 'N° du chèque' : installmentMethod === 'virement' ? 'Référence du virement' : 'Référence de transaction'}</label>
                       <input
                         type="text"
-                        placeholder="Ex: MP260408..."
+                        required
+                        maxLength={120}
+                        placeholder={installmentMethod === 'especes' ? 'Ex. REC-2026-0042' : 'Ex. MP260408...'}
                         value={installmentRef}
                         onChange={(e) => setInstallmentRef(e.target.value)}
                         className="w-full p-1.5 border border-slate-300 rounded-lg font-mono bg-white"
@@ -739,9 +751,14 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                     </div>
                   </div>
 
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] leading-relaxed text-emerald-950">
+                    <input type="checkbox" required checked={installmentReceiptVerified} onChange={(e) => setInstallmentReceiptVerified(e.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-800" />
+                    <span>Je confirme avoir vérifié le reçu ou le relevé et que ce montant a réellement été encaissé.</span>
+                  </label>
+
                   <button
                     type="submit"
-                    disabled={isSaving}
+                    disabled={isSaving || !installmentReceiptVerified || !installmentRef.trim()}
                     className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl cursor-pointer shadow-xs mt-1"
                   >
                     {isSaving ? 'Enregistrement…' : 'Valider l’encaissement'}

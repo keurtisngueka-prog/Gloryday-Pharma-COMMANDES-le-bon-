@@ -50,7 +50,7 @@ export const OrderDiscountModal: React.FC<OrderDiscountModalProps> = ({ order, o
   const neighborhood = summary?.neighborhoodId ? getNeighborhoodById(summary.neighborhoodId) : undefined;
   const deliveryFee = !summary || summary.deliveryMode === 'retrait'
     ? 0
-    : neighborhood?.id === 'centre-ville'
+    : !neighborhood || neighborhood.id === 'centre-ville'
       ? summary.baseDeliveryFee
       : discountedSubtotal >= FREE_DELIVERY_THRESHOLD_FCFA
         ? 0

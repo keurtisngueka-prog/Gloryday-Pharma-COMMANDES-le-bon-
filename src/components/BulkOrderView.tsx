@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Product, ProductVariant } from '../types';
 import { getProductBrand } from '../utils/productBrandMetadata';
+import { getEffectiveProductPrice, isProductPromoted } from '../utils/productPromotions';
 import { ProductImage } from './ProductImage';
 
 interface BulkOrderViewProps {
@@ -35,10 +36,6 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
   
   // Map of `${productId}___${variantLabel}` -> quantity
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  // Selected variant per product: productId -> variantLabel
-  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
-
-
   // Quick category filters targeted to hospital departments
   const quickFilters = [
     { id: 'all', label: 'Tous les consommables' },
@@ -50,13 +47,9 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
   ];
 
   // Helper to get chosen variant for a product
-  const getProductVariant = (product: Product): ProductVariant => {
-    const chosenLabel = selectedVariants[product.id];
-    if (chosenLabel) {
-      const found = product.variants.find(v => v.label === chosenLabel);
-      if (found) return found;
-    }
-    return product.variants[0];
+  const getProductVariants = (product: Product): ProductVariant[] => {
+    const variants = product.variants?.length ? product.variants : [{ label: 'Standard', price: product.price || 0 }];
+    return variants.map(variant => ({ ...variant, price: getEffectiveProductPrice(product, variant) }));
   };
 
   const getItemKey = (productId: string, variantLabel: string) => `${productId}___${variantLabel}`;
@@ -70,13 +63,6 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
     }));
   };
 
-  const handleVariantChange = (product: Product, newVariantLabel: string) => {
-    setSelectedVariants(prev => ({
-      ...prev,
-      [product.id]: newVariantLabel
-    }));
-  };
-
   // Filter products based on search & quick filters
   const filteredProducts = useMemo(() => {
     return products.filter(product => {
@@ -84,11 +70,13 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchesName = product.name.toLowerCase().includes(q);
+        const matchesBrand = (getProductBrand(product) || '').toLowerCase().includes(q);
+        const matchesReference = (product.reference || '').toLowerCase().includes(q);
         const matchesCat = product.category.toLowerCase().includes(q);
         const matchesSubcat = (product.subcategory || '').toLowerCase().includes(q);
         const matchesRef = (product.id || '').toLowerCase().includes(q);
         const matchesVariants = product.variants.some(v => v.label.toLowerCase().includes(q));
-        if (!matchesName && !matchesCat && !matchesSubcat && !matchesRef && !matchesVariants) {
+        if (!matchesName && !matchesBrand && !matchesReference && !matchesCat && !matchesSubcat && !matchesRef && !matchesVariants) {
           return false;
         }
       }
@@ -112,15 +100,15 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
     const entries: { product: Product; variant: ProductVariant; quantity: number; subtotal: number }[] = [];
     
     products.forEach(p => {
-      p.variants.forEach(v => {
+      getProductVariants(p).forEach(v => {
         const key = getItemKey(p.id, v.label);
         const qty = quantities[key] || 0;
         if (qty > 0) {
           entries.push({
             product: p,
-            variant: v,
+            variant: { ...v, price: getEffectiveProductPrice(p, v) },
             quantity: qty,
-            subtotal: v.price * qty
+            subtotal: getEffectiveProductPrice(p, v) * qty
           });
         }
       });
@@ -140,40 +128,43 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
     if (presetType === 'bloc') {
       products.forEach(p => {
         const name = p.name.toLowerCase();
+        const firstVariant = getProductVariants(p)[0];
         if (name.includes('gant') && name.includes('chirurgicaux')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 20;
+          newQty[getItemKey(p.id, firstVariant.label)] = 20;
         } else if (name.includes('compresse') && name.includes('stérile')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 30;
+          newQty[getItemKey(p.id, firstVariant.label)] = 30;
         } else if (name.includes('bétadine') || name.includes('antiseptique') || name.includes('povidone')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 5;
+          newQty[getItemKey(p.id, firstVariant.label)] = 5;
         } else if (name.includes('blouse') || name.includes('charlotte') || name.includes('masque')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 15;
+          newQty[getItemKey(p.id, firstVariant.label)] = 15;
         }
       });
     } else if (presetType === 'perfusion') {
       products.forEach(p => {
         const name = p.name.toLowerCase();
+        const firstVariant = getProductVariants(p)[0];
         if (name.includes('perfuseur')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 40;
+          newQty[getItemKey(p.id, firstVariant.label)] = 40;
         } else if (name.includes('cathéter') || name.includes('cathlon')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 30;
+          newQty[getItemKey(p.id, firstVariant.label)] = 30;
         } else if (name.includes('robinet') || name.includes('3 voies')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 20;
+          newQty[getItemKey(p.id, firstVariant.label)] = 20;
         } else if (name.includes('sparadrap') || name.includes('pansement')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 10;
+          newQty[getItemKey(p.id, firstVariant.label)] = 10;
         }
       });
     } else if (presetType === 'urgence') {
       products.forEach(p => {
         const name = p.name.toLowerCase();
+        const firstVariant = getProductVariants(p)[0];
         if (name.includes('seringue')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 50;
+          newQty[getItemKey(p.id, firstVariant.label)] = 50;
         } else if (name.includes('gant') && name.includes('latex')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 25;
+          newQty[getItemKey(p.id, firstVariant.label)] = 25;
         } else if (name.includes('tdr') || name.includes('paludisme')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 10;
+          newQty[getItemKey(p.id, firstVariant.label)] = 10;
         } else if (name.includes('aiguille')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 30;
+          newQty[getItemKey(p.id, firstVariant.label)] = 30;
         }
       });
     }
@@ -201,82 +192,105 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
     onGoToCart();
   };
 
+  const renderQuantityControls = (product: Product, variant: ProductVariant, qty: number, compact = false) => (
+    <div className={`flex items-center gap-1.5 ${compact ? 'justify-end' : 'justify-center'}`}>
+      <button
+        type="button"
+        onClick={() => setItemQuantity(product, variant, qty - 1)}
+        disabled={qty <= 0}
+        aria-label={`Retirer une unité de ${product.name}`}
+        className="h-9 w-9 shrink-0 rounded-lg border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-40"
+      >
+        <Minus className="mx-auto h-3.5 w-3.5" />
+      </button>
+      <input
+        type="number"
+        min="0"
+        max="9999"
+        inputMode="numeric"
+        aria-label={`Quantité pour ${product.name}`}
+        value={qty === 0 ? '' : qty}
+        placeholder="0"
+        onChange={(event) => {
+          const value = parseInt(event.target.value, 10);
+          setItemQuantity(product, variant, Number.isNaN(value) ? 0 : value);
+        }}
+        className={`w-14 rounded-lg border px-1.5 py-2 text-center text-sm font-black focus:outline-none focus:ring-2 focus:ring-emerald-700 ${
+          qty > 0 ? 'border-emerald-700 bg-white text-emerald-800' : 'border-slate-300 bg-slate-50 text-slate-800'
+        }`}
+      />
+      <button
+        type="button"
+        onClick={() => setItemQuantity(product, variant, qty + 1)}
+        aria-label={`Ajouter une unité de ${product.name}`}
+        className="h-9 w-9 shrink-0 rounded-lg border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-100"
+      >
+        <Plus className="mx-auto h-3.5 w-3.5" />
+      </button>
+      <div className={`items-center gap-1 ${compact ? 'flex' : 'hidden sm:flex ml-1'}`}>
+        {[10, 50].map(step => (
+          <button key={step} type="button" onClick={() => setItemQuantity(product, variant, qty + step)} className="rounded-md bg-slate-100 px-1.5 py-1.5 text-[10px] font-bold text-slate-700 hover:bg-slate-200" title={`Ajouter ${step} unités`}>
+            +{step}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
-    <div className="space-y-5 pb-48 md:pb-32">
+    <div className="space-y-4 pb-40 sm:space-y-5 md:pb-28">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-5 sm:p-7 shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 right-0 -mt-10 -mr-10 w-64 h-64 bg-blue-500/10 rounded-full blur-3xl pointer-events-none"></div>
-        
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-[11px] font-bold uppercase tracking-wider mb-2">
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Saisie Tabulaire Express pour Établissements de Santé
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 p-4 text-white shadow-sm sm:p-5 lg:p-6">
+        <div className="pointer-events-none absolute right-0 top-0 -mr-12 -mt-12 h-48 w-48 rounded-full bg-emerald-400/10 blur-3xl"></div>
+
+        <div className="relative z-10 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+          <div className="min-w-0">
+            <div className="mb-1.5 inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200 sm:text-[11px]">
+              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+              Commande groupée
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              Tableau de Commande Rapide (Bulk Order)
-            </h1>
-            <p className="text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-              Majors de bloc opératoire, surveillants généraux et pharmaciens : saisissez directement les quantités nécessaires sans ouvrir chaque fiche produit.
+            <h1 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl lg:text-3xl">Saisie rapide</h1>
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-200 sm:text-sm">
+              Choisissez les articles et quantités, puis ajoutez-les au panier.
             </p>
           </div>
 
-          {/* Quick Stats Pill */}
-          <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 flex items-center gap-4 shrink-0">
-            <div>
-              <span className="text-[10px] text-slate-300 uppercase font-semibold block">Articles Saisis</span>
-              <span className="text-xl font-black text-white">{totalSelectedLines} <span className="text-xs font-normal text-slate-300">({totalSelectedUnits} u)</span></span>
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-white/10 p-2.5 sm:flex sm:items-center sm:gap-4 sm:p-3">
+            <div className="min-w-0">
+              <span className="block text-[9px] font-semibold uppercase text-slate-300 sm:text-[10px]">Articles</span>
+              <span className="text-lg font-extrabold text-white sm:text-xl">{totalSelectedLines} <span className="text-[10px] font-normal text-slate-300">· {totalSelectedUnits} unité(s)</span></span>
             </div>
-            <div className="w-px h-8 bg-white/20"></div>
-            <div>
-              <span className="text-[10px] text-slate-300 uppercase font-semibold block">Estimation</span>
-              <span className="text-xl font-black text-emerald-400">{totalEstimatedAmount.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-300">FCFA</span></span>
+            <div className="min-w-0 border-l border-white/15 pl-2 sm:border-l-0 sm:pl-0">
+              <span className="block text-[9px] font-semibold uppercase text-slate-300 sm:text-[10px]">Estimation</span>
+              <span className="break-words text-base font-extrabold text-emerald-200 sm:text-xl">{totalEstimatedAmount.toLocaleString('fr-FR')} <span className="text-[10px] font-bold text-slate-300">FCFA</span></span>
             </div>
           </div>
         </div>
 
-        {/* Quick Presets Buttons */}
-        <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-400 font-semibold text-[11px] uppercase tracking-wider flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            Pré-remplissage rapide :
+        <div className="relative z-10 mt-3 flex min-w-0 items-center gap-2 overflow-x-auto border-t border-white/10 pt-3 text-xs scrollbar-none">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-slate-300">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            Suggestions
           </span>
-          <button
-            type="button"
-            onClick={() => applyPreset('bloc')}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold transition-colors cursor-pointer border border-white/10"
-          >
-            🩺 Kit Bloc Opératoire (Gants + Compresses)
+          <button type="button" onClick={() => applyPreset('bloc')} className="shrink-0 rounded-lg border border-white/10 bg-white/10 px-2.5 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-white/20">
+            Bloc opératoire
           </button>
-          <button
-            type="button"
-            onClick={() => applyPreset('perfusion')}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold transition-colors cursor-pointer border border-white/10"
-          >
-            💧 Kit Perfusion & Cathéters
+          <button type="button" onClick={() => applyPreset('perfusion')} className="shrink-0 rounded-lg border border-white/10 bg-white/10 px-2.5 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-white/20">
+            Perfusion
           </button>
-          <button
-            type="button"
-            onClick={() => applyPreset('urgence')}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold transition-colors cursor-pointer border border-white/10"
-          >
-            ⚡ Pack Réassort Urgences
+          <button type="button" onClick={() => applyPreset('urgence')} className="shrink-0 rounded-lg border border-white/10 bg-white/10 px-2.5 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-white/20">
+            Réassort urgences
           </button>
           {totalSelectedLines > 0 && (
-            <button
-              type="button"
-              onClick={handleClearAll}
-              className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold transition-colors cursor-pointer border border-rose-500/30 ml-auto flex items-center gap-1"
-            >
-              <RotateCcw className="w-3 h-3" />
-              Réinitialiser les quantités
+            <button type="button" onClick={handleClearAll} className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-400/30 bg-rose-500/20 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200 transition-colors hover:bg-rose-500/30">
+              <RotateCcw className="h-3 w-3" aria-hidden="true" /> Effacer
             </button>
           )}
         </div>
       </div>
 
       {/* Search and Filters Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
         <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
           {/* Search Box */}
           <div className="relative flex-1">
@@ -324,7 +338,7 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
       </div>
 
       {/* Main Tabular View */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
@@ -353,175 +367,47 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((product) => {
-                  const currentVariant = getProductVariant(product);
-                  const key = getItemKey(product.id, currentVariant.label);
-                  const qty = quantities[key] || 0;
-                  const rowSubtotal = currentVariant.price * qty;
-                  const isSelected = qty > 0;
-
-                  return (
-                    <tr 
-                      key={product.id}
-                      className={`transition-colors ${isSelected ? 'bg-blue-50/60 font-medium' : 'hover:bg-slate-50/80'}`}
-                    >
-                      {/* Check / Status Icon */}
-                      <td className="py-3 px-4 text-center">
-                        {isSelected ? (
-                          <div className="w-6 h-6 rounded-lg bg-[#0d44e8] text-white flex items-center justify-center mx-auto shadow-xs">
-                            <Check className="w-3.5 h-3.5 stroke-[3]" />
-                          </div>
-                        ) : (
-                          <span className="w-2 h-2 rounded-full bg-slate-300 block mx-auto"></span>
-                        )}
-                      </td>
-
-                      {/* Product Name & Subcategory */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3">
-                          <ProductImage
-                            product={product}
-                            src={product.image || product.thumbnailUrl}
-                            className="w-10 h-10 rounded-lg border border-slate-200 shrink-0"
-                          />
-                          <div>
-                            <div className="font-bold text-slate-900 text-xs sm:text-sm">
-                              {product.name}
+                filteredProducts.flatMap((product) => {
+                  const variants = getProductVariants(product);
+                  return variants.map((variant, variantIndex) => {
+                    const key = getItemKey(product.id, variant.label);
+                    const qty = quantities[key] || 0;
+                    const rowSubtotal = variant.price * qty;
+                    const isSelected = qty > 0;
+                    return (
+                      <tr key={`${product.id}-${variant.label}`} className={`transition-colors ${isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'}`}>
+                        <td className="py-3 px-4 text-center">
+                          {isSelected ? <div className="mx-auto flex h-6 w-6 items-center justify-center rounded-lg bg-blue-700 text-white shadow-xs"><Check className="h-3.5 w-3.5 stroke-[3]" /></div> : <span className="mx-auto block h-2 w-2 rounded-full bg-slate-300" />}
+                        </td>
+                        {variantIndex === 0 && (
+                          <td rowSpan={variants.length} className="border-b border-slate-100 py-3 px-4 align-top">
+                            <div className="flex items-start gap-3">
+                              <ProductImage product={product} src={product.image || product.thumbnailUrl} className="h-9 w-9 shrink-0 rounded-lg border border-slate-200" />
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold leading-snug text-slate-900">{product.name}</div>
+                                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] text-slate-500">
+                                  <span className="font-mono">Réf. {product.reference || product.id.slice(0, 10)}</span>
+                                  {getProductBrand(product) && <span>· {getProductBrand(product)}</span>}
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5">{product.subcategory || product.category}</span>
+                                  {isProductPromoted(product) && <span className="rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-700">Promo{product.discountPercentage ? ` −${product.discountPercentage}%` : ''}</span>}
+                                </div>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
-                              <span className="font-mono text-slate-400">Réf: {product.id.slice(0, 10)}</span>
-                              <span>·</span>
-                              {getProductBrand(product) && <span className="font-semibold text-violet-700">Marque : {getProductBrand(product)}</span>}
-                              {getProductBrand(product) && <span>·</span>}
-                              <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-medium">
-                                {product.subcategory || product.category}
-                              </span>
-                              {product.isPromotion && (
-                                <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 font-bold">
-                                  Promo {product.discountPercentage ? `-${product.discountPercentage}%` : ''}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Variant Selector */}
-                      <td className="py-3 px-3">
-                        {product.variants.length > 1 ? (
-                          <select
-                            value={currentVariant.label}
-                            onChange={(e) => handleVariantChange(product, e.target.value)}
-                            className="w-full text-xs py-1.5 px-2 rounded-lg border border-slate-200 bg-white font-semibold text-slate-800 focus:ring-2 focus:ring-[#0d44e8] focus:outline-none"
-                          >
-                            {product.variants.map((v) => (
-                              <option key={v.label} value={v.label}>
-                                {v.label} {v.price > 0 ? `(${v.price.toLocaleString('fr-FR')} F)` : '(Sur devis)'}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="text-slate-700 font-medium text-xs">
-                            {currentVariant.label || 'Standard'}
-                          </span>
+                          </td>
                         )}
-                      </td>
-
-                      {/* Unit Price */}
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
-                        {currentVariant.price > 0 ? (
-                          <div>
-                            <span className="font-bold text-slate-900">
-                              {currentVariant.price.toLocaleString('fr-FR')} F
-                            </span>
-                            {currentVariant.originalPrice && currentVariant.originalPrice > currentVariant.price && (
-                              <span className="text-[10px] text-slate-400 line-through block">
-                                {currentVariant.originalPrice.toLocaleString('fr-FR')} F
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-purple-700 font-bold bg-purple-50 px-2 py-0.5 rounded text-[11px]">
-                            Sur Devis
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Direct Numeric Quantity Input with Stepper */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setItemQuantity(product, currentVariant, qty - 1)}
-                              disabled={qty <= 0}
-                              className="w-8 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 flex items-center justify-center text-slate-700 transition-colors cursor-pointer shrink-0"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-
-                            <input
-                              type="number"
-                              min="0"
-                              max="9999"
-                              value={qty === 0 ? '' : qty}
-                              placeholder="0"
-                              onChange={(e) => {
-                                const val = parseInt(e.target.value, 10);
-                                setItemQuantity(product, currentVariant, isNaN(val) ? 0 : val);
-                              }}
-                              className={`w-18 text-center py-1.5 px-2 rounded-lg border font-black text-sm focus:outline-none focus:ring-2 focus:ring-[#0d44e8] transition-all ${
-                                qty > 0 
-                                  ? 'border-[#0d44e8] bg-white text-[#0d44e8] ring-1 ring-[#0d44e8]' 
-                                  : 'border-slate-300 bg-slate-50 text-slate-800'
-                              }`}
-                            />
-
-                            <button
-                              type="button"
-                              onClick={() => setItemQuantity(product, currentVariant, qty + 1)}
-                              className="w-8 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-700 transition-colors cursor-pointer shrink-0"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-
-                            {/* Quick +10 / +50 for major clinics */}
-                            <div className="hidden sm:flex items-center gap-1 ml-1">
-                              <button
-                                type="button"
-                                onClick={() => setItemQuantity(product, currentVariant, qty + 10)}
-                                className="px-1.5 py-1 text-[10px] font-bold rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                                title="+10 unités"
-                              >
-                                +10
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setItemQuantity(product, currentVariant, qty + 50)}
-                                className="px-1.5 py-1 text-[10px] font-bold rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                                title="+50 unités"
-                              >
-                                +50
-                              </button>
-                            </div>
-                        </div>
-                      </td>
-
-                      {/* Row Subtotal */}
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {currentVariant.price > 0 ? (
-                          <span className={`font-mono font-bold text-xs sm:text-sm ${
-                            rowSubtotal > 0 ? 'text-[#0d44e8]' : 'text-slate-400'
-                          }`}>
-                            {rowSubtotal.toLocaleString('fr-FR')} F
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 text-xs">
-                            {qty > 0 ? `${qty} u. sur devis` : '—'}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
+                        <td className="border-b border-slate-100 py-2.5 px-3">
+                          <span className="inline-flex max-w-full rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-bold leading-snug text-blue-900">{variant.label || 'Standard'}</span>
+                        </td>
+                        <td className="border-b border-slate-100 py-2.5 px-3 text-right whitespace-nowrap">
+                          {variant.price > 0 ? <div><span className="font-bold text-slate-900">{variant.price.toLocaleString('fr-FR')} FCFA</span>{isProductPromoted(product) && variant.originalPrice && variant.originalPrice > variant.price && <span className="block text-[10px] text-slate-400 line-through">{variant.originalPrice.toLocaleString('fr-FR')} FCFA</span>}</div> : <span className="rounded bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-700">Sur devis</span>}
+                        </td>
+                        <td className="border-b border-slate-100 py-2.5 px-4">{renderQuantityControls(product, variant, qty)}</td>
+                        <td className="border-b border-slate-100 py-2.5 px-4 text-right whitespace-nowrap">
+                          {variant.price > 0 ? <span className={`font-mono text-xs font-bold sm:text-sm ${rowSubtotal > 0 ? 'text-blue-800' : 'text-slate-400'}`}>{rowSubtotal.toLocaleString('fr-FR')} FCFA</span> : <span className="text-xs text-slate-400">{qty > 0 ? `${qty} u. sur devis` : '—'}</span>}
+                        </td>
+                      </tr>
+                    );
+                  });
                 })
               )}
             </tbody>
@@ -529,45 +415,103 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
         </div>
       </div>
 
+      {/* Compact product cards replace the wide table on phones and tablets. */}
+      <div className="grid gap-2.5 xl:hidden">
+        {filteredProducts.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-slate-500">
+            <AlertCircle className="mx-auto mb-2 h-7 w-7 text-slate-300" aria-hidden="true" />
+            <p className="text-sm font-semibold">Aucun article trouvé.</p>
+            <button type="button" onClick={() => { setSearchQuery(''); setSelectedQuickFilter('all'); }} className="mt-2 text-xs font-bold text-emerald-800 hover:underline">
+              Effacer les filtres
+            </button>
+          </div>
+        ) : filteredProducts.map(product => {
+          const variants = getProductVariants(product);
+          const selectedQuantity = variants.reduce((sum, variant) => sum + (quantities[getItemKey(product.id, variant.label)] || 0), 0);
+          const brand = getProductBrand(product);
+
+          return (
+            <article key={product.id} className={`min-w-0 rounded-2xl border p-3 shadow-xs ${selectedQuantity > 0 ? 'border-blue-200 bg-blue-50/30' : 'border-slate-200 bg-white'}`}>
+              <div className="flex min-w-0 items-start gap-2.5">
+                <ProductImage product={product} src={product.image || product.thumbnailUrl} className="h-10 w-10 shrink-0 rounded-lg border border-slate-200" />
+                <div className="min-w-0 flex-1">
+                  <h2 className="line-clamp-2 text-[13px] font-bold leading-snug text-slate-900">{product.name}</h2>
+                  <p className="mt-0.5 truncate text-[10px] text-slate-500">
+                    Réf. {product.reference || product.id.slice(0, 10)}{brand ? ` · ${brand}` : ''}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                    <span className="text-slate-500">{product.subcategory || product.category}</span>
+                    {isProductPromoted(product) && <span className="font-bold text-rose-700">Promo{product.discountPercentage ? ` −${product.discountPercentage}%` : ''}</span>}
+                    <span className="text-slate-500">{variants.length} conditionnement{variants.length > 1 ? 's' : ''}</span>
+                  </div>
+                </div>
+                {selectedQuantity > 0 && <span className="shrink-0 rounded-full bg-blue-700 px-2 py-1 text-[10px] font-bold text-white">{selectedQuantity} unité{selectedQuantity > 1 ? 's' : ''}</span>}
+              </div>
+
+              <div className="mt-3 space-y-2 border-t border-slate-200 pt-2.5">
+                {variants.map(variant => {
+                  const key = getItemKey(product.id, variant.label);
+                  const qty = quantities[key] || 0;
+                  const subtotal = variant.price * qty;
+                  return (
+                    <section key={variant.label} className={`rounded-xl border p-2.5 ${qty > 0 ? 'border-blue-200 bg-white' : 'border-slate-200 bg-slate-50/70'}`}>
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="inline-flex max-w-full rounded-md border border-blue-100 bg-blue-50 px-2 py-1 text-[11px] font-bold leading-snug text-blue-900">{variant.label || 'Standard'}</span>
+                          <div className="mt-1 text-[11px] font-semibold text-slate-700">{variant.price > 0 ? `${variant.price.toLocaleString('fr-FR')} FCFA / unité` : 'Prix sur devis'}</div>
+                          {isProductPromoted(product) && variant.originalPrice && variant.originalPrice > variant.price && <div className="text-[10px] text-slate-400 line-through">{variant.originalPrice.toLocaleString('fr-FR')} FCFA</div>}
+                        </div>
+                        <div className="shrink-0 text-right text-[10px] text-slate-500">Sous-total<strong className="mt-0.5 block tabular-nums text-xs text-slate-900">{subtotal > 0 ? `${subtotal.toLocaleString('fr-FR')} FCFA` : qty > 0 ? 'Sur devis' : '—'}</strong></div>
+                      </div>
+                      <div className="mt-2 flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-[10px] font-semibold text-slate-600">Quantité</span>
+                        {renderQuantityControls(product, variant, qty, true)}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
       {/* Floating Action Bar at Bottom when Items are Selected */}
-      <div className={`fixed bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] md:bottom-0 inset-x-0 z-30 transition-all duration-300 p-3 sm:p-4 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-2xl ${
+      <div className={`fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-30 border-t border-slate-200 bg-white/95 p-2.5 shadow-xl backdrop-blur-md transition-all duration-300 sm:p-3.5 md:bottom-0 ${
         totalSelectedLines > 0 ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none'
       }`}>
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-4 text-xs sm:text-sm">
-            <div className="w-10 h-10 rounded-xl bg-[#0d44e8] text-white flex items-center justify-center font-black shrink-0">
+        <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-2 sm:flex sm:justify-between sm:gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-800 text-sm font-black text-white sm:h-9 sm:w-9">
               {totalSelectedLines}
             </div>
-            <div>
-              <div className="font-extrabold text-slate-900">
-                {totalSelectedLines} ligne(s) sélectionnée(s) · {totalSelectedUnits} unité(s)
+            <div className="min-w-0 text-[11px] sm:text-xs">
+              <div className="truncate font-bold text-slate-900">
+                {totalSelectedLines} article(s) · {totalSelectedUnits} unité(s)
               </div>
-              <div className="text-slate-500 text-xs">
-                Montant total estimé : <strong className="text-emerald-700 text-sm">{totalEstimatedAmount.toLocaleString('fr-FR')} FCFA</strong>
+              <div className="truncate text-[10px] text-slate-500 sm:text-xs">
+                Total estimé : <strong className="text-emerald-800">{totalEstimatedAmount.toLocaleString('fr-FR')} FCFA</strong>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 sm:flex sm:w-auto">
             <button
               type="button"
               onClick={handleClearAll}
-              className="py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 font-bold text-xs transition-colors cursor-pointer"
+              className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-[11px] font-bold text-slate-600 transition-colors hover:bg-slate-100 sm:min-h-11 sm:text-xs"
             >
-              Vider
+              Effacer
             </button>
 
             <button
               type="button"
               onClick={handleTransferToCart}
               disabled={selectedEntries.length === 0}
-              className="flex-1 sm:flex-none py-2.5 px-6 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
-              style={{
-                boxShadow: 'rgba(4, 24, 85, 0.28) 0px 2px 6px -1px, rgba(66, 174, 247, 0.48) 0px 6px 14px 0px inset'
-              }}
+              className="flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-3 text-[11px] font-extrabold text-white shadow-sm transition-colors hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-slate-300 sm:min-h-11 sm:px-5 sm:text-sm"
             >
-              <span>Ajouter {totalSelectedUnits > 0 ? `${totalSelectedUnits} unité${totalSelectedUnits > 1 ? 's' : ''} au panier` : 'au panier'}</span>
-              <ArrowRight className="w-4 h-4" />
+              <span className="truncate">Ajouter au panier · {totalSelectedUnits}</span>
+              <ArrowRight className="h-4 w-4 shrink-0" />
             </button>
           </div>
         </div>

@@ -57,6 +57,8 @@ export interface Product {
   specifications?: ProductSpecifications;
   variants: ProductVariant[];
   status: 'disponible' | 'rupture';
+  /** Public, quantity-free hint: the customer may order, but staff must confirm availability. */
+  availabilityToConfirm?: boolean;
   image?: string;
   thumbnailUrl?: string;
   galleryImages?: string[];
@@ -72,6 +74,10 @@ export interface Product {
   /** Source stock rows retained for the prepared opening-stock import. */
   inventoryStockEntries?: InventoryStockEntry[];
   isPromotion?: boolean;
+  /** Optional last day of a product promotion, in Gabon local time. */
+  promotionEndDate?: string;
+  /** Customer-visible conditions attached to a product promotion. */
+  promotionTerms?: string;
   isQuote?: boolean;
   price?: number;
   originalPrice?: number;
@@ -114,6 +120,7 @@ export interface CartItem {
   price: number; // 0 = sur devis
   quantity: number;
   isQuote: boolean;
+  availabilityToConfirm?: boolean;
   isDeferredStock?: boolean;
   discountPercent?: number;
   savings?: number;
@@ -123,7 +130,7 @@ export interface Coordinates {
   lat: number;
   lng: number;
   accuracy?: number;
-  source?: 'checkout' | 'neighborhood';
+  source?: 'checkout' | 'neighborhood' | 'prospecting';
 }
 
 export interface MobilePaymentDetails {
@@ -134,6 +141,7 @@ export interface MobilePaymentDetails {
   senderPhone?: string;
   isPrePaid?: boolean;
   validatedAt?: string;
+  validatedBy?: string;
   screenshotUrl?: string;
   status?: 'pending' | 'submitted' | 'verified' | 'failed';
   amount?: number;
@@ -153,8 +161,12 @@ export interface CustomerInfo {
   companyPhone?: string;
   secondaryPhone?: string;
   deliveryAddress: string;
+  /** Optional customer-side purchase order reference (NB commande client). */
+  customerOrderNumber?: string;
   neighborhoodId?: string;
   neighborhoodName?: string;
+  /** True when the delivery cost is outside configured zones and must be confirmed by staff. */
+  deliveryFeePending?: boolean;
   notes?: string;
   deliveryMode: 'livraison' | 'retrait';
   paymentMethod: 'especes' | 'airtel_money' | 'moov_money' | 'virement' | 'cheque' | 'en_compte';
@@ -214,6 +226,41 @@ export interface ClientRemainderRequest {
   responseNote?: string;
 }
 
+export type ClientOrderChangeRequestType = 'modification' | 'annulation';
+export type ClientOrderChangeRequestStatus = 'pending' | 'needs_info' | 'accepted' | 'rejected' | 'completed';
+
+export interface ClientOrderChangeSnapshot {
+  capturedAt: string;
+  status: string;
+  estimatedTotal: number;
+  expectedDeliveryDate?: string;
+  deliveryAddress?: string;
+  items: Array<Pick<OrderItem, 'productName' | 'variant' | 'quantity' | 'price' | 'total'>>;
+}
+
+export interface ClientOrderChangeRequest {
+  id: string;
+  type: ClientOrderChangeRequestType;
+  message: string;
+  requestedAt: string;
+  requestedById: string;
+  requestedByName: string;
+  status: ClientOrderChangeRequestStatus;
+  decision?: 'accepted' | 'rejected' | 'needs_info';
+  decidedAt?: string;
+  decidedByName?: string;
+  responseNote?: string;
+  beforeSnapshot?: ClientOrderChangeSnapshot;
+  afterSnapshot?: ClientOrderChangeSnapshot;
+  clientReply?: { message: string; sentAt: string; sentByName: string };
+  clarificationHistory?: Array<{
+    requestedAt: string;
+    requestedByName: string;
+    message: string;
+    reply?: { message: string; sentAt: string; sentByName: string };
+  }>;
+}
+
 export interface InvoiceLineItem {
   itemIndex: number;
   productId: string;
@@ -252,9 +299,21 @@ export interface PaymentInstallment {
   amount: number;
   paymentMethod: 'especes' | 'airtel_money' | 'moov_money' | 'virement' | 'cheque';
   transactionReference?: string;
+  /** Request-only marker; the server requires it and persists only the verification timestamp. */
+  verificationConfirmed?: boolean;
+  /** Set by the server after staff attests actual receipt of the payment. */
+  verificationConfirmedAt?: string;
   status: 'en_attente' | 'valide' | 'rejete';
   paidAt: string;
   validatedBy?: string;
+}
+
+export interface MobilePaymentVerificationDecision {
+  approved: boolean;
+  /** Required when approving; the staff member confirms they checked the operator or bank record. */
+  verificationConfirmed?: boolean;
+  /** Required when refusing, so the client sees why the reference could not be confirmed. */
+  reason?: string;
 }
 
 export type CollectionReminderChannel = 'telephone' | 'whatsapp' | 'sms' | 'email' | 'site' | 'visite' | 'autre';
@@ -405,6 +464,8 @@ export interface Order {
   partialDeliveryNotes?: string;
   deliveryFulfillments?: DeliveryFulfillment[];
   clientRemainderRequests?: ClientRemainderRequest[];
+  /** Formal client requests to change or cancel an order, with a recorded team decision. */
+  clientOrderChangeRequests?: ClientOrderChangeRequest[];
   pdfUrl?: string;
   assignedCommercialId?: string;
   mobilePayment?: MobilePaymentDetails;
@@ -617,6 +678,48 @@ export interface ClientRecord {
   deliveryInstructions?: string;
   linkedUserId?: string;
   assignedToCommercialId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ProspectStage = 'a_contacter' | 'contacte' | 'a_relancer' | 'interesse' | 'client' | 'non_interesse';
+export type ProspectContactChannel = 'telephone' | 'visite' | 'whatsapp' | 'email' | 'autre';
+
+export interface ProspectActivity {
+  id: string;
+  contactedAt: string;
+  channel: ProspectContactChannel;
+  contactPerson?: string;
+  outcome: string;
+  note?: string;
+  nextContactAt?: string;
+  sitePhotoPath?: string;
+  sitePhotoUrl?: string;
+  coordinates?: Coordinates;
+  createdById: string;
+  createdByName: string;
+}
+
+/** Shared team record for a facility that is being prospected before it becomes a client. */
+export interface SalesProspect {
+  id: string;
+  facilityName: string;
+  facilityType?: string;
+  contactName: string;
+  contactRole?: string;
+  phone: string;
+  secondaryPhone?: string;
+  city?: string;
+  neighborhood?: string;
+  address?: string;
+  stage: ProspectStage;
+  interest: 'faible' | 'moyen' | 'fort';
+  ownerId: string;
+  ownerName: string;
+  lastContactAt?: string;
+  nextContactAt?: string;
+  notes?: string;
+  activities: ProspectActivity[];
   createdAt: string;
   updatedAt: string;
 }

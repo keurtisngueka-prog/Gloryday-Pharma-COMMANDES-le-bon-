@@ -18,22 +18,23 @@ import {
   CheckCircle2,
   Smartphone
 } from 'lucide-react';
-import { CartItem, Coordinates, CustomerInfo, Order, User } from '../types';
-import { formatProductNameWithVariant } from '../utils/productDisplay';
+import { CartItem, Coordinates, CustomerInfo, Order, Product, User } from '../types';
+import { ProductImage } from './ProductImage';
 import { PhoneNumberInput } from './PhoneNumberInput';
 import { FREE_DELIVERY_THRESHOLD_FCFA, getOrderRemainingBalance } from '../utils/orderFinance';
 import { calculateCartVolumeSummary, calculateItemVolumePrice } from '../utils/volumeDiscount';
 import { 
-  buildNeighborhoodDeliveryAddress,
   getNeighborhoodById, 
   detectNeighborhoodFromAddress,
   extractDeliveryInstructions,
   computeDeliveryTimeWindow
 } from '../data/librevilleZones';
-import { NeighborhoodPicker } from './NeighborhoodPicker';
+import { buildGabonDeliveryAddress, isGrandLibrevilleLocality } from '../data/gabonLocations';
+import { GabonLocationPicker } from './GabonLocationPicker';
 
 interface CartViewProps {
   items: CartItem[];
+  products?: Product[];
   currentUser?: User | null;
   clientOrders?: Order[];
   onOpenAuth?: () => void;
@@ -50,6 +51,7 @@ interface CartViewProps {
 
 export const CartView: React.FC<CartViewProps> = ({
   items,
+  products = [],
   currentUser,
   clientOrders = [],
   onOpenAuth,
@@ -63,7 +65,10 @@ export const CartView: React.FC<CartViewProps> = ({
   const [facilityName, setFacilityName] = useState('');
   const [contactName, setContactName] = useState('');
   const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('Libreville');
   const [neighborhoodId, setNeighborhoodId] = useState('centre-ville');
+  const [neighborhoodName, setNeighborhoodName] = useState('');
+  const [customerOrderNumber, setCustomerOrderNumber] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('Centre-Ville, Libreville');
   const [addressDetails, setAddressDetails] = useState('');
   const [deliveryMode, setDeliveryMode] = useState<'livraison' | 'retrait'>('livraison');
@@ -83,27 +88,43 @@ export const CartView: React.FC<CartViewProps> = ({
       if (currentUser.facilityName) setFacilityName(currentUser.facilityName);
       if (currentUser.contactName) setContactName(currentUser.contactName);
       if (currentUser.companyPhone || currentUser.phone) setPhone(currentUser.companyPhone || currentUser.phone);
+      const profileCity = currentUser.city || 'Libreville';
+      setCity(profileCity);
+      setCustomerOrderNumber('');
       setDeliveryCoordinates(null);
       setGpsMessage('Relevez le GPS à l’adresse de livraison pour associer un point exact à cette commande.');
-      const detected = (currentUser.neighborhoodId && getNeighborhoodById(currentUser.neighborhoodId))
-        || detectNeighborhoodFromAddress(currentUser.deliveryAddress || '');
+      const detected = isGrandLibrevilleLocality(profileCity)
+        ? (currentUser.neighborhoodId && getNeighborhoodById(currentUser.neighborhoodId))
+          || detectNeighborhoodFromAddress(currentUser.deliveryAddress || '')
+        : undefined;
       const instructions = currentUser.deliveryInstructions !== undefined
         ? currentUser.deliveryInstructions
         : extractDeliveryInstructions(currentUser.deliveryAddress || '', detected?.id);
       if (detected) {
         setNeighborhoodId(detected.id);
+        setNeighborhoodName(detected.name);
         setAddressDetails(instructions);
-        setDeliveryAddress(buildNeighborhoodDeliveryAddress(detected.id, instructions));
+        setDeliveryAddress(buildGabonDeliveryAddress(profileCity, detected.name, instructions, detected.id));
       } else if (currentUser.deliveryAddress) {
+        setNeighborhoodId('');
+        setNeighborhoodName(currentUser.neighborhoodName || '');
         setAddressDetails(instructions);
-        setDeliveryAddress(currentUser.deliveryAddress);
+        setDeliveryAddress(buildGabonDeliveryAddress(profileCity, currentUser.neighborhoodName || '', instructions) || currentUser.deliveryAddress);
+      } else {
+        setNeighborhoodId('');
+        setNeighborhoodName('');
+        setAddressDetails('');
+        setDeliveryAddress(buildGabonDeliveryAddress(profileCity, '', ''));
       }
     } else {
       setFacilityName('');
       setContactName('');
       setPhone('');
+      setCity('Libreville');
       setNeighborhoodId('centre-ville');
-      setDeliveryAddress('Centre-Ville, Libreville');
+      setNeighborhoodName('Centre-Ville');
+      setCustomerOrderNumber('');
+      setDeliveryAddress(buildGabonDeliveryAddress('Libreville', 'Centre-Ville'));
       setAddressDetails('');
       setNotes('');
       setDeliveryCoordinates(null);
@@ -116,13 +137,16 @@ export const CartView: React.FC<CartViewProps> = ({
   const volumeSummary = calculateCartVolumeSummary(items);
   const itemsSubtotal = volumeSummary.netTotal;
 
-  const selectedNeighborhood = getNeighborhoodById(neighborhoodId);
-  const deliveryWindow = computeDeliveryTimeWindow(neighborhoodId);
+  const isGrandLibrevilleDelivery = isGrandLibrevilleLocality(city);
+  const selectedNeighborhood = isGrandLibrevilleDelivery ? getNeighborhoodById(neighborhoodId) : undefined;
+  const selectedNeighborhoodName = selectedNeighborhood?.name || neighborhoodName;
+  const deliveryWindow = selectedNeighborhood ? computeDeliveryTimeWindow(selectedNeighborhood.id) : undefined;
 
   // Centre-Ville remains chargeable even when the order passes the other-zone threshold.
   const baseDeliveryFee = deliveryMode === 'retrait' ? 0 : (selectedNeighborhood?.baseDeliveryFee || 0);
-  const hasThresholdFreeDelivery = selectedNeighborhood?.id !== 'centre-ville' && itemsSubtotal >= FREE_DELIVERY_THRESHOLD_FCFA;
+  const hasThresholdFreeDelivery = Boolean(selectedNeighborhood && selectedNeighborhood.id !== 'centre-ville' && itemsSubtotal >= FREE_DELIVERY_THRESHOLD_FCFA);
   const deliveryFee = deliveryMode === 'retrait' || hasThresholdFreeDelivery ? 0 : baseDeliveryFee;
+  const deliveryFeePending = deliveryMode === 'livraison' && !isGrandLibrevilleDelivery;
   const estimatedTotal = itemsSubtotal + deliveryFee;
   const hasAccountCreditLine = Boolean(
     currentUser?.role === 'client'
@@ -142,15 +166,43 @@ export const CartView: React.FC<CartViewProps> = ({
     : 0;
   const availableCredit = Math.max(0, Math.trunc(Number(currentUser?.creditLimit) || 0) - currentOutstandingBalance);
 
-  const handleNeighborhoodChange = (newId: string) => {
+  const handleCityChange = (newCity: string) => {
+    setCity(newCity);
+    setNeighborhoodId('');
+    setNeighborhoodName('');
+    setAddressDetails('');
+    setDeliveryCoordinates(null);
+    setGpsError(null);
+    setGpsMessage('Ville modifiée : choisissez le quartier et précisez l’adresse de livraison.');
+    setDeliveryAddress(buildGabonDeliveryAddress(newCity, '', ''));
+  };
+
+  const handleNeighborhoodIdChange = (newId: string) => {
+    if (!newId) {
+      setNeighborhoodId('');
+      if (isGrandLibrevilleLocality(city)) setNeighborhoodName('');
+      return;
+    }
+    const found = getNeighborhoodById(newId);
     setNeighborhoodId(newId);
+    setNeighborhoodName(found?.name || '');
     setDeliveryCoordinates(null);
     setGpsError(null);
     setGpsMessage('Quartier modifié : reprenez le GPS à l’adresse de livraison pour confirmer le point exact.');
-    const found = getNeighborhoodById(newId);
-    if (found) {
-      setDeliveryAddress(buildNeighborhoodDeliveryAddress(newId, addressDetails));
+    setDeliveryAddress(buildGabonDeliveryAddress(city, found?.name || '', addressDetails, newId || undefined));
+  };
+
+  const handleNeighborhoodNameChange = (newName: string) => {
+    if (isGrandLibrevilleLocality(city) && !newName) {
+      setNeighborhoodName('');
+      return;
     }
+    setNeighborhoodName(newName);
+    setNeighborhoodId('');
+    setDeliveryCoordinates(null);
+    setGpsError(null);
+    setGpsMessage('Quartier modifié : reprenez le GPS à l’adresse de livraison pour confirmer le point exact.');
+    setDeliveryAddress(buildGabonDeliveryAddress(city, newName, addressDetails));
   };
 
   const handleAddressDetailsChange = (details: string) => {
@@ -158,10 +210,7 @@ export const CartView: React.FC<CartViewProps> = ({
     setDeliveryCoordinates(null);
     setGpsError(null);
     setGpsMessage('Adresse modifiée : reprenez le GPS à l’adresse de livraison pour confirmer le point exact.');
-    const found = getNeighborhoodById(neighborhoodId);
-    if (found) {
-      setDeliveryAddress(buildNeighborhoodDeliveryAddress(neighborhoodId, details));
-    }
+    setDeliveryAddress(buildGabonDeliveryAddress(city, selectedNeighborhoodName, details, selectedNeighborhood?.id));
   };
 
   const captureDeliveryGps = () => {
@@ -212,6 +261,10 @@ export const CartView: React.FC<CartViewProps> = ({
       setError('Le paiement à terme n’est pas activé sur votre compte. Contactez Gloryday Pharma.');
       return;
     }
+    if (paymentMethod === 'en_compte' && deliveryFeePending) {
+      setError('Le tarif de livraison de cette ville doit être confirmé par Gloryday avant une demande de paiement à terme.');
+      return;
+    }
     if (paymentMethod === 'en_compte' && estimatedTotal < minimumCreditOrderAmount) {
       setError(`Le montant minimum pour payer à terme est de ${minimumCreditOrderAmount.toLocaleString('fr-FR')} FCFA. Il vous manque ${(minimumCreditOrderAmount - estimatedTotal).toLocaleString('fr-FR')} FCFA.`);
       return;
@@ -226,24 +279,31 @@ export const CartView: React.FC<CartViewProps> = ({
       facilityInputRef.current?.focus();
       return;
     }
+    if (deliveryMode === 'livraison' && (!city.trim() || !selectedNeighborhoodName.trim())) {
+      setError('Choisissez la ville et le quartier de livraison avant de vérifier la proforma.');
+      return;
+    }
 
     const fullAddress = deliveryMode === 'retrait'
       ? 'Retrait sur place : Dépôt Central Gloryday Pharma, Zone Industrielle Oloumi, Libreville'
-      : (deliveryAddress.trim() || `${selectedNeighborhood?.name || 'Libreville'}`);
+      : (deliveryAddress.trim() || buildGabonDeliveryAddress(city, selectedNeighborhoodName, addressDetails, selectedNeighborhood?.id));
 
     const customerInfo: CustomerInfo = {
       facilityName: facilityName.trim(),
       contactName: contactName.trim() || facilityName.trim(),
       phone: phone.trim(),
       secondaryPhone: currentUser?.secondaryPhone,
+      customerOrderNumber: customerOrderNumber.trim().slice(0, 100) || undefined,
+      city: city.trim() || undefined,
       deliveryAddress: fullAddress,
       coordinates: deliveryMode === 'livraison' ? deliveryCoordinates || undefined : undefined,
-      neighborhoodId,
-      neighborhoodName: `${selectedNeighborhood?.name || 'Libreville'} (${deliveryWindow.shortWindow})`,
+      neighborhoodId: selectedNeighborhood?.id,
+      neighborhoodName: selectedNeighborhoodName || undefined,
       notes: notes.trim() || undefined,
       deliveryMode,
       paymentMethod,
-      deliveryFee
+      deliveryFee,
+      deliveryFeePending
     };
 
     onProceedToPreview(customerInfo);
@@ -366,9 +426,15 @@ export const CartView: React.FC<CartViewProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden shadow-2xs">
             {items.map((item, index) => {
               const calc = calculateItemVolumePrice(item.price, item.quantity, item.isQuote);
+              const product = products.find(candidate => candidate.id === item.productId);
               return (
-                <div key={`${item.productId}-${item.variant}-${index}`} className="p-4 flex items-center justify-between gap-3">
-                  <div className="flex-1 min-w-0">
+                <div key={`${item.productId}-${item.variant}-${index}`} className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-3 p-3.5 sm:grid-cols-[52px_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:p-4">
+                  <ProductImage
+                    product={product || { id: item.productId, name: item.productName, category: item.category, variants: [], status: 'rupture' }}
+                    src={product?.thumbnailUrl || product?.image}
+                    className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 bg-slate-50 sm:h-13 sm:w-13"
+                  />
+                  <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[10px] text-[#6a6a6b] font-medium truncate">
                         {item.category}
@@ -379,9 +445,18 @@ export const CartView: React.FC<CartViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <h4 className="font-bold text-slate-900 text-xs sm:text-sm truncate mt-0.5">
-                      {formatProductNameWithVariant(item.productName, item.variant)}
-                    </h4>
+                    <h4 className="mt-0.5 text-xs font-bold leading-snug text-slate-900 sm:text-sm">{item.productName}</h4>
+                    {item.productReference && <p className="mt-0.5 text-[10px] font-medium text-slate-500">Réf. {item.productReference}</p>}
+                    <div className="mt-1.5 inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] leading-snug text-slate-700">
+                      <span className="font-semibold uppercase tracking-wide text-slate-500">Conditionnement</span>
+                      <span className="font-bold text-slate-900">{item.variant || 'Standard'}</span>
+                    </div>
+                    {item.availabilityToConfirm && (
+                      <p className="mt-1 inline-flex items-start gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[10px] font-semibold leading-snug text-amber-900">
+                        <span aria-hidden="true">!</span>
+                        Disponibilité à confirmer; votre demande reste possible.
+                      </p>
+                    )}
                     <div className="mt-1 text-xs">
                       {item.isQuote ? (
                         <span className="text-[11px] font-bold text-amber-700">Tarif sur devis</span>
@@ -398,8 +473,9 @@ export const CartView: React.FC<CartViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Stepper & Price */}
-                  <div className="flex flex-col items-end gap-2 shrink-0">
+                  {/* Stepper and line total */}
+                  <div className="col-span-2 flex min-w-0 items-center justify-between gap-3 border-t border-slate-100 pt-2.5 sm:col-span-1 sm:flex-col sm:items-end sm:justify-center sm:border-0 sm:pt-0">
+                    <span className="text-[10px] font-medium text-slate-500 sm:hidden">Quantité et montant</span>
                     <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50 p-0.5">
                       <button
                         type="button"
@@ -482,15 +558,27 @@ export const CartView: React.FC<CartViewProps> = ({
               <div className="flex items-center justify-between text-[11px] text-slate-300">
                 <span>
                   {deliveryMode === 'livraison'
-                    ? `Livraison (${selectedNeighborhood?.name || 'Libreville'})`
+                    ? `Livraison (${[selectedNeighborhoodName, city].filter(Boolean).join(', ') || 'à préciser'})`
                     : 'Retrait Dépôt Oloumi'}
                 </span>
                 <span className="font-semibold text-emerald-300">
-                  {deliveryMode === 'retrait' || deliveryFee === 0
-                    ? 'Offert'
-                    : `${deliveryFee.toLocaleString('fr-FR')} FCFA`}
+                  {deliveryMode === 'retrait'
+                    ? 'Sans frais'
+                    : deliveryFeePending
+                      ? 'Tarif à confirmer'
+                      : !selectedNeighborhood
+                        ? 'À calculer'
+                        : hasThresholdFreeDelivery
+                          ? 'Offerte'
+                          : `${deliveryFee.toLocaleString('fr-FR')} FCFA`}
                 </span>
               </div>
+
+              {deliveryFeePending && deliveryMode === 'livraison' && (
+                <p className="text-[10px] leading-relaxed text-amber-200">
+                  Le total affiché est provisoire : l’équipe confirmera les frais et le délai de livraison avant validation de la proforma.
+                </p>
+              )}
               <div className="border-t border-slate-700 pt-2 flex items-baseline justify-between">
                 <span className="font-bold text-xs text-slate-200">Total net estimé (Sans TVA)</span>
                 <div className="text-right">
@@ -554,6 +642,21 @@ export const CartView: React.FC<CartViewProps> = ({
             </div>
 
             <div>
+              <label htmlFor="checkout-customer-order-number" className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                N° de commande du client (NB commande client)
+              </label>
+              <input
+                id="checkout-customer-order-number"
+                type="text"
+                maxLength={100}
+                placeholder="Votre référence interne, si vous en avez une"
+                value={customerOrderNumber}
+                onChange={(event) => setCustomerOrderNumber(event.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0d44e8]"
+              />
+            </div>
+
+            <div>
               <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
                 Mode de réception
               </label>
@@ -590,14 +693,17 @@ export const CartView: React.FC<CartViewProps> = ({
                 <div>
                   <label className="text-[11px] font-bold text-slate-800 uppercase flex items-center gap-1 mb-1">
                     <MapPin className="w-3.5 h-3.5 text-[#0d44e8]" />
-                    <span>Quartier de Libreville & Environs *</span>
+                    <span>Ville et quartier de livraison *</span>
                   </label>
-                  <NeighborhoodPicker
-                    id="checkout-neighborhood"
-                    value={neighborhoodId}
-                    onChange={handleNeighborhoodChange}
-                    placeholder="Rechercher un quartier…"
-                    className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  <GabonLocationPicker
+                    idPrefix="checkout"
+                    city={city}
+                    neighborhoodName={neighborhoodName}
+                    neighborhoodId={neighborhoodId}
+                    onCityChange={handleCityChange}
+                    onNeighborhoodNameChange={handleNeighborhoodNameChange}
+                    onNeighborhoodIdChange={handleNeighborhoodIdChange}
+                    compact
                   />
                 </div>
 
@@ -605,7 +711,7 @@ export const CartView: React.FC<CartViewProps> = ({
                   <div className="p-2.5 rounded-xl bg-blue-50/90 border border-blue-200 flex items-center justify-between text-xs text-blue-950">
                     <span className="font-bold flex items-center gap-1.5 text-[#0d44e8]">
                       <Clock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Arrivée estimée : <strong>{deliveryWindow.timeWindow}</strong></span>
+                      <span>Arrivée estimée : <strong>{deliveryWindow?.timeWindow || 'à confirmer'}</strong></span>
                     </span>
                     <span className="text-[10px] font-bold text-emerald-800">
                       {hasThresholdFreeDelivery ? 'Livraison offerte dès 30 000 FCFA' : `${baseDeliveryFee.toLocaleString('fr-FR')} F`}

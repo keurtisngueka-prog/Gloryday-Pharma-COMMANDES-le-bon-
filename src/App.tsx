@@ -30,7 +30,9 @@ import {
   AppRole,
   DeliveryStage,
   CourierInfo,
-  DeliveryProof
+  DeliveryProof,
+  ClientOrderChangeRequest,
+  MobilePaymentVerificationDecision
 } from './types';
 import { api } from './api';
 import { matchesProductSearch, scoreProductSearch } from './utils/search';
@@ -41,7 +43,7 @@ import { getStoredDrafts, replaceStoredDrafts, deleteDraft } from './utils/draft
 import { CATEGORIES, CONSUMABLE_SUBCATEGORIES, MEDICAL_SPECIALTIES } from './data/initialProducts';
 import { getProductSpecialty } from './utils/specialties';
 import { setActiveVolumeDiscountSettings } from './utils/volumeDiscount';
-import { isProductPromoted } from './utils/productPromotions';
+import { getEffectiveProductPrice, isProductPromoted } from './utils/productPromotions';
 import { userHasPermission } from './permissions';
 
 // Components
@@ -352,6 +354,7 @@ export default function App() {
   const [activeDeliveryOrder, setActiveDeliveryOrder] = useState<Order | null>(null);
   const [isDeliveryModalOpen, setIsDeliveryModalOpen] = useState(false);
   const [activeFinanceOrder, setActiveFinanceOrder] = useState<Order | null>(null);
+  const [activeFinanceInitialTab, setActiveFinanceInitialTab] = useState<'installments' | 'invoices' | 'delivery' | 'partial' | undefined>();
   const [pendingCustomerInfo, setPendingCustomerInfo] = useState<CustomerInfo | null>(null);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const orderSubmissionInFlightRef = useRef(false);
@@ -732,6 +735,7 @@ export default function App() {
     void api.logout().catch(() => {});
     setProducts(current => current.map(product => {
       const publicProduct = { ...product, status: 'disponible' as const };
+      delete publicProduct.availabilityToConfirm;
       delete publicProduct.quantityAvailable;
       delete publicProduct.stockQuantity;
       delete publicProduct.alertThreshold;
@@ -782,7 +786,8 @@ export default function App() {
           variant: variant.label,
           price: variant.price,
           quantity: cleanQty,
-          isQuote: variant.price === 0 || Boolean(product.isQuote)
+          isQuote: variant.price === 0 || Boolean(product.isQuote),
+          availabilityToConfirm: product.availabilityToConfirm
         };
         return [...prev, newItem];
       }
@@ -858,7 +863,8 @@ export default function App() {
             variant: variant.label,
             price: variant.price,
             quantity: cleanQty,
-            isQuote: variant.price === 0 || Boolean(product.isQuote)
+            isQuote: variant.price === 0 || Boolean(product.isQuote),
+            availabilityToConfirm: product.availabilityToConfirm
           });
         }
       });
@@ -891,7 +897,8 @@ export default function App() {
           variant: currentVariant ? currentVariant.label : it.variant,
           price: currentVariant ? currentVariant.price : it.price,
           quantity: it.quantity,
-          isQuote: currentVariant ? currentVariant.price === 0 : it.isQuote
+          isQuote: currentVariant ? currentVariant.price === 0 : it.isQuote,
+          availabilityToConfirm: currentProd.availabilityToConfirm
         });
       }
     });
@@ -933,8 +940,8 @@ export default function App() {
     try {
       setIsSubmittingOrder(true);
       // createOrder resolves only after the API has returned its saved order; PDF work starts after that confirmation.
-      const idempotencyKey = await getOrderSubmissionKey(cartItems);
-      const newOrder = await api.createOrder(pendingCustomerInfo, cartItems, idempotencyKey);
+      const idempotencyKey = await getOrderSubmissionKey(currentCartItems);
+      const newOrder = await api.createOrder(pendingCustomerInfo, currentCartItems, idempotencyKey);
       try {
         localStorage.setItem(getCartStorageKey(currentUser), JSON.stringify([]));
       } catch {
@@ -1059,14 +1066,25 @@ export default function App() {
     }
   };
 
-  const handleAdminUpdatePayment = async (orderId: string, isPaid: boolean) => {
-    await api.updateOrderPayment(orderId, isPaid);
-    const updated = await api.getOrders();
-    setOrders(updated);
+  const handleAdminDecideClientOrderChangeRequest = async (
+    orderId: string,
+    changeRequest: ClientOrderChangeRequest,
+    decision: 'accepted' | 'rejected' | 'needs_info' | 'completed',
+    responseNote: string
+  ) => {
+    const updatedOrder = changeRequest.type === 'annulation' && decision === 'accepted'
+      ? await api.updateOrderStatus(orderId, 'Annulée', changeRequest.message, changeRequest.id, responseNote)
+      : await api.decideClientOrderChangeRequest(orderId, changeRequest.id, decision, responseNote);
+    setOrders(previous => previous.map(order => order.id === updatedOrder.id ? updatedOrder : order));
+    if (changeRequest.type === 'annulation' && decision === 'accepted') {
+      void api.getProducts().then(setProducts).catch((error) => {
+        console.warn('Actualisation du stock après acceptation de la demande d’annulation impossible :', error);
+      });
+    }
   };
 
-  const handleAdminVerifyMobilePayment = async (orderId: string, approved: boolean) => {
-    const updatedOrder = await api.verifyOrderMobilePayment(orderId, approved);
+  const handleAdminVerifyMobilePayment = async (orderId: string, decision: MobilePaymentVerificationDecision) => {
+    const updatedOrder = await api.verifyOrderMobilePayment(orderId, decision);
     setOrders(previous => previous.map(order =>
       order.id === updatedOrder.id ? updatedOrder : order
     ));
@@ -1144,8 +1162,27 @@ export default function App() {
   };
 
   // Cart counts
-  const cartCount = cartItems.reduce((sum, it) => sum + it.quantity, 0);
-  const cartFixedTotal = cartItems
+  const currentCartItems = useMemo(() => cartItems.map(item => {
+    const product = products.find(candidate => candidate.id === item.productId)
+      || products.find(candidate => candidate.name === item.productName);
+    const variant = product?.variants.find(candidate => candidate.label === item.variant)
+      || product?.variants[0];
+    if (!product || !variant) return item;
+
+    const price = getEffectiveProductPrice(product, variant);
+    return {
+      ...item,
+      productReference: product.reference || item.productReference,
+      productName: product.name,
+      category: product.category,
+      price,
+      isQuote: price === 0 || Boolean(product.isQuote),
+      availabilityToConfirm: product.availabilityToConfirm
+    };
+  }), [cartItems, products]);
+
+  const cartCount = currentCartItems.reduce((sum, it) => sum + it.quantity, 0);
+  const cartFixedTotal = currentCartItems
     .filter(it => !it.isQuote)
     .reduce((sum, it) => sum + it.price * it.quantity, 0);
 
@@ -1331,7 +1368,8 @@ export default function App() {
             {/* VIEW 3: CART VIEW */}
             {activeTab === 'cart' && (
               <CartView
-                items={cartItems}
+                items={currentCartItems}
+                products={products}
                 currentUser={currentUser}
                 clientOrders={orders}
                 workspaceSyncStatus={workspaceSyncStatus}
@@ -1389,7 +1427,7 @@ export default function App() {
                     quotes={quotes}
                     currentUser={currentUser}
                     onUpdateStatus={handleAdminUpdateStatus}
-                    onUpdatePayment={handleAdminUpdatePayment}
+                    onDecideClientOrderChangeRequest={handleAdminDecideClientOrderChangeRequest}
                     onVerifyMobilePayment={handleAdminVerifyMobilePayment}
                     onOrderCreated={handleAdminOrderCreated}
                     onOpenNotifications={() => setIsNotificationModalOpen(true)}
@@ -1418,7 +1456,10 @@ export default function App() {
                     defaultSubTab={ADMIN_ROUTE_SUBTABS[activeTab] || 'kpi'}
                     notifications={notifications}
                     onViewOrderPdf={handleViewOrderPdf}
-                    onOpenFinanceModal={(order: Order) => setActiveFinanceOrder(order)}
+                    onOpenFinanceModal={(order: Order, initialTab) => {
+                      setActiveFinanceInitialTab(initialTab);
+                      setActiveFinanceOrder(order);
+                    }}
                     onOpenDeliveryModal={(order: Order) => {
                       setActiveDeliveryOrder(order);
                       setIsDeliveryModalOpen(true);
@@ -1761,7 +1802,7 @@ export default function App() {
 
       {isPreviewModalOpen && pendingCustomerInfo && (
         <OrderPreviewModal
-          items={cartItems}
+          items={currentCartItems}
           customer={pendingCustomerInfo}
           onConfirm={handleConfirmAndSubmitOrder}
           onBackToEdit={() => setIsPreviewModalOpen(false)}
@@ -1877,7 +1918,9 @@ export default function App() {
 
       {activeFinanceOrder && currentUser && (
         <OrderFinanceModal
+          key={activeFinanceOrder.id}
           order={activeFinanceOrder}
+          initialTab={activeFinanceInitialTab}
           currentUser={currentUser}
           products={products}
           canViewInvoices={userHasPermission(currentUser, 'orders_finance_view') || userHasPermission(currentUser, 'orders_finance_manage') || userHasPermission(currentUser, 'orders_invoice_correct')}
@@ -1890,7 +1933,10 @@ export default function App() {
           canManagePayments={userHasPermission(currentUser, 'payments_manage') || userHasPermission(currentUser, 'receivables_payments_manage')}
           canManageCollectionDate={userHasPermission(currentUser, 'receivables_reminders_manage')}
           canManageLogistics={userHasPermission(currentUser, 'logistics_manage')}
-          onClose={() => setActiveFinanceOrder(null)}
+          onClose={() => {
+            setActiveFinanceOrder(null);
+            setActiveFinanceInitialTab(undefined);
+          }}
           onUpdateOrder={handleAdminUpdateFinance}
           onOrderUpdated={(updatedOrder) => {
             setOrders(previous => previous.map(order => order.id === updatedOrder.id ? updatedOrder : order));

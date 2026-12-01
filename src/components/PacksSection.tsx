@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Sparkles, MessageCircle, ShoppingBag, Check, Layers, ChevronRight, X } from 'lucide-react';
 import { Pack, Product } from '../types';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { getPackPricingSummary } from '../utils/packPricing';
+import { formatPromotionEndDate, isPromotionDateCurrent } from '../utils/productPromotions';
 import { generateWhatsAppPackUrl } from '../utils/whatsapp';
 import './PacksSection.css';
 
@@ -23,16 +24,15 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
 }) => {
   const [selectedPack, setSelectedPack] = useState<Pack | null>(null);
   const [addedPacks, setAddedPacks] = useState<Record<string, boolean>>({});
+  const visiblePacks = useMemo(() => packs.filter(pack => pack.active && isPromotionDateCurrent(pack.endDate)), [packs]);
 
   useEffect(() => {
-    if (openPackId && packs.length > 0) {
-      const found = packs.find(p => p.id === openPackId) || packs[0];
-      if (found) {
-        setSelectedPack(found);
-      }
+    if (openPackId) {
+      const found = visiblePacks.find(pack => pack.id === openPackId);
+      if (found) setSelectedPack(found);
       onResetOpenPackId?.();
     }
-  }, [openPackId, packs, onResetOpenPackId]);
+  }, [openPackId, visiblePacks, onResetOpenPackId]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -44,7 +44,7 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedPack]);
 
-  if (packs.length === 0) {
+  if (visiblePacks.length === 0) {
     return (
       <section className="mb-8 rounded-2xl border border-dashed border-slate-300 bg-white p-6 sm:p-8 text-center">
         <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-[#0d44e8]">
@@ -85,15 +85,15 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
         </div>
       </div>
 
-      {/* Horizontal Carousel on Mobile (snap-x), 3 columns on Desktop */}
-      <div className="flex sm:grid sm:grid-cols-3 gap-3.5 overflow-x-auto pb-2 sm:pb-0 scrollbar-none snap-x snap-mandatory">
-        {packs.map((pack, index) => {
+      {/* One easy-to-scan offer on phone, two on tablet, three on wide screens. */}
+      <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 scrollbar-none sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0 xl:grid-cols-3">
+        {visiblePacks.map((pack, index) => {
           const isAdded = addedPacks[pack.id];
           const pricing = getPackPricingSummary(pack, products);
           return (
             <div
               key={pack.id}
-              className="promo-pack-card min-w-[280px] sm:min-w-0 flex-1 snap-start border-2 border-amber-300 hover:border-amber-400 bg-white rounded-2xl transition-all flex flex-col justify-between overflow-hidden shadow-2xs hover:shadow-md"
+              className="promo-pack-card w-[84vw] max-w-[320px] shrink-0 snap-start overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm transition-all hover:border-amber-400 hover:shadow-md sm:w-auto sm:max-w-none"
               style={{
                 boxShadow: 'rgba(22, 22, 24, 0.04) 0px 4px 16px -4px, rgba(22, 22, 24, 0.04) 0px 0px 0px 1px',
                 animationDelay: `${Math.min(index, 5) * 90}ms`,
@@ -104,7 +104,7 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                 type="button"
                 onClick={() => setSelectedPack(pack)}
                 aria-label={`Voir le détail du pack ${pack.title}`}
-                className="relative block h-48 w-full overflow-hidden bg-slate-100 text-left cursor-pointer group"
+                className="group relative block h-36 w-full cursor-pointer overflow-hidden bg-slate-100 text-left sm:h-40 xl:h-44"
               >
                 <img
                   src={pack.image}
@@ -128,17 +128,20 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
               </button>
 
               {/* Body */}
-              <div className="p-3.5 flex-1 flex flex-col justify-between">
+              <div className="flex flex-1 flex-col justify-between p-3 sm:p-3.5">
                 <div>
-                  <h3 className="font-extrabold text-base leading-tight text-[#161618] line-clamp-2 mb-1">
+                  <h3 className="mb-1 line-clamp-2 text-sm font-extrabold leading-tight text-[#161618] sm:text-base">
                     {pack.title}
                   </h3>
-                  <p className="text-[11px] text-[#6a6a6b] line-clamp-2 leading-relaxed mb-2.5">
+                  <p className="mb-2 line-clamp-2 text-[10px] leading-relaxed text-[#6a6a6b] sm:mb-2.5 sm:text-[11px]">
                     {pack.description}
+                  </p>
+                  <p className="-mt-1 mb-2 text-[10px] font-semibold text-amber-800">
+                    {pack.endDate ? `Offre valable jusqu’au ${formatPromotionEndDate(pack.endDate) || pack.endDate}` : 'Aucune date limite précisée'}
                   </p>
 
                   {/* Included items summary */}
-                  <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100 mb-3 text-[11px] text-slate-700">
+                  <div className="mb-2.5 rounded-xl border border-slate-100 bg-slate-50 p-2 text-[10px] text-slate-700 sm:mb-3 sm:p-2.5 sm:text-[11px]">
                     <span className="font-bold text-[#161618] block mb-1">
                       Contenu ({pack.items.length} articles) :
                     </span>
@@ -160,7 +163,7 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
 
                 {/* Promotion price and CTA */}
                 <div>
-                  <div className="mb-3 rounded-xl bg-rose-50/80 border border-rose-100 p-3">
+                  <div className="mb-2.5 rounded-xl border border-rose-100 bg-rose-50/80 p-2.5 sm:mb-3 sm:p-3">
                     {pricing.listPrice && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-semibold text-slate-500">Valeur des articles séparés</span>
@@ -181,11 +184,11 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-[1fr_44px] gap-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)_40px] gap-2">
                     <button
                       type="button"
                       onClick={() => handleAdd(pack)}
-                      className={`h-10 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`h-9 rounded-xl font-bold text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer sm:h-10 sm:text-xs ${
                         isAdded
                           ? 'bg-emerald-600 text-white'
                           : 'bg-[#0d44e8] hover:bg-[#0b3ac7] text-white active:scale-[0.98]'
@@ -282,9 +285,13 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                 {selectedPackPricing.discountPercent > 0 && <span className="absolute right-3 top-3 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-black text-white shadow-lg">−{selectedPackPricing.discountPercent}%</span>}
               </div>
 
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                {selectedPack.description}
-              </p>
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-amber-900">Conditions et validité de l’offre</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-700">{selectedPack.description}</p>
+                <p className="mt-1 text-[11px] font-semibold text-amber-900">
+                  {selectedPack.endDate ? `Valable jusqu’au ${formatPromotionEndDate(selectedPack.endDate) || selectedPack.endDate}` : 'Aucune date limite précisée'}
+                </p>
+              </div>
 
               <div>
                 <h4 className="text-xs font-bold text-[#161618] uppercase tracking-wider mb-2">

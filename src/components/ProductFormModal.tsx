@@ -149,6 +149,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const pdfPreviewUrlRef = useRef<string | null>(null);
 
   const [isPromotion, setIsPromotion] = useState(initialProduct?.isPromotion || false);
+  const [promotionEndDate, setPromotionEndDate] = useState(initialProduct?.promotionEndDate || '');
+  const [promotionTerms, setPromotionTerms] = useState(initialProduct?.promotionTerms || '');
   const [discountPercentage, setDiscountPercentage] = useState(initialProduct?.discountPercentage || 0);
   const [originalPrice, setOriginalPrice] = useState(initialProduct?.originalPrice || 0);
   const [quantityAvailable, setQuantityAvailable] = useState<number>(
@@ -230,6 +232,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         : null
     );
     setIsPromotion(initialProduct?.isPromotion || false);
+    setPromotionEndDate(initialProduct?.promotionEndDate || '');
+    setPromotionTerms(initialProduct?.promotionTerms || '');
     setDiscountPercentage(initialProduct?.discountPercentage || 0);
     setOriginalPrice(initialProduct?.originalPrice || 0);
     setQuantityAvailable(
@@ -470,6 +474,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         pdfNoticeUrl: cleanPdfUrl,
         pdfNoticeName: cleanPdfUrl ? (cleanPdfName || 'Notice_technique.pdf') : '',
         isPromotion,
+        promotionEndDate: isPromotion ? promotionEndDate : undefined,
+        promotionTerms: isPromotion ? promotionTerms.trim().slice(0, 250) : undefined,
         discountPercentage: isPromotion ? Number(discountPercentage) || 0 : undefined,
         originalPrice: isPromotion ? Number(originalPrice) || 0 : undefined,
         alertThreshold: Math.max(1, Math.trunc(Number(alertThreshold) || 10)),
@@ -1095,7 +1101,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             </div>
 
             {isPromotion && (
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
                     Pourcentage remise (%)
@@ -1120,6 +1126,30 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     placeholder="ex: 9500"
                     value={originalPrice || ''}
                     onChange={(e) => setOriginalPrice(parseInt(e.target.value, 10) || 0)}
+                    className="w-full p-2 rounded-lg border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Offre valable jusqu’au
+                  </label>
+                  <input
+                    type="date"
+                    value={promotionEndDate}
+                    onChange={(e) => setPromotionEndDate(e.target.value)}
+                    className="w-full p-2 rounded-lg border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Conditions de l’offre
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={250}
+                    placeholder="Ex. dans la limite du stock disponible"
+                    value={promotionTerms}
+                    onChange={(e) => setPromotionTerms(e.target.value)}
                     className="w-full p-2 rounded-lg border border-slate-300 text-xs bg-white"
                   />
                 </div>

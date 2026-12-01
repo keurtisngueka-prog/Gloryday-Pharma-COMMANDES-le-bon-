@@ -22,6 +22,7 @@ import type {
   CollectionReminder,
   OrderDraft,
   ClientRecord,
+  SalesProspect,
   FacilityType
 } from '../types.js';
 
@@ -66,6 +67,7 @@ export interface PersistentServerStore {
   stockBatches?: StockBatch[];
   accounts: StoredUserAccount[];
   clientRecords?: ClientRecord[];
+  prospects?: SalesProspect[];
   staffAccounts: ManagedStaffAccount[];
   quotes: CommercialQuote[];
   messages: DirectMessage[];
@@ -525,6 +527,24 @@ export class SupabaseStorePersistence {
     return data.signedUrl;
   }
 
+  async createProspectMediaUploadUrl(prospectId: string, userId: string, contentType: string): Promise<{ path: string; token: string; signedUrl: string }> {
+    const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+    const safeProspectId = prospectId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+    const safeUserId = userId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+    const path = `prospects/${safeProspectId}/${safeUserId}/${randomUUID()}.${extension}`;
+    const { data, error } = await this.client.storage.from('order-message-media').createSignedUploadUrl(path);
+    assertNoError('création du lien privé d’envoi de photo de prospection', error);
+    if (!data) throw new Error('Supabase n’a pas fourni de lien privé pour cette photo.');
+    return { path, token: data.token, signedUrl: data.signedUrl };
+  }
+
+  async createProspectMediaSignedUrl(path: string): Promise<string> {
+    const { data, error } = await this.client.storage.from('order-message-media').createSignedUrl(path, 15 * 60);
+    assertNoError('création du lien temporaire de lecture de la photo de prospection', error);
+    if (!data?.signedUrl) throw new Error('Supabase n’a pas fourni de lien temporaire pour cette photo.');
+    return data.signedUrl;
+  }
+
   async hydrate(local: PersistentServerStore): Promise<PersistentServerStore> {
     const [productsResult, variantsResult, packsResult, ordersResult, itemsResult, usersResult, quotesResult, messagesResult, notificationsResult, expensesResult, collectionRemindersResult, staffAccountsResult, activityLogsResult, runtimeSettingsResult, clientRecordsResult] = await Promise.all([
       this.client.from('products').select('*').order('created_at', { ascending: true }),
@@ -861,6 +881,12 @@ export class SupabaseStorePersistence {
       ? [{ ...order.courier, id: order.courier.courierId || `historic-${normalizeCourierPhone(order.courier.phone)}`, active: true }]
       : []);
     const remoteCouriers = mergeCourierDirectories(couriersFromOrders, savedCouriers);
+    const prospectDirectoryRow = runtimeRows.find((r) => r.setting_key === 'sales_prospects');
+    const savedProspects = Array.isArray(prospectDirectoryRow?.setting_value)
+      ? (prospectDirectoryRow.setting_value as SalesProspect[]).filter((prospect) =>
+          prospect && typeof prospect.id === 'string' && typeof prospect.facilityName === 'string'
+        )
+      : [];
     const legacyClientRecords = Array.isArray(clientDirectoryRow?.setting_value)
       ? (clientDirectoryRow.setting_value as ClientRecord[]).filter((record) =>
           record && typeof record.id === 'string' && typeof record.facilityName === 'string'
@@ -900,6 +926,7 @@ export class SupabaseStorePersistence {
       stockBatches: local.stockBatches || [],
       accounts: mergeById(remoteAccounts, local.accounts, (item) => item.user.id),
       clientRecords: mergeById(remoteClientRecords, local.clientRecords || [], (item) => item.id),
+      prospects: mergeById(savedProspects, local.prospects || [], (item) => item.id),
       staffAccounts: mergeById(remoteStaffAccounts, local.staffAccounts || [], (item) => item.id),
       quotes: mergeById(remoteQuotes, local.quotes, (item) => item.id),
       messages: mergeById(remoteMessages, local.messages, (item) => item.id),
@@ -918,6 +945,7 @@ export class SupabaseStorePersistence {
       orders: remoteOrders,
       accounts: remoteAccounts,
       clientRecords: remoteClientRecords,
+      prospects: savedProspects,
       staffAccounts: remoteStaffAccounts,
       quotes: remoteQuotes,
       messages: remoteMessages,
@@ -1548,6 +1576,9 @@ export class SupabaseStorePersistence {
       if (!this.baseline) throw new Error('Supabase must be initialized before order finance can be saved.');
       const { error } = await this.client.from('orders').update({
         estimated_total: Math.max(0, Math.trunc(numberOr(order.estimatedTotal))),
+        delivery_fee: Math.max(0, Math.trunc(numberOr(order.deliveryFee ?? order.customer.deliveryFee))),
+        delivery_estimated: order.deliveryEstimated || null,
+        delivery_zone: order.deliveryZone || null,
         status: order.status,
         is_paid: Boolean(order.isPaid),
         delivery_stage: order.deliveryStage || 'preparation',
@@ -1754,6 +1785,8 @@ export class SupabaseStorePersistence {
         quantityAvailable: product.quantityAvailable,
         lowStockAlertThreshold: product.lowStockAlertThreshold,
         purchasePriceVerified: product.purchasePriceVerified === true,
+        promotionEndDate: product.promotionEndDate,
+        promotionTerms: product.promotionTerms,
       };
       const productRow = {
         __allow_inventory_update: allowInventoryUpdate,
@@ -1936,6 +1969,15 @@ export class SupabaseStorePersistence {
       }, { onConflict: 'setting_key' });
       if (this.isMissingTableError(error, 'app_runtime_settings')) return;
       assertNoError('enregistrement du répertoire clients', error);
+    }
+    if (!same(this.baseline?.prospects || [], store.prospects || [])) {
+      const { error } = await this.client.from('app_runtime_settings').upsert({
+        setting_key: 'sales_prospects',
+        setting_value: store.prospects || [],
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'setting_key' });
+      if (this.isMissingTableError(error, 'app_runtime_settings')) return;
+      assertNoError('enregistrement du carnet de prospection', error);
     }
   }
 

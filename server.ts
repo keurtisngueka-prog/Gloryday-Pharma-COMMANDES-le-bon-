@@ -19,6 +19,7 @@ import {
 import { FREE_DELIVERY_THRESHOLD_FCFA, getOrderPaidAmount, getOrderRemainingBalance } from './src/utils/orderFinance.js';
 import { getInvoiceReadyLineItems, getOrderBillingTotal, getInvoiceReadyTotal } from './src/utils/orderFulfillment.js';
 import { inferProductBrand, inferProductManufacturer } from './src/utils/productBrandMetadata.js';
+import { getEffectiveProductPrice } from './src/utils/productPromotions.js';
 import { calculateInvoiceTaxAmounts, INVOICE_TVA_RATE } from './src/utils/invoiceTax.js';
 import { ALL_CONFIGURABLE_PERMISSIONS, getDefaultStaffPermissions, normalizeStaffPermissions } from './src/permissions.js';
 import {
@@ -49,6 +50,7 @@ import type {
   InvoiceRecord,
   InvoiceLineItem,
   ClientRemainderRequest,
+  ClientOrderChangeRequest,
   CourierInfo,
   DeliveryProof,
   OrderTimelineEvent,
@@ -68,7 +70,12 @@ import type {
   OrderDraft,
   CollectionReminderChannel,
   CollectionReminderOutcome,
-  ClientRecord
+  ClientRecord,
+  SalesProspect,
+  ProspectActivity,
+  ProspectContactChannel,
+  ProspectStage,
+  Coordinates
 } from './src/types.js';
 
 function appendOrderTimelineEvent(
@@ -201,6 +208,21 @@ function isFutureLibrevilleDate(value: string): boolean {
   }).formatToParts(new Date());
   const today = `${todayParts.find((part) => part.type === 'year')?.value}-${todayParts.find((part) => part.type === 'month')?.value}-${todayParts.find((part) => part.type === 'day')?.value}`;
   return value > today;
+}
+
+function isValidDateOnly(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function isTodayOrFutureLibrevilleDate(value: unknown): value is string {
+  if (!isValidDateOnly(value)) return false;
+  const todayParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Libreville', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const today = `${todayParts.find((part) => part.type === 'year')?.value}-${todayParts.find((part) => part.type === 'month')?.value}-${todayParts.find((part) => part.type === 'day')?.value}`;
+  return value >= today;
 }
 
 function nextProductReference(products: Product[], excludedProductId?: string): string {
@@ -397,6 +419,7 @@ function loadStore(): ServerStore {
         orders: Array.isArray(parsed.orders) ? parsed.orders : [],
         accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
         clientRecords: Array.isArray(parsed.clientRecords) ? parsed.clientRecords : [],
+        prospects: Array.isArray(parsed.prospects) ? parsed.prospects : [],
         staffAccounts: Array.isArray(parsed.staffAccounts) ? parsed.staffAccounts : [],
         quotes: Array.isArray(parsed.quotes) ? parsed.quotes : [],
         messages: Array.isArray(parsed.messages) ? parsed.messages : [],
@@ -437,6 +460,7 @@ function loadStore(): ServerStore {
     orders: [],
     accounts: [],
     clientRecords: [],
+    prospects: [],
     staffAccounts: [],
     quotes: [],
     messages: [],
@@ -915,6 +939,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       if (route.endsWith('/credit-terms')) allowed = method === 'PATCH' && hasPerm('clients_credit_manage');
       else if (route.endsWith('/assign')) allowed = method === 'PATCH' && hasPerm('clients_manage');
       else allowed = method === 'GET' ? hasPerm('clients_view') || hasPerm('clients_manage') || hasPerm('clients_credit_manage') : hasPerm('clients_manage');
+    } else if (route === '/prospects' || route.startsWith('/prospects/')) {
+      allowed = role !== 'client';
     } else if (route.startsWith('/quotes')) {
       allowed = method === 'GET' ? hasPerm('quotes_view') || hasPerm('quotes_manage') : hasPerm('quotes_manage');
     } else if (route.startsWith('/messages')) {
@@ -939,6 +965,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       else if (route.endsWith('/payment')) allowed = hasPerm('payments_manage') || hasPerm('receivables_payments_manage');
       else if (route.includes('/mobile-payment')) allowed = role === 'client' || hasPerm('payments_manage');
       else if (route.endsWith('/expected-delivery')) allowed = role === 'client' || hasPerm('logistics_manage');
+      else if (route.includes('/change-requests')) {
+        allowed = method === 'POST'
+          ? role === 'client'
+          : method === 'PATCH' && (hasPerm('orders_confirm') || hasPerm('orders_cancel'));
+      }
       else if (route.endsWith('/status')) allowed = role === 'client' || hasPerm('orders_confirm') || hasPerm('orders_cancel');
       else if (method === 'GET') allowed = role === 'client' || hasPerm('orders_view') || hasPerm('orders_create_for_client') || hasPerm('orders_confirm') || hasPerm('orders_cancel') || hasPerm('orders_finance_view') || hasPerm('orders_finance_manage') || hasPerm('orders_invoice_correct') || hasPerm('payments_manage') || hasPerm('logistics_view') || hasPerm('logistics_manage') || hasPerm('receivables_view') || hasPerm('receivables_payments_manage') || hasPerm('receivables_reminders_manage') || hasPerm('finance_view');
       else if (method === 'POST') allowed = role === 'client' || hasPerm('orders_create_for_client');
@@ -1258,6 +1289,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       const enriched = enrichProductWithStockState(product);
       const visibleProduct: Product = { ...enriched };
       if (!canViewStock) {
+        // Expose only the customer-facing availability decision, never a stock count.
+        visibleProduct.availabilityToConfirm = enriched.status === 'rupture' || getTrackedProductStock(enriched) === 0;
         visibleProduct.status = 'disponible';
         delete visibleProduct.alertThreshold;
         delete visibleProduct.lowStockAlertThreshold;
@@ -1323,6 +1356,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
   app.post('/api/products', asyncHandler(async (req, res) => {
     const productData = req.body || {};
+    if (productData.isPromotion && productData.promotionEndDate && !isValidDateOnly(productData.promotionEndDate)) {
+      res.status(400).json({ error: 'La date de fin de la promotion est invalide.' });
+      return;
+    }
     const actor = (req as AuthenticatedRequest).authenticatedUser;
     const canAdjustStock = hasStockPermission(actor, 'stock_adjust');
     const canEditCost = hasStockPermission(actor, 'stock_costs_manage');
@@ -1379,6 +1416,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       modeOfOperation: typeof productData.modeOfOperation === 'string' ? productData.modeOfOperation.trim().slice(0, 4000) || undefined : undefined,
       packagingNeedsReview: productData.packagingNeedsReview === true,
       isPromotion: productData.isPromotion,
+      promotionEndDate: productData.isPromotion && isValidDateOnly(productData.promotionEndDate) ? productData.promotionEndDate : undefined,
+      promotionTerms: productData.isPromotion && typeof productData.promotionTerms === 'string'
+        ? productData.promotionTerms.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 250) || undefined
+        : undefined,
       originalPrice: productData.originalPrice,
       discountPercentage: productData.discountPercentage,
       quantityAvailable: initialStock,
@@ -1664,6 +1705,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       return;
     }
     const previousProduct = store.products[idx];
+    if (req.body?.isPromotion !== false && req.body?.promotionEndDate !== undefined
+        && req.body.promotionEndDate !== '' && !isValidDateOnly(req.body.promotionEndDate)) {
+      res.status(400).json({ error: 'La date de fin de la promotion est invalide.' });
+      return;
+    }
     const previousStaffLogs = [...(store.staffLogs || [])];
     const actor = (req as AuthenticatedRequest).authenticatedUser;
     const canEditCost = hasStockPermission(actor, 'stock_costs_manage');
@@ -1707,6 +1753,16 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       manufacturer: typeof req.body?.manufacturer === 'string' ? req.body.manufacturer.trim().slice(0, 160) || undefined : previousProduct.manufacturer,
       supplier: typeof req.body?.supplier === 'string' ? req.body.supplier.trim().slice(0, 160) || undefined : previousProduct.supplier,
       imageSourceUrl: typeof req.body?.imageSourceUrl === 'string' ? req.body.imageSourceUrl.trim().slice(0, 500) || undefined : previousProduct.imageSourceUrl,
+      promotionEndDate: req.body?.isPromotion === false
+        ? undefined
+        : req.body?.promotionEndDate !== undefined
+          ? (isValidDateOnly(req.body.promotionEndDate) ? req.body.promotionEndDate : undefined)
+          : previousProduct.promotionEndDate,
+      promotionTerms: req.body?.isPromotion === false
+        ? undefined
+        : typeof req.body?.promotionTerms === 'string'
+          ? req.body.promotionTerms.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 250) || undefined
+          : previousProduct.promotionTerms,
       ...(canAdjustStock && req.body?.status !== undefined ? { status: req.body.status } : {}),
       ...(canAdjustStock && req.body?.alertThreshold !== undefined ? { alertThreshold: req.body.alertThreshold } : {}),
       ...(canAdjustStock && req.body?.lowStockAlertThreshold !== undefined ? { lowStockAlertThreshold: req.body.lowStockAlertThreshold } : {}),
@@ -2430,8 +2486,14 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   });
 
   app.post('/api/packs', asyncHandler(async (req, res) => {
+    const rawEndDate = req.body?.endDate;
+    if (rawEndDate !== undefined && rawEndDate !== null && rawEndDate !== '' && !isValidDateOnly(rawEndDate)) {
+      res.status(400).json({ error: 'La date de fin du pack est invalide.' });
+      return;
+    }
     const newPack: Pack = {
       ...req.body,
+      endDate: isValidDateOnly(rawEndDate) ? rawEndDate : undefined,
       id: `pack-${Date.now()}`
     };
     store.packs.unshift(newPack);
@@ -2446,7 +2508,16 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(404).json({ error: 'Pack introuvable' });
       return;
     }
-    store.packs[idx] = { ...store.packs[idx], ...req.body, id };
+    if (req.body?.endDate !== undefined && req.body.endDate !== '' && !isValidDateOnly(req.body.endDate)) {
+      res.status(400).json({ error: 'La date de fin du pack est invalide.' });
+      return;
+    }
+    store.packs[idx] = {
+      ...store.packs[idx],
+      ...req.body,
+      ...(req.body?.endDate === '' ? { endDate: undefined } : {}),
+      id,
+    };
     await saveStore(store, persistence);
     res.json(store.packs[idx]);
   }));
@@ -3430,6 +3501,158 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       })),
     } as Order;
   };
+
+  app.get('/api/prospects', asyncHandler(async (_req, res) => {
+    const prospects = [...(store.prospects || [])].sort((left, right) => {
+      const leftDate = left.nextContactAt || '9999-12-31';
+      const rightDate = right.nextContactAt || '9999-12-31';
+      return leftDate.localeCompare(rightDate) || right.updatedAt.localeCompare(left.updatedAt);
+    });
+    const withPhotoUrls = await Promise.all(prospects.map(async (prospect) => ({
+      ...prospect,
+      activities: await Promise.all((prospect.activities || []).map(async (activity) => {
+        if (!activity.sitePhotoPath || !persistence) return activity;
+        try {
+          return { ...activity, sitePhotoUrl: await persistence.createProspectMediaSignedUrl(activity.sitePhotoPath) };
+        } catch {
+          return activity;
+        }
+      })),
+    })));
+    res.json(withPhotoUrls);
+  }));
+
+  app.post('/api/prospects/media-upload-url', asyncHandler(async (req, res) => {
+    const prospectId = String(req.body?.prospectId || '').trim();
+    const contentType = String(req.body?.contentType || '').toLowerCase();
+    const fileSize = Number(req.body?.fileSize);
+    if (!prospectId || !store.prospects?.some((prospect) => prospect.id === prospectId)) {
+      res.status(404).json({ error: 'La fiche de prospection est introuvable.' });
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType) || !Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > 6 * 1024 * 1024) {
+      res.status(400).json({ error: 'Choisissez une photo JPG, PNG ou WebP de 6 Mo maximum.' });
+      return;
+    }
+    if (!persistence) {
+      res.status(503).json({ error: 'Le stockage sécurisé des photos de prospection est indisponible.' });
+      return;
+    }
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    res.json(await persistence.createProspectMediaUploadUrl(prospectId, user.id, contentType));
+  }));
+
+  app.post('/api/prospects', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    const body = req.body || {};
+    const facilityName = String(body.facilityName || '').trim().slice(0, 180);
+    const contactName = String(body.contactName || '').trim().slice(0, 120);
+    const phone = String(body.phone || '').trim().slice(0, 40);
+    if (!facilityName || !contactName || !phone) {
+      res.status(400).json({ error: 'Renseignez le nom de l’établissement, le contact et son téléphone.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const prospect: SalesProspect = {
+      id: randomUUID(),
+      facilityName,
+      facilityType: String(body.facilityType || '').trim().slice(0, 100) || undefined,
+      contactName,
+      contactRole: String(body.contactRole || '').trim().slice(0, 100) || undefined,
+      phone,
+      secondaryPhone: String(body.secondaryPhone || '').trim().slice(0, 40) || undefined,
+      city: String(body.city || '').trim().slice(0, 100) || undefined,
+      neighborhood: String(body.neighborhood || '').trim().slice(0, 120) || undefined,
+      address: String(body.address || '').trim().slice(0, 240) || undefined,
+      stage: body.nextContactAt ? 'a_relancer' : 'a_contacter',
+      interest: ['faible', 'moyen', 'fort'].includes(body.interest) ? body.interest : 'moyen',
+      ownerId: user.id,
+      ownerName: user.contactName || user.facilityName || 'Équipe Gloryday',
+      nextContactAt: /^\d{4}-\d{2}-\d{2}$/.test(String(body.nextContactAt || '')) ? String(body.nextContactAt) : undefined,
+      notes: String(body.notes || '').trim().slice(0, 2000) || undefined,
+      activities: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.prospects = [prospect, ...(store.prospects || [])];
+    appendStaffLog(user, {
+      category: 'system', severity: 'info', actionLabel: 'Nouvelle structure ajoutée en prospection',
+      targetType: 'settings', targetId: prospect.id, targetLabel: prospect.facilityName,
+      details: `Fiche de prospection créée pour ${prospect.facilityName}.`,
+    });
+    await saveStore(store, persistence);
+    res.status(201).json(prospect);
+  }));
+
+  app.patch('/api/prospects/:id', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    const prospect = (store.prospects || []).find((item) => item.id === req.params.id);
+    if (!prospect) {
+      res.status(404).json({ error: 'La fiche de prospection est introuvable.' });
+      return;
+    }
+    const body = req.body || {};
+    const textFields = ['facilityName', 'facilityType', 'contactName', 'contactRole', 'phone', 'secondaryPhone', 'city', 'neighborhood', 'address', 'notes'] as const;
+    const limits: Record<(typeof textFields)[number], number> = { facilityName: 180, facilityType: 100, contactName: 120, contactRole: 100, phone: 40, secondaryPhone: 40, city: 100, neighborhood: 120, address: 240, notes: 2000 };
+    for (const field of textFields) if (field in body) (prospect[field] as string | undefined) = String(body[field] || '').trim().slice(0, limits[field]) || undefined;
+    if (typeof body.stage === 'string' && ['a_contacter', 'contacte', 'a_relancer', 'interesse', 'client', 'non_interesse'].includes(body.stage)) prospect.stage = body.stage as ProspectStage;
+    if (typeof body.interest === 'string' && ['faible', 'moyen', 'fort'].includes(body.interest)) prospect.interest = body.interest as SalesProspect['interest'];
+    if ('nextContactAt' in body) prospect.nextContactAt = /^\d{4}-\d{2}-\d{2}$/.test(String(body.nextContactAt || '')) ? String(body.nextContactAt) : undefined;
+    prospect.updatedAt = new Date().toISOString();
+    appendStaffLog(user, {
+      category: 'system', severity: 'info', actionLabel: 'Fiche de prospection mise à jour',
+      targetType: 'settings', targetId: prospect.id, targetLabel: prospect.facilityName,
+      details: `Fiche de prospection modifiée par ${user.contactName || user.facilityName || 'un collaborateur'}.`,
+    });
+    await saveStore(store, persistence);
+    res.json(prospect);
+  }));
+
+  app.post('/api/prospects/:id/activities', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    const prospect = (store.prospects || []).find((item) => item.id === req.params.id);
+    if (!prospect) {
+      res.status(404).json({ error: 'La fiche de prospection est introuvable.' });
+      return;
+    }
+    const body = req.body || {};
+    const allowedChannels: ProspectContactChannel[] = ['telephone', 'visite', 'whatsapp', 'email', 'autre'];
+    const channel = allowedChannels.includes(body.channel) ? body.channel as ProspectContactChannel : 'autre';
+    const outcome = String(body.outcome || '').trim().slice(0, 180);
+    if (!outcome) {
+      res.status(400).json({ error: 'Indiquez le résultat de la prise de contact.' });
+      return;
+    }
+    const path = String(body.sitePhotoPath || '');
+    if (path && !path.startsWith(`prospects/${prospect.id}/`)) {
+      res.status(400).json({ error: 'La photo ne correspond pas à cette fiche.' });
+      return;
+    }
+    const rawCoordinates = body.coordinates;
+    const coordinates: Coordinates | undefined = rawCoordinates && Number.isFinite(Number(rawCoordinates.lat)) && Number(rawCoordinates.lat) >= -90 && Number(rawCoordinates.lat) <= 90 && Number.isFinite(Number(rawCoordinates.lng)) && Number(rawCoordinates.lng) >= -180 && Number(rawCoordinates.lng) <= 180
+      ? { lat: Number(rawCoordinates.lat), lng: Number(rawCoordinates.lng), accuracy: Number.isFinite(Number(rawCoordinates.accuracy)) ? Number(rawCoordinates.accuracy) : undefined, source: 'prospecting' }
+      : undefined;
+    const contactedAt = new Date().toISOString();
+    const nextContactAt = /^\d{4}-\d{2}-\d{2}$/.test(String(body.nextContactAt || '')) ? String(body.nextContactAt) : undefined;
+    const activity: ProspectActivity = {
+      id: randomUUID(), contactedAt, channel,
+      contactPerson: String(body.contactPerson || '').trim().slice(0, 120) || undefined,
+      outcome,
+      note: String(body.note || '').trim().slice(0, 2000) || undefined,
+      nextContactAt,
+      sitePhotoPath: path || undefined,
+      coordinates,
+      createdById: user.id,
+      createdByName: user.contactName || user.facilityName || 'Collaborateur',
+    };
+    prospect.activities = [...(prospect.activities || []), activity].slice(-100);
+    prospect.lastContactAt = contactedAt;
+    prospect.nextContactAt = nextContactAt;
+    prospect.stage = nextContactAt ? 'a_relancer' : 'contacte';
+    prospect.updatedAt = contactedAt;
+    await saveStore(store, persistence);
+    res.status(201).json(activity);
+  }));
 
   app.get('/api/clients', (_req, res) => {
     const user = (_req as AuthenticatedRequest).authenticatedUser!;
@@ -4462,6 +4685,292 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     res.json(order);
   }));
 
+  app.post('/api/orders/:id/change-requests', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    if (user.role !== 'client') {
+      res.status(403).json({ error: 'Seul le client peut envoyer cette demande.' });
+      return;
+    }
+    if (persistence) {
+      const freshOrder = await persistence.loadOrderById(req.params.id);
+      if (!freshOrder) {
+        res.status(404).json({ error: 'Commande introuvable dans votre espace client.' });
+        return;
+      }
+      const existingOrderIndex = store.orders.findIndex((item) => item.id === freshOrder.id);
+      if (existingOrderIndex >= 0) store.orders[existingOrderIndex] = freshOrder;
+      else store.orders.unshift(freshOrder);
+    }
+    const orderIndex = store.orders.findIndex((item) => item.id === req.params.id || item.reference === req.params.id);
+    const order = store.orders[orderIndex];
+    if (!order || order.userId !== user.id) {
+      res.status(404).json({ error: 'Commande introuvable dans votre espace client.' });
+      return;
+    }
+    if (order.status === 'Annulée' || order.status === 'Livrée') {
+      res.status(409).json({ error: 'Cette commande est terminée et ne peut plus recevoir de demande.' });
+      return;
+    }
+    if ((order.clientOrderChangeRequests || []).some((request) => request.status === 'pending' || request.status === 'needs_info' || (request.type === 'modification' && request.status === 'accepted'))) {
+      res.status(409).json({ error: 'Une demande est déjà en cours pour cette commande. Attendez que l’équipe termine son traitement.' });
+      return;
+    }
+    const type = req.body?.type;
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (type !== 'modification' && type !== 'annulation') {
+      res.status(400).json({ error: 'Choisissez une demande de modification ou d’annulation.' });
+      return;
+    }
+    if (message.length < 3 || message.length > 1500) {
+      res.status(400).json({ error: 'Ajoutez une précision de 3 à 1 500 caractères.' });
+      return;
+    }
+    const request: ClientOrderChangeRequest = {
+      id: `order-change-${randomUUID()}`,
+      type,
+      message,
+      requestedAt: new Date().toISOString(),
+      requestedById: user.id,
+      requestedByName: user.contactName || user.facilityName || 'Client',
+      status: 'pending',
+      beforeSnapshot: {
+        capturedAt: new Date().toISOString(),
+        status: order.status,
+        estimatedTotal: order.estimatedTotal,
+        expectedDeliveryDate: order.expectedDeliveryDate,
+        deliveryAddress: order.customer.deliveryAddress,
+        items: order.items.map((item) => ({
+          productName: item.productName,
+          variant: item.variant,
+          quantity: item.quantity,
+          price: item.price,
+          total: item.total,
+        })),
+      },
+    };
+    order.clientOrderChangeRequests = [...(order.clientOrderChangeRequests || []), request].slice(-20);
+    const title = type === 'modification' ? `Modification demandée · ${order.reference}` : `Annulation demandée · ${order.reference}`;
+    const staffMessage = `${order.customer.facilityName} demande une ${type === 'modification' ? 'modification' : 'annulation'} : ${message}`;
+    const staffUserIds = store.accounts
+      .filter((account) => account.user.role === 'Super-Admin' || account.user.permissions?.some((permission) => ['orders_confirm', 'orders_cancel'].includes(permission)))
+      .map((account) => account.user.id);
+    const staffNotifications: AppNotification[] = staffUserIds.length > 0
+      ? staffUserIds.map((userId) => ({
+        id: `notif-${randomUUID()}`,
+        timestamp: request.requestedAt,
+        type: 'admin_message',
+        title,
+        orderId: order.id,
+        orderReference: order.reference,
+        message: staffMessage,
+        targetRole: 'all',
+        userId,
+        read: false,
+        actionUrl: '/#admin',
+      }))
+      : [{
+        id: `notif-${randomUUID()}`,
+        timestamp: request.requestedAt,
+        type: 'admin_message',
+        title,
+        orderId: order.id,
+        orderReference: order.reference,
+        message: staffMessage,
+        targetRole: 'Super-Admin',
+        read: false,
+        actionUrl: '/#admin',
+      }];
+    store.notifications.unshift(...staffNotifications);
+    const staffLog = appendStaffLog(user, {
+      category: 'orders',
+      severity: 'info',
+      actionLabel: type === 'modification' ? 'Demande client de modification' : 'Demande client d’annulation',
+      targetType: 'order',
+      targetId: order.id,
+      targetLabel: `${order.reference} · ${order.customer.facilityName}`,
+      details: message,
+    });
+    if (persistence) await persistence.persistOrderFinance({ order, notifications: staffNotifications, staffLog });
+    else saveStoreLocal(store);
+    scheduleBackgroundTask(sendPushNotifications(staffUserIds, title, staffMessage, '/#admin'), `demande client ${order.reference}`);
+    res.json(order);
+  }));
+
+  app.patch('/api/orders/:id/change-requests/:requestId', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    if (user.role === 'client') {
+      res.status(403).json({ error: 'La décision appartient à l’équipe Gloryday.' });
+      return;
+    }
+    if (persistence) {
+      const freshOrder = await persistence.loadOrderById(req.params.id);
+      if (!freshOrder) {
+        res.status(404).json({ error: 'Commande introuvable.' });
+        return;
+      }
+      const existingOrderIndex = store.orders.findIndex((item) => item.id === freshOrder.id);
+      if (existingOrderIndex >= 0) store.orders[existingOrderIndex] = freshOrder;
+      else store.orders.unshift(freshOrder);
+    }
+    const orderIndex = store.orders.findIndex((item) => item.id === req.params.id || item.reference === req.params.id);
+    const order = store.orders[orderIndex];
+    if (!order) {
+      res.status(404).json({ error: 'Commande introuvable.' });
+      return;
+    }
+    const request = (order.clientOrderChangeRequests || []).find((item) => item.id === req.params.requestId);
+    if (!request) {
+      res.status(404).json({ error: 'Demande client introuvable.' });
+      return;
+    }
+    const decision = req.body?.decision;
+    const responseNote = typeof req.body?.responseNote === 'string' ? req.body.responseNote.trim().slice(0, 500) : '';
+    const hasStaffPermission = (permission: StaffPermission) => user.role === 'Super-Admin' || user.permissions?.includes(permission) === true;
+    const requiredPermission: StaffPermission = request.type === 'annulation' ? 'orders_cancel' : 'orders_confirm';
+    if (!hasStaffPermission(requiredPermission)) {
+      res.status(403).json({ error: request.type === 'annulation' ? 'Le droit « Annuler une commande » est requis pour traiter cette demande.' : 'Le droit « Confirmer une commande » est requis pour traiter cette demande.' });
+      return;
+    }
+    if (user.role === 'Commercial') {
+      const isAssigned = order.assignedCommercialId === user.id ||
+        store.accounts.some((account) => account.user.id === order.userId && account.user.assignedToCommercialId === user.id);
+      if (!isAssigned) {
+        res.status(403).json({ error: 'Cette commande ne vous est pas attribuée.' });
+        return;
+      }
+    }
+    if (request.type === 'annulation' && decision === 'accepted') {
+      res.status(409).json({ error: 'Pour accepter l’annulation, utilisez « Accepter et annuler la commande » afin que le statut et le stock soient mis à jour ensemble.' });
+      return;
+    }
+    const isCompletingModification = decision === 'completed' && request.type === 'modification' && request.status === 'accepted';
+    const requestCanBeDecided = request.status === 'pending' || request.status === 'needs_info';
+    if ((!isCompletingModification && (!['accepted', 'rejected', 'needs_info'].includes(decision) || !requestCanBeDecided)) ||
+        ((isCompletingModification || decision === 'rejected' || decision === 'needs_info') && responseNote.length < 3)) {
+      res.status(409).json({ error: 'Cette demande a déjà reçu une décision ou la décision est invalide.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    request.status = isCompletingModification ? 'completed' : decision;
+    request.decision = isCompletingModification ? 'accepted' : decision;
+    request.decidedAt = now;
+    request.decidedByName = user.contactName || user.facilityName || user.role;
+    request.responseNote = responseNote || (decision === 'accepted' && request.type === 'modification'
+      ? 'Votre demande est acceptée. L’équipe poursuit la mise à jour de la commande et des documents associés.'
+      : decision === 'rejected'
+        ? 'Votre demande n’a pas été acceptée. Consultez la précision de l’équipe ou contactez-la dans la conversation de la commande.'
+        : undefined);
+    if (decision === 'needs_info') {
+      request.clarificationHistory = [
+        ...(request.clarificationHistory || []),
+        { requestedAt: now, requestedByName: request.decidedByName, message: responseNote },
+      ].slice(-10);
+    }
+    if (isCompletingModification) {
+      request.responseNote = responseNote || 'La mise à jour convenue a été effectuée.';
+      request.afterSnapshot = {
+        capturedAt: now,
+        status: order.status,
+        estimatedTotal: order.estimatedTotal,
+        expectedDeliveryDate: order.expectedDeliveryDate,
+        deliveryAddress: order.customer.deliveryAddress,
+        items: order.items.map((item) => ({
+          productName: item.productName,
+          variant: item.variant,
+          quantity: item.quantity,
+          price: item.price,
+          total: item.total,
+        })),
+      };
+    }
+    const outcome = isCompletingModification ? 'traitée' : decision === 'accepted' ? 'acceptée' : decision === 'needs_info' ? 'en attente de précision' : 'refusée';
+    const clientNotification: AppNotification | null = order.userId ? {
+      id: `notif-${randomUUID()}`,
+      timestamp: now,
+      type: 'admin_message',
+      title: `${isCompletingModification ? 'Modification' : `Demande de ${request.type}`} ${outcome} · ${order.reference}`,
+      orderId: order.id,
+      orderReference: order.reference,
+      message: `${decision === 'needs_info' ? 'L’équipe demande une précision sur votre demande' : `${isCompletingModification ? 'La modification demandée' : request.type === 'modification' ? 'Votre demande de modification' : 'Votre demande d’annulation'} a été ${outcome}`}.${request.responseNote ? ` ${request.responseNote}` : ''}`,
+      targetRole: 'client',
+      userId: order.userId,
+      read: false,
+      actionUrl: '/#dashboard',
+    } : null;
+    if (clientNotification) store.notifications.unshift(clientNotification);
+    const staffLog = appendStaffLog(user, {
+      category: 'orders',
+      severity: decision === 'rejected' ? 'warning' : 'info',
+      actionLabel: `${isCompletingModification ? 'Modification finalisée' : decision === 'needs_info' ? 'Précision demandée au client' : request.type === 'modification' ? 'Décision sur modification' : 'Décision sur annulation'} : ${outcome}`,
+      targetType: 'order',
+      targetId: order.id,
+      targetLabel: `${order.reference} · ${order.customer.facilityName}`,
+      details: `${request.message}${request.responseNote ? ` · Réponse : ${request.responseNote}` : ''}`,
+    });
+    if (persistence) await persistence.persistOrderFinance({ order, notifications: clientNotification ? [clientNotification] : [], staffLog });
+    else saveStoreLocal(store);
+    if (clientNotification) scheduleBackgroundTask(sendPushForNotification(clientNotification), `décision sur demande client ${order.reference}`);
+    res.json(redactOrderFinancialFields(order, user));
+  }));
+
+  app.post('/api/orders/:id/change-requests/:requestId/reply', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    if (user.role !== 'client') {
+      res.status(403).json({ error: 'Seul le client concerné peut répondre à cette demande de précision.' });
+      return;
+    }
+    if (persistence) {
+      const freshOrder = await persistence.loadOrderById(req.params.id);
+      if (!freshOrder) {
+        res.status(404).json({ error: 'Commande introuvable.' });
+        return;
+      }
+      const existingOrderIndex = store.orders.findIndex((item) => item.id === freshOrder.id);
+      if (existingOrderIndex >= 0) store.orders[existingOrderIndex] = freshOrder;
+      else store.orders.unshift(freshOrder);
+    }
+    const order = store.orders.find((item) => item.id === req.params.id || item.reference === req.params.id);
+    if (!order || order.userId !== user.id) {
+      res.status(404).json({ error: 'Commande introuvable dans votre espace client.' });
+      return;
+    }
+    const changeRequest = order.clientOrderChangeRequests?.find((item) => item.id === req.params.requestId);
+    if (!changeRequest || changeRequest.status !== 'needs_info') {
+      res.status(409).json({ error: 'Aucune demande de précision n’attend votre réponse.' });
+      return;
+    }
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (message.length < 3 || message.length > 1500) {
+      res.status(400).json({ error: 'Ajoutez une réponse de 3 à 1 500 caractères.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    changeRequest.clientReply = { message, sentAt: now, sentByName: user.contactName || user.facilityName || 'Client' };
+    const clarificationHistory = [...(changeRequest.clarificationHistory || [])];
+    const latestClarification = clarificationHistory[clarificationHistory.length - 1];
+    if (latestClarification && !latestClarification.reply) latestClarification.reply = changeRequest.clientReply;
+    changeRequest.clarificationHistory = clarificationHistory;
+    changeRequest.status = 'pending';
+    const title = `Précision reçue · ${order.reference}`;
+    const staffMessage = `${order.customer.facilityName} a répondu à la demande de précision : ${message}`;
+    const staffUserIds = store.accounts
+      .filter((account) => account.user.role === 'Super-Admin' || account.user.permissions?.some((permission) => ['orders_confirm', 'orders_cancel'].includes(permission)))
+      .map((account) => account.user.id);
+    const staffNotifications: AppNotification[] = staffUserIds.length > 0
+      ? staffUserIds.map((userId) => ({ id: `notif-${randomUUID()}`, timestamp: now, type: 'admin_message', title, orderId: order.id, orderReference: order.reference, message: staffMessage, targetRole: 'all', userId, read: false, actionUrl: '/#admin' }))
+      : [{ id: `notif-${randomUUID()}`, timestamp: now, type: 'admin_message', title, orderId: order.id, orderReference: order.reference, message: staffMessage, targetRole: 'Super-Admin', read: false, actionUrl: '/#admin' }];
+    store.notifications.unshift(...staffNotifications);
+    const staffLog = appendStaffLog(user, {
+      category: 'orders', severity: 'info', actionLabel: 'Précision client reçue sur une demande de commande',
+      targetType: 'order', targetId: order.id, targetLabel: `${order.reference} · ${order.customer.facilityName}`,
+      details: message,
+    });
+    if (persistence) await persistence.persistOrderFinance({ order, notifications: staffNotifications, staffLog });
+    else saveStoreLocal(store);
+    scheduleBackgroundTask(sendPushNotifications(staffUserIds, title, staffMessage, '/#admin'), `réponse client ${order.reference}`);
+    res.json(order);
+  }));
+
   app.post('/api/orders', asyncHandler(async (req, res) => {
     const orderRequestStartedAt = Date.now();
     let productRefreshDurationMs = 0;
@@ -4568,14 +5077,15 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         res.status(403).json({ error: 'Seul un collaborateur peut appliquer une remise commerciale.' });
         return;
       }
-      const isQuoteItem = Number(variant.price) === 0 || Boolean(product.isQuote);
+      const currentPrice = getEffectiveProductPrice(product, variant);
+      const isQuoteItem = currentPrice === 0 || Boolean(product.isQuote);
       items.push({
         productId: product.id,
         productReference: product.reference,
         productName: product.name,
         category: product.category,
         variant: variant.label,
-        price: Number(variant.price) || 0,
+        price: currentPrice,
         quantity,
         discountPercent: requestedDiscountPercent,
         isQuote: isQuoteItem
@@ -4607,11 +5117,24 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       }
     }
 
-    const neighborhood = customerInput.deliveryMode === 'retrait' ? undefined : getNeighborhoodById(String(customerInput.neighborhoodId || ''));
-    if (customerInput.deliveryMode !== 'retrait' && !neighborhood) {
-      res.status(400).json({ error: 'Sélectionnez un quartier de livraison valide.' });
+    const deliveryMode: 'retrait' | 'livraison' = customerInput.deliveryMode === 'retrait' ? 'retrait' : 'livraison';
+    const city = String(customerInput.city || clientProfile.city || clientRecord?.city || 'Libreville')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 100) || 'Libreville';
+    const hasAutomaticDeliveryRates = isGrandLibrevilleLocality(city);
+    const neighborhood = deliveryMode === 'retrait' || !hasAutomaticDeliveryRates
+      ? undefined
+      : getNeighborhoodById(String(customerInput.neighborhoodId || ''));
+    const requestedNeighborhoodName = typeof customerInput.neighborhoodName === 'string'
+      ? customerInput.neighborhoodName.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 100)
+      : '';
+    const neighborhoodName = deliveryMode === 'retrait'
+      ? undefined
+      : neighborhood?.name || requestedNeighborhoodName || (hasAutomaticDeliveryRates ? '' : String(clientProfile.neighborhoodName || '').slice(0, 100));
+    if (deliveryMode === 'livraison' && (hasAutomaticDeliveryRates ? !neighborhood : !neighborhoodName)) {
+      res.status(400).json({ error: 'Choisissez la ville et le quartier de livraison.' });
       return;
     }
+    const deliveryFeePending = deliveryMode === 'livraison' && !hasAutomaticDeliveryRates;
     const requestedCoordinates = customerInput.coordinates;
     const hasRequestedCoordinates = requestedCoordinates !== undefined && requestedCoordinates !== null;
     const coordinatesAreValid = hasRequestedCoordinates && typeof requestedCoordinates === 'object' &&
@@ -4622,7 +5145,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'Coordonnées GPS de livraison invalides. Relevez à nouveau la position.' });
       return;
     }
-    const orderCoordinates = customerInput.deliveryMode === 'livraison'
+    const orderCoordinates = deliveryMode === 'livraison'
       ? (coordinatesAreValid
           ? {
               lat: requestedCoordinates.lat,
@@ -4647,13 +5170,14 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       directorName: clientProfile.directorName,
       phone: clientProfile.companyPhone || clientRecord?.companyPhone || clientProfile.phone,
       companyPhone: clientProfile.companyPhone || clientRecord?.companyPhone,
-      city: clientProfile.city || clientRecord?.city,
+      city,
       secondaryPhone: clientProfile.secondaryPhone,
-      deliveryAddress: String(customerInput.deliveryAddress || clientProfile.deliveryAddress || '').slice(0, 300),
+      deliveryAddress: String(customerInput.deliveryAddress || clientProfile.deliveryAddress || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').trim().slice(0, 300),
       neighborhoodId: neighborhood?.id,
-      neighborhoodName: neighborhood?.name || String(customerInput.neighborhoodName || clientProfile.neighborhoodName || '').slice(0, 100) || undefined,
+      neighborhoodName,
+      deliveryFeePending: deliveryFeePending || undefined,
       notes: [clientRecord?.deliveryInstructions, String(customerInput.notes || '').trim()].filter(Boolean).join(' · ').slice(0, 1000),
-      deliveryMode: customerInput.deliveryMode === 'retrait' ? 'retrait' as const : 'livraison' as const,
+      deliveryMode,
       paymentMethod: ['especes', 'airtel_money', 'moov_money', 'virement', 'cheque', 'en_compte'].includes(customerInput.paymentMethod) ? customerInput.paymentMethod : 'especes',
       mobilePayment: customerInput.mobilePayment ? {
         provider: customerInput.mobilePayment.provider === 'moov_money' ? 'moov_money' as const : 'airtel_money' as const,
@@ -4663,7 +5187,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         isPrePaid: false,
         status: 'submitted' as const
       } : undefined,
-      coordinates: customerInput.deliveryMode === 'retrait' ? undefined : orderCoordinates,
+      coordinates: deliveryMode === 'retrait' ? undefined : orderCoordinates,
       googleMapsUrl: clientProfile.googleMapsUrl,
       deliveryFee: 0
     };
@@ -4672,8 +5196,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const orderNum = String(store.orders.length + 1).padStart(4, '0');
     const reference = `GP-${year}-${orderNum}`;
 
-    const zoneName = neighborhood?.name || 'Retrait au dépôt';
-    const estimatedTime = getEstimatedDeliveryText(customer.neighborhoodId, customer.deliveryAddress);
+    const zoneName = deliveryMode === 'retrait' ? 'Retrait au dépôt' : neighborhood?.name || `${neighborhoodName}, ${city}`;
+    const estimatedTime = deliveryFeePending
+      ? 'Délai à confirmer par Gloryday Pharma'
+      : getEstimatedDeliveryText(customer.neighborhoodId, customer.deliveryAddress);
 
     const activeDiscountSettings = sanitizeVolumeDiscountSettings(store.volumeDiscounts);
     const pricedItems: OrderItem[] = items.map((item) => {
@@ -4700,7 +5226,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       };
     });
     const netSubtotal = pricedItems.reduce((sum, item) => sum + item.total, 0);
-    const hasThresholdFreeDelivery = neighborhood?.id !== 'centre-ville' && netSubtotal >= FREE_DELIVERY_THRESHOLD_FCFA;
+    const hasThresholdFreeDelivery = !deliveryFeePending && neighborhood?.id !== 'centre-ville' && netSubtotal >= FREE_DELIVERY_THRESHOLD_FCFA;
     const deliveryFee = customer.deliveryMode === 'retrait' || hasThresholdFreeDelivery ? 0 : neighborhood?.baseDeliveryFee || 0;
     const finalTotal = netSubtotal + deliveryFee;
     customer.deliveryFee = deliveryFee;
@@ -4711,6 +5237,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
     let collectionDueDate: string | undefined;
     if (customer.paymentMethod === 'en_compte') {
+      if (customer.deliveryFeePending) {
+        res.status(409).json({ error: 'Les frais de livraison de cette ville doivent être confirmés avant une commande à terme.' });
+        return;
+      }
       if (!account || account.user.accountStatus !== 'actif' || account.user.paymentTerms === 'comptant' || !account.user.paymentTerms) {
         res.status(403).json({ error: 'Le paiement à terme n’est pas autorisé pour ce compte. Contactez Gloryday Pharma.' });
         return;
@@ -4771,6 +5301,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const expectedDeliveryDate = `${defaultExpectedDate.getFullYear()}-${String(defaultExpectedDate.getMonth() + 1).padStart(2, '0')}-${String(defaultExpectedDate.getDate()).padStart(2, '0')}`;
     const expectedDeliverySlot = customer.deliveryMode === 'retrait'
       ? 'Retrait Dépôt Oloumi (20-30 min)'
+      : customer.deliveryFeePending
+        ? 'Livraison et tarif à confirmer'
       : isAfterHours
         ? 'Matin · 08h30 - 10h00 (1ère tournée)'
         : estimatedTime;
@@ -4789,6 +5321,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         timestamp: createdNow.toISOString(),
       }],
       ...(account ? { userId: account.user.id } : {}),
+      ...(typeof customerInput.customerOrderNumber === 'string' && customerInput.customerOrderNumber.trim()
+        ? { customerOrderNumber: customerInput.customerOrderNumber.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 100) }
+        : {}),
       ...(isDemoOrder ? { isDemoOrder: true } : {}),
       ...(clientRecordId ? { clientRecordId } : {}),
       ...(isStaffOrderCreation ? {
@@ -4869,7 +5404,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     let autoQuote: CommercialQuote | undefined;
     if (orderNeedsQuote) {
       const validUntil = new Date(createdNow.getTime() + 15 * 24 * 60 * 60 * 1000).toISOString();
-      autoQuote = {
+      const createdQuote: CommercialQuote = {
         id: `qte-${randomUUID()}`,
         reference: `DEV-${year}-${orderToSave.reference.split('-').at(-1) || randomUUID().slice(0, 8).toUpperCase()}`,
         createdAt: createdNow.toISOString(),
@@ -4887,7 +5422,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         status: 'Transmis',
         notes: `Demande de devis / proforma liée au bon de commande ${orderToSave.reference}${hasDeferredStockItems ? ' (conversion automatique stock à 0)' : ''}.`
       };
-      store.quotes.unshift(autoQuote);
+      autoQuote = createdQuote;
+      store.quotes.unshift(createdQuote);
     }
 
     const staffOrderNotificationRoles: AppRole[] = ['Super-Admin', 'Admin simple', 'Commercial', 'Gestionnaire Catalogue', 'Logistique', 'Secrétaire'];
@@ -5233,6 +5769,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   app.patch('/api/orders/:id/status', asyncHandler(async (req, res) => {
     const { id } = req.params;
     const { status, cancellationReason } = req.body || {};
+    const changeRequestId = typeof req.body?.changeRequestId === 'string' ? req.body.changeRequestId.trim() : '';
+    const decisionResponseNote = typeof req.body?.decisionResponseNote === 'string' ? req.body.decisionResponseNote.trim().slice(0, 500) : '';
     const idx = store.orders.findIndex(o => o.id === id || o.reference === id);
     if (idx === -1) {
       res.status(404).json({ error: 'Commande introuvable' });
@@ -5271,6 +5809,13 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         res.status(403).json({ error: 'Cette commande ne vous est pas attribuée ou cette transition n’est pas autorisée.' });
         return;
       }
+      }
+    }
+    if (changeRequestId) {
+      const cancellationRequest = (store.orders[idx].clientOrderChangeRequests || []).find((request) => request.id === changeRequestId);
+      if (user.role === 'client' || status !== 'Annulée' || !cancellationRequest || cancellationRequest.type !== 'annulation' || cancellationRequest.status !== 'pending') {
+        res.status(409).json({ error: 'Cette demande d’annulation ne peut plus être acceptée.' });
+        return;
       }
     }
     if (!canTransition) {
@@ -5353,6 +5898,17 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     if (status === 'Annulée') await clearDeliveryLocations(order.id);
     store.orders[idx].status = status;
     if (status === 'Annulée') store.orders[idx].cancellationReason = cleanCancellationReason;
+    if (changeRequestId && status === 'Annulée') {
+      const approvedRequest = store.orders[idx].clientOrderChangeRequests?.find((request) => request.id === changeRequestId);
+      if (approvedRequest) {
+        const decidedAt = new Date().toISOString();
+        approvedRequest.status = 'completed';
+        approvedRequest.decision = 'accepted';
+        approvedRequest.decidedAt = decidedAt;
+        approvedRequest.decidedByName = user.contactName || user.facilityName || user.role;
+        approvedRequest.responseNote = decisionResponseNote || 'Votre demande a été acceptée et la commande est maintenant annulée.';
+      }
+    }
     if (currentStatus !== status) {
       const statusTimelineLabel = status === 'Confirmée'
         ? 'Commande confirmée'
@@ -5389,6 +5945,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         newValue: status
       });
     }
+    const approvedCancellationResponse = changeRequestId
+      ? store.orders[idx].clientOrderChangeRequests?.find((request) => request.id === changeRequestId)?.responseNote
+      : undefined;
     if (store.orders[idx].userId) {
       store.notifications.unshift({
         id: `notif-${randomUUID()}`,
@@ -5396,7 +5955,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         type: 'status_changed',
         orderId: store.orders[idx].id,
         orderReference: store.orders[idx].reference,
-        message: `Le statut de votre commande ${store.orders[idx].reference} est maintenant : ${status}.`,
+        message: changeRequestId && status === 'Annulée'
+          ? `Votre demande d’annulation a été acceptée. La commande ${store.orders[idx].reference} est maintenant annulée.${approvedCancellationResponse ? ` ${approvedCancellationResponse}` : ''}`
+          : `Le statut de votre commande ${store.orders[idx].reference} est maintenant : ${status}.`,
         targetRole: 'client',
         userId: store.orders[idx].userId,
         read: false
@@ -5759,7 +6320,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
     const itemsNetTotal = order.items.reduce((sum, item) => sum + (item.isQuote ? 0 : item.total), 0);
     const neighborhood = order.customer.neighborhoodId ? getNeighborhoodById(order.customer.neighborhoodId) : undefined;
-    const thresholdFreeDelivery = neighborhood?.id !== 'centre-ville' && itemsNetTotal >= FREE_DELIVERY_THRESHOLD_FCFA;
+    const thresholdFreeDelivery = Boolean(neighborhood && neighborhood.id !== 'centre-ville' && itemsNetTotal >= FREE_DELIVERY_THRESHOLD_FCFA);
     const deliveryFee = order.customer.deliveryMode === 'retrait' || thresholdFreeDelivery
       ? 0
       : neighborhood?.baseDeliveryFee ?? Math.max(0, Math.trunc(Number(order.deliveryFee ?? order.customer.deliveryFee) || 0));
@@ -5812,6 +6373,93 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       saveStoreLocal(store);
     }
     if (clientNotification) scheduleBackgroundTask(sendPushForNotification(clientNotification), `remise sur la commande ${order.reference}`);
+    res.json({ success: true });
+  }));
+
+  app.patch('/api/orders/:id/delivery-fee', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    if (user.role !== 'Super-Admin' && user.permissions?.includes('logistics_manage') !== true) {
+      res.status(403).json({ error: 'Le droit « Gérer les livraisons » est requis pour confirmer ces frais.' });
+      return;
+    }
+    const order = await loadDiscountOrder(req.params.id);
+    if (!order) {
+      res.status(404).json({ error: 'Commande introuvable.' });
+      return;
+    }
+    if (order.status === 'Annulée' || order.customer.deliveryMode === 'retrait') {
+      res.status(409).json({ error: 'Cette commande ne nécessite pas de frais de livraison.' });
+      return;
+    }
+    if (!order.customer.deliveryFeePending) {
+      res.status(409).json({ error: 'Les frais de livraison de cette commande ont déjà été confirmés.' });
+      return;
+    }
+    if ((order.invoices || []).some((invoice) => invoice.type === 'facture')) {
+      res.status(409).json({ error: 'Une facture existe déjà. Corrigez le document selon la procédure de facture corrigée.' });
+      return;
+    }
+    const body = req.body || {};
+    const deliveryFee = Number(body.deliveryFee);
+    if (!Number.isSafeInteger(deliveryFee) || deliveryFee < 0 || deliveryFee > 1_000_000_000) {
+      res.status(400).json({ error: 'Saisissez des frais de livraison valides en FCFA.' });
+      return;
+    }
+    if (!isTodayOrFutureLibrevilleDate(body.expectedDeliveryDate)) {
+      res.status(400).json({ error: 'Choisissez une date de livraison prévue, aujourd’hui ou ultérieure.' });
+      return;
+    }
+
+    const oldTotal = Math.max(0, Math.trunc(Number(order.estimatedTotal) || 0));
+    const previousFee = Math.max(0, Math.trunc(Number(order.deliveryFee ?? order.customer.deliveryFee) || 0));
+    order.deliveryFee = deliveryFee;
+    order.customer.deliveryFee = deliveryFee;
+    order.customer.deliveryFeePending = undefined;
+    order.estimatedTotal = Math.max(0, oldTotal - previousFee + deliveryFee);
+    order.expectedDeliveryDate = body.expectedDeliveryDate;
+    order.expectedDeliverySlot = 'Créneau à confirmer par le livreur';
+    order.deliveryEstimated = `Livraison prévue le ${new Intl.DateTimeFormat('fr-FR', {
+      timeZone: 'Africa/Libreville', day: 'numeric', month: 'long', year: 'numeric',
+    }).format(new Date(`${body.expectedDeliveryDate}T12:00:00+01:00`))}`;
+    order.isPaid = getOrderPaidAmount(order) >= order.estimatedTotal;
+
+    const timestamp = new Date().toISOString();
+    const staffLog = appendStaffLog(user, {
+      category: 'orders',
+      severity: 'info',
+      actionLabel: 'Frais de livraison confirmés',
+      targetType: 'order',
+      targetId: order.id,
+      targetLabel: `${order.reference} · ${order.customer.facilityName}`,
+      details: `Livraison ${order.deliveryFee.toLocaleString('fr-FR')} FCFA · prévue le ${body.expectedDeliveryDate}`,
+      previousValue: 'Tarif à confirmer',
+      newValue: `${order.deliveryFee.toLocaleString('fr-FR')} FCFA · total ${order.estimatedTotal.toLocaleString('fr-FR')} FCFA`,
+    });
+    let clientNotification: AppNotification | undefined;
+    if (order.userId) {
+      clientNotification = {
+        id: `notif-${randomUUID()}`,
+        timestamp,
+        type: 'admin_message',
+        title: 'Livraison confirmée',
+        orderId: order.id,
+        orderReference: order.reference,
+        message: `Les frais de livraison sont de ${deliveryFee.toLocaleString('fr-FR')} FCFA. Le nouveau total estimé est de ${order.estimatedTotal.toLocaleString('fr-FR')} FCFA. Livraison prévue le ${order.deliveryEstimated?.replace(/^Livraison prévue le /, '')}.`,
+        targetRole: 'client',
+        userId: order.userId,
+        read: false,
+        actionUrl: '/#dashboard',
+      };
+      store.notifications.unshift(clientNotification);
+    }
+
+    if (persistence) {
+      await persistence.persistOrderFinance({ order, notifications: clientNotification ? [clientNotification] : [], staffLog });
+      if (!process.env.VERCEL) saveStoreLocal(store);
+    } else {
+      saveStoreLocal(store);
+    }
+    if (clientNotification) scheduleBackgroundTask(sendPushForNotification(clientNotification), `confirmation livraison ${order.reference}`);
     res.json({ success: true });
   }));
 
@@ -6210,6 +6858,13 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     }
 
     const installmentIds = new Set<string>();
+    const usedPaymentReferences = new Set(
+      store.orders.flatMap((candidate) => [
+        candidate.mobilePayment?.transactionReference,
+        ...(candidate.installments || []).map((installment) => installment.transactionReference),
+      ]).filter((reference): reference is string => Boolean(reference?.trim()))
+        .map((reference) => reference.trim().toLocaleLowerCase('fr')),
+    );
     const newInstallments: PaymentInstallment[] = [];
     for (const raw of installments) {
       if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id.trim() || installmentIds.has(raw.id)) {
@@ -6224,21 +6879,29 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         ? raw.paymentMethod as PaymentInstallment['paymentMethod']
         : null;
       const type = raw.type === 'acompte' || raw.type === 'solde' ? raw.type : null;
-      const paidAt = typeof raw.paidAt === 'string' ? raw.paidAt : '';
+      const transactionReference = typeof raw.transactionReference === 'string' ? raw.transactionReference.trim().slice(0, 120) : '';
       if (!type || !paymentMethod || !Number.isSafeInteger(amount) || amount <= 0 ||
-          raw.status !== 'valide' || !Number.isFinite(Date.parse(paidAt))) {
-        res.status(400).json({ error: 'Les informations du paiement sont invalides.' });
+          raw.status !== 'valide' || raw.verificationConfirmed !== true || !transactionReference) {
+        res.status(400).json({ error: 'Pour enregistrer un versement, indiquez sa référence ou le numéro du reçu et confirmez que les fonds ont été reçus.' });
         return;
       }
+      const normalizedReference = transactionReference.toLocaleLowerCase('fr');
+      if (usedPaymentReferences.has(normalizedReference)) {
+        res.status(409).json({ error: 'Cette référence ou ce numéro de reçu est déjà associé à un paiement.' });
+        return;
+      }
+      usedPaymentReferences.add(normalizedReference);
+      const verifiedAt = new Date().toISOString();
       newInstallments.push({
         id: raw.id.slice(0, 120),
         type,
         amount,
         paymentMethod,
-        transactionReference: typeof raw.transactionReference === 'string' ? raw.transactionReference.trim().slice(0, 120) || undefined : undefined,
+        transactionReference,
         status: 'valide',
-        paidAt,
-        validatedBy: typeof raw.validatedBy === 'string' ? raw.validatedBy.trim().slice(0, 120) || undefined : undefined,
+        paidAt: verifiedAt,
+        verificationConfirmedAt: verifiedAt,
+        validatedBy: user.contactName || user.facilityName || user.phone || user.role,
       });
     }
     if (newInstallments.length > 0 && !hasPermission('payments_manage') && !hasPermission('receivables_payments_manage')) {
@@ -6666,68 +7329,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     res.status(201).json(reminder);
   }));
 
-  app.patch('/api/orders/:id/payment', asyncHandler(async (req, res) => {
-    const { id } = req.params;
-    const { isPaid } = req.body || {};
-    const idx = store.orders.findIndex(o => o.id === id || o.reference === id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Commande introuvable' });
-      return;
-    }
-    if (typeof isPaid !== 'boolean') {
-      res.status(400).json({ error: 'Le statut de paiement doit être vrai ou faux.' });
-      return;
-    }
-    const wasPaid = store.orders[idx].isPaid;
-    const order = store.orders[idx];
-    const verifiedInstallmentTotal = (order.installments || []).reduce(
-      (sum, installment) => sum + (installment.status === 'valide' ? Math.max(0, Number(installment.amount) || 0) : 0),
-      0,
-    );
-    order.isPaid = isPaid;
-    order.amountPaid = isPaid
-      ? order.estimatedTotal
-      : Math.min(order.estimatedTotal, wasPaid ? verifiedInstallmentTotal : Math.max(verifiedInstallmentTotal, Number(order.amountPaid) || 0));
-    if (isPaid) order.collectionDueDate = undefined;
-    if (store.orders[idx].mobilePayment) {
-      store.orders[idx].mobilePayment!.status = isPaid ? 'verified' : 'pending';
-      if (isPaid && !store.orders[idx].mobilePayment!.validatedAt) {
-        store.orders[idx].mobilePayment!.validatedAt = new Date().toISOString();
-      }
-    }
-    const actorUser = (req as AuthenticatedRequest).authenticatedUser;
-    appendStaffLog(actorUser, {
-      category: 'orders',
-      severity: isPaid ? 'info' : 'warning',
-      actionLabel: isPaid ? 'Validation paiement commande' : 'Annulation statut payé',
-      targetType: 'order',
-      targetId: store.orders[idx].id,
-      targetLabel: `${store.orders[idx].reference} · ${store.orders[idx].customer.facilityName}`,
-      details: `Statut financier de ${store.orders[idx].reference} (${store.orders[idx].estimatedTotal.toLocaleString('fr-FR')} FCFA) défini sur « ${isPaid ? 'Payée' : 'Non payée'} ».`,
-      previousValue: wasPaid ? 'Payée' : 'Non payée',
-      newValue: isPaid ? 'Payée' : 'Non payée'
-    });
-    if (wasPaid !== isPaid && store.orders[idx].userId) {
-      store.notifications.unshift({
-        id: `notif-${randomUUID()}`,
-        timestamp: new Date().toISOString(),
-        type: 'payment_updated',
-        orderId: store.orders[idx].id,
-        orderReference: store.orders[idx].reference,
-        message: isPaid
-          ? `Le paiement de votre commande ${store.orders[idx].reference} a été confirmé.`
-          : `Le paiement de votre commande ${store.orders[idx].reference} est en attente de vérification.`,
-        targetRole: 'client',
-        userId: store.orders[idx].userId,
-        read: false
-      });
-    }
-    const customerPaymentNotification = wasPaid !== isPaid && store.orders[idx].userId ? store.notifications[0] : null;
-    await saveStore(store, persistence);
-    if (customerPaymentNotification) {
-      scheduleBackgroundTask(sendPushForNotification(customerPaymentNotification), `notification de paiement ${store.orders[idx].reference}`);
-    }
-    res.json(store.orders[idx]);
+  app.patch('/api/orders/:id/payment', asyncHandler(async (_req, res) => {
+    res.status(410).json({ error: 'Le statut « payée » ne peut plus être changé directement. Enregistrez un versement avec sa référence ou son reçu, puis confirmez sa réception.' });
   }));
 
   app.patch('/api/orders/:id/mobile-payment', asyncHandler(async (req, res) => {
@@ -6856,9 +7459,20 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const approved = req.body?.approved === true;
     const now = new Date().toISOString();
     if (!approved) {
+      const reason = String(req.body?.reason || '').trim();
+      if (reason.length < 5) {
+        res.status(400).json({ error: 'Indiquez un motif précis d’au moins 5 caractères pour refuser ce versement.' });
+        return;
+      }
       payment.status = 'failed';
-      payment.operatorNotes = String(req.body?.reason || 'Référence non confirmée par Gloryday Pharma.').trim().slice(0, 300);
+      payment.operatorNotes = reason.slice(0, 300);
+      payment.validatedAt = now;
+      payment.validatedBy = user.contactName || user.facilityName || user.phone || user.role;
     } else {
+      if (req.body?.verificationConfirmed !== true) {
+        res.status(400).json({ error: 'Confirmez que vous avez vérifié le relevé opérateur et la réception réelle des fonds.' });
+        return;
+      }
       const remainingBalance = getOrderRemainingBalance(order);
       const amount = Number(payment.amount);
       if (!Number.isSafeInteger(amount) || amount <= 0 || amount > remainingBalance) {
@@ -6900,6 +7514,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         transactionReference: payment.transactionReference,
         status: 'valide',
         paidAt: now,
+        verificationConfirmedAt: now,
         validatedBy: validatorName,
       }];
       order.amountPaid = getOrderPaidAmount(order);
@@ -6907,6 +7522,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       order.collectionDueDate = order.isPaid ? undefined : payment.plannedRemainderDueDate || order.collectionDueDate;
       payment.status = 'verified';
       payment.validatedAt = now;
+      payment.validatedBy = validatorName;
       payment.operatorNotes = undefined;
     }
     order.customer.mobilePayment = payment;
@@ -6919,7 +7535,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       targetLabel: `${order.reference} · ${order.customer.facilityName}`,
       details: approved
         ? `${payment.amount?.toLocaleString('fr-FR')} FCFA confirmés; solde restant ${getOrderRemainingBalance(order).toLocaleString('fr-FR')} FCFA.`
-        : `Versement déclaré ${payment.amount?.toLocaleString('fr-FR')} FCFA refusé; référence ${payment.transactionReference}.`,
+        : `Versement déclaré ${payment.amount?.toLocaleString('fr-FR')} FCFA refusé; référence ${payment.transactionReference}. Motif : ${payment.operatorNotes}.`,
       newValue: approved ? payment.status : 'failed',
     });
     const clientNotification = order.userId ? {
@@ -6932,7 +7548,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         ? order.isPaid
           ? `Votre paiement total de ${payment.amount?.toLocaleString('fr-FR')} FCFA pour ${order.reference} est confirmé.`
           : `Votre versement de ${payment.amount?.toLocaleString('fr-FR')} FCFA pour ${order.reference} est confirmé. Solde restant : ${getOrderRemainingBalance(order).toLocaleString('fr-FR')} FCFA${order.collectionDueDate ? ` · échéance proposée acceptée : ${order.collectionDueDate}` : ''}.`
-        : `Le versement déclaré pour ${order.reference} n’a pas pu être confirmé. Vérifiez la référence puis transmettez un nouveau justificatif.`,
+        : `Le versement déclaré pour ${order.reference} n’a pas pu être confirmé : ${payment.operatorNotes}. Vérifiez la référence puis transmettez un nouveau justificatif.`,
       targetRole: 'client' as const,
       userId: order.userId,
       read: false,

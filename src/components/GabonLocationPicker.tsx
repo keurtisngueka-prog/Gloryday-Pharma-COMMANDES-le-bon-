@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { GABON_LOCALITIES, getGabonLocality, isGrandLibrevilleLocality } from '../data/gabonLocations';
 import { NeighborhoodPicker } from './NeighborhoodPicker';
 
@@ -29,6 +29,11 @@ export const GabonLocationPicker: React.FC<GabonLocationPickerProps> = ({
   const locality = getGabonLocality(city);
   const neighborhoodOptions = locality?.neighborhoods || ['Centre-ville', 'Autre quartier'];
   const selectClass = `mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 ${compact ? 'py-2 text-xs' : 'py-2.5 text-sm'} text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100`;
+
+  useEffect(() => {
+    if (city) setOtherCityMode(!getGabonLocality(city));
+    if (neighborhoodName) setOtherNeighborhoodMode(!getGabonLocality(city)?.neighborhoods?.includes(neighborhoodName));
+  }, [city, neighborhoodName]);
 
   return (
     <div className="grid gap-3 sm:grid-cols-2">

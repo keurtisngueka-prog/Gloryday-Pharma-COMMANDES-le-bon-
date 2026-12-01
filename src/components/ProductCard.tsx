@@ -10,11 +10,12 @@ import {
   Maximize2,
   MessageCircle,
   Sparkles,
-  TrendingDown
+  TrendingDown,
+  AlertCircle
 } from 'lucide-react';
 import { Product, ProductVariant } from '../types';
 import { calculateItemVolumePrice, getActiveVolumeDiscountSettings } from '../utils/volumeDiscount';
-import { getVariantPromotion } from '../utils/productPromotions';
+import { formatPromotionEndDate, getEffectiveProductPrice, getVariantPromotion } from '../utils/productPromotions';
 import { getProductBrand } from '../utils/productBrandMetadata';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { ProductImage } from './ProductImage';
@@ -40,15 +41,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
   const selectedVariant = product.variants[selectedVariantIndex] || product.variants[0];
+  const selectedPrice = getEffectiveProductPrice(product, selectedVariant);
+  const effectiveVariant = { ...selectedVariant, price: selectedPrice };
   const displayProductName = formatProductNameWithVariant(product.name, selectedVariant?.label);
   const productBrand = getProductBrand(product);
-  const isQuote = selectedVariant?.price === 0 || Boolean(product.isQuote);
+  const availabilityToConfirm = Boolean(product.availabilityToConfirm);
+  const isQuote = selectedPrice === 0 || Boolean(product.isQuote);
   const volumeConfig = getActiveVolumeDiscountSettings();
 
   const promotion = getVariantPromotion(product, selectedVariant);
   const discountPercent = promotion.discountPercent;
   const originalPrice = promotion.originalPrice;
-  const hasDiscount = Boolean(!isQuote && originalPrice && originalPrice > selectedVariant.price);
+  const hasDiscount = Boolean(!isQuote && originalPrice && originalPrice > selectedPrice);
   const showPromotionBadge = !isQuote && promotion.active;
 
   // Handle escape key to close bottom sheet
@@ -67,13 +71,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const handleQuickAdd = (e: React.MouseEvent) => {
     e.stopPropagation();
-    onAddToCart(product, selectedVariant, 1);
+    onAddToCart(product, effectiveVariant, 1);
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1200);
   };
 
   const handleModalAdd = () => {
-    onAddToCart(product, selectedVariant, quantity);
+    onAddToCart(product, effectiveVariant, quantity);
     setJustAdded(true);
     setTimeout(() => {
       setJustAdded(false);
@@ -123,7 +127,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             />
           </button>
 
-          {/* Cart and promotion badges; inventory availability stays private. */}
+          {/* Show a confirmation hint without exposing internal stock quantities. */}
           <div className="absolute top-2 left-2 right-2 flex items-start justify-between pointer-events-none gap-1">
             <div className="flex flex-wrap items-center gap-1">
               {isInCart && (
@@ -173,6 +177,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </h3>
             {productBrand && <p className="mt-1 text-[10px] font-semibold text-slate-600">Marque : <span className="text-slate-800">{productBrand}</span></p>}
             {product.reference && <p className="mt-1 text-[10px] font-semibold text-emerald-800">Réf. {product.reference}</p>}
+            {availabilityToConfirm && <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-900"><AlertCircle className="h-3 w-3" />Disponibilité à confirmer</p>}
 
             {product.variants.length > 1 ? (
               <label className="mt-2 block text-[10px] font-bold text-slate-600" onClick={event => event.stopPropagation()}>
@@ -185,7 +190,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 >
                   {product.variants.map((variant, index) => (
                     <option key={`${variant.label}-${index}`} value={index}>
-                      {variant.label} · {variant.price > 0 ? `${variant.price.toLocaleString('fr-FR')} FCFA` : 'Sur devis'}
+                      {variant.label} · {getEffectiveProductPrice(product, variant) > 0 ? `${getEffectiveProductPrice(product, variant).toLocaleString('fr-FR')} FCFA` : 'Sur devis'}
                     </option>
                   ))}
                 </select>
@@ -214,7 +219,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   )}
                   <div className="flex items-baseline gap-0.5">
                     <span className="text-xs sm:text-sm font-extrabold text-[#000000] tabular-nums tracking-tight">
-                      {selectedVariant.price.toLocaleString('fr-FR')}
+                      {selectedPrice.toLocaleString('fr-FR')}
                     </span>
                     <span className="text-[10px] font-bold text-slate-500">FCFA</span>
                   </div>
@@ -281,6 +286,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 <h2 className="text-base sm:text-lg font-bold text-[#161618] truncate leading-tight mt-0.5">
                   {product.name}
                 </h2>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-600">
+                  {productBrand && <span><strong>Marque :</strong> {productBrand}</span>}
+                  {product.reference && <span className="font-mono"><strong>Réf. :</strong> {product.reference}</span>}
+                </div>
               </div>
               <button
                 type="button"
@@ -332,6 +341,55 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 )}
               </div>
 
+              {/* Buy first: price and availability before the technical details. */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4" aria-label="Prix et disponibilité">
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Prix du conditionnement choisi</span>
+                    {isQuote ? (
+                      <span className="mt-0.5 block text-lg font-extrabold text-amber-700">Sur devis</span>
+                    ) : (
+                      <span className="mt-0.5 block text-xl font-black tabular-nums text-slate-950">{selectedPrice.toLocaleString('fr-FR')} FCFA <span className="text-xs font-semibold text-slate-500">/ unité</span></span>
+                    )}
+                  </div>
+                  {promotion.active && <span className="rounded-full bg-rose-50 px-2.5 py-1 text-[10px] font-extrabold text-rose-700">{discountPercent > 0 ? `PROMO −${discountPercent}%` : 'EN PROMOTION'}</span>}
+                </div>
+                {availabilityToConfirm && (
+                  <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] leading-relaxed text-amber-950">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                    <span><strong>Disponibilité à confirmer.</strong> Vous pouvez ajouter cet article et envoyer votre demande; l’équipe vous confirmera la disponibilité et le délai.</span>
+                  </div>
+                )}
+              </section>
+
+              {/* Keep format selection immediately after the price summary. */}
+              <div>
+                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#161618]">
+                  Conditionnement & tarif
+                </label>
+                <div className="space-y-1.5">
+                  {product.variants.map((v, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setSelectedVariantIndex(i)}
+                      className={`w-full rounded-xl p-3 text-left text-xs transition-all ${
+                        selectedVariantIndex === i
+                          ? 'border-2 border-emerald-700 bg-emerald-50 font-bold text-emerald-900'
+                          : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center justify-between gap-3">
+                        <span>{v.label}</span>
+                        <span className="shrink-0 text-right font-extrabold tabular-nums">
+                          {getEffectiveProductPrice(product, v) > 0 ? `${getEffectiveProductPrice(product, v).toLocaleString('fr-FR')} FCFA` : 'Sur devis'}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Technical Description */}
               <div>
                 <h4 className="text-xs font-bold text-[#161618] uppercase tracking-wider mb-1.5">
@@ -340,6 +398,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed bg-slate-50/80 p-3.5 rounded-xl border border-slate-100">
                   {product.description || 'Aucune description technique renseignée.'}
                 </p>
+                {promotion.active && (
+                  <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-950">
+                    <p className="font-bold">Conditions de la promotion</p>
+                    <p className="mt-0.5">{product.promotionEndDate ? `Offre valable jusqu’au ${formatPromotionEndDate(product.promotionEndDate) || product.promotionEndDate}` : 'Aucune date limite n’est précisée.'}</p>
+                    {product.promotionTerms && <p className="mt-1 leading-relaxed">{product.promotionTerms}</p>}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -377,45 +442,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 </div>
               )}
 
-              {/* Conditionnements / Variants Selector */}
-              <div>
-                <label className="block text-xs font-bold text-[#161618] uppercase tracking-wider mb-2">
-                  Conditionnement & Tarif :
-                </label>
-                <div className="space-y-1.5">
-                  {product.variants.map((v, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setSelectedVariantIndex(i)}
-                      className={`w-full p-3 rounded-xl flex items-center justify-between text-xs text-left transition-all cursor-pointer ${
-                        selectedVariantIndex === i
-                          ? 'bg-emerald-50 border-2 border-emerald-700 font-bold text-emerald-900'
-                          : 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-800'
-                      }`}
-                    >
-                      <span>{v.label}</span>
-                      <div className="text-right">
-                        {v.price > 0 ? (
-                          <div className="flex items-center gap-1.5 justify-end">
-                            {((v.discountPercentage && v.discountPercentage > 0) || (product.discountPercentage && product.discountPercentage > 0)) && (v.originalPrice || product.originalPrice) && (
-                              <span className="text-[10px] text-slate-400 line-through">
-                                {(v.originalPrice || product.originalPrice)!.toLocaleString('fr-FR')} F
-                              </span>
-                            )}
-                            <span className="font-extrabold tabular-nums">
-                              {v.price.toLocaleString('fr-FR')} FCFA
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="font-extrabold text-amber-700">Sur devis</span>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               {/* Volume Discount Schedule */}
               {!isQuote && volumeConfig.enabled && (
                 <div className="p-3.5 bg-blue-50/70 border border-blue-100 rounded-xl space-y-2">
@@ -443,62 +469,36 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 </div>
               )}
 
-              {/* Quantity Stepper */}
-              {(
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="text-xs font-bold text-slate-700">Quantité désirée :</span>
-                    <div className="flex items-center bg-white border border-slate-300 rounded-lg p-0.5">
-                      <button
-                        type="button"
-                        onClick={decrementQty}
-                        disabled={quantity <= 1}
-                        className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 rounded disabled:opacity-30 cursor-pointer"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="w-10 text-center font-bold text-xs tabular-nums text-slate-900">
-                        {quantity}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={incrementQty}
-                        className="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 rounded cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {!isQuote && (() => {
-                    const calc = calculateItemVolumePrice(selectedVariant.price, quantity, false);
-                    return calc.savings > 0 ? (
-                      <p className="text-[11px] font-semibold text-emerald-600 flex items-center justify-end gap-1">
-                        <TrendingDown className="w-3 h-3" />
-                        Remise volume : -{calc.savings.toLocaleString('fr-FR')} FCFA ({calc.discountPercent}%)
-                      </p>
-                    ) : null;
-                  })()}
-                </div>
-              )}
             </div>
 
             {/* Bottom Actions Bar (Fixed in Sheet) */}
-            <div className="p-4 bg-white border-t border-slate-100 flex items-center gap-2.5 shrink-0">
-              <a
-                href={generateWhatsAppInquiryUrl()}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-12 h-12 rounded-xl border border-slate-200 hover:bg-slate-50 flex items-center justify-center text-emerald-700 shrink-0 transition-colors"
-                title="Poser une question sur WhatsApp"
-              >
-                <MessageCircle className="w-5 h-5" />
-              </a>
+            <div className="shrink-0 border-t border-slate-100 bg-white p-3 sm:p-4">
+              <div className="grid grid-cols-[auto_minmax(0,1fr)_40px] items-center gap-2 sm:gap-2.5">
+                <div className="flex h-11 items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5" aria-label="Quantité désirée">
+                  <button
+                    type="button"
+                    onClick={decrementQty}
+                    disabled={quantity <= 1}
+                    aria-label="Retirer une unité"
+                    className="flex h-9 w-8 items-center justify-center rounded-lg text-slate-700 hover:bg-white disabled:opacity-30"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="w-7 text-center text-xs font-bold tabular-nums text-slate-900">{quantity}</span>
+                  <button
+                    type="button"
+                    onClick={incrementQty}
+                    aria-label="Ajouter une unité"
+                    className="flex h-9 w-8 items-center justify-center rounded-lg text-slate-700 hover:bg-white"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
 
               <button
                 type="button"
                 onClick={handleModalAdd}
-                className={`flex-1 h-12 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md ${
+                className={`flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-[11px] font-bold transition-all shadow-md sm:text-sm ${
                   justAdded
                     ? 'bg-emerald-600 text-white'
                     : isQuote
@@ -520,21 +520,32 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   </>
                 ) : isQuote ? (
                   <>
-                    <FileText className="w-4 h-4" />
-                    <span>Demander un devis ({quantity} unité{quantity > 1 ? 's' : ''})</span>
+                    <FileText className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Demander un devis</span>
                   </>
                 ) : (
                   <>
-                    <Plus className="w-4 h-4" />
-                    <span>
-                      Ajouter · {(() => {
-                        const calc = calculateItemVolumePrice(selectedVariant.price, quantity, false);
-                        return `${calc.totalWithDiscount.toLocaleString('fr-FR')} F`;
-                      })()}
-                    </span>
+                    <Plus className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Ajouter · {calculateItemVolumePrice(selectedPrice, quantity, false).totalWithDiscount.toLocaleString('fr-FR')} F</span>
                   </>
                 )}
               </button>
+
+              <a
+                href={generateWhatsAppInquiryUrl()}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Poser une question sur WhatsApp"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-emerald-800 transition-colors hover:bg-slate-50"
+                title="Poser une question sur WhatsApp"
+              >
+                <MessageCircle className="h-4 w-4" />
+              </a>
+              </div>
+              {!isQuote && (() => {
+                const calc = calculateItemVolumePrice(selectedPrice, quantity, false);
+                return calc.savings > 0 ? <p className="mt-1.5 text-right text-[10px] font-semibold text-emerald-700">Remise volume : −{calc.savings.toLocaleString('fr-FR')} FCFA ({calc.discountPercent}%)</p> : null;
+              })()}
             </div>
           </div>
         </div>

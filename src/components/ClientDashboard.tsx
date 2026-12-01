@@ -296,6 +296,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [remainderChoiceNote, setRemainderChoiceNote] = useState('');
   const [savingRemainderOrderId, setSavingRemainderOrderId] = useState<string | null>(null);
   const [remainderChoiceFeedback, setRemainderChoiceFeedback] = useState<{ orderId: string; type: 'success' | 'error'; message: string } | null>(null);
+  const [changeReplyDrafts, setChangeReplyDrafts] = useState<Record<string, string>>({});
+  const [changeReplyBusyId, setChangeReplyBusyId] = useState('');
+  const [changeReplyFeedback, setChangeReplyFeedback] = useState<{ requestId: string; type: 'success' | 'error'; message: string } | null>(null);
   const [isRefreshingOrders, setIsRefreshingOrders] = useState(false);
   const [ordersRefreshError, setOrdersRefreshError] = useState<string | null>(null);
   const ordersRefreshInFlight = useRef(false);
@@ -351,6 +354,23 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       void onRefreshOrders().catch(() => {});
     } finally {
       setSavingRemainderOrderId(null);
+    }
+  };
+
+  const submitChangeRequestReply = async (order: Order, requestId: string) => {
+    const message = changeReplyDrafts[requestId]?.trim() || '';
+    if (message.length < 3 || changeReplyBusyId) return;
+    setChangeReplyBusyId(requestId);
+    setChangeReplyFeedback(null);
+    try {
+      await api.replyClientOrderChangeRequest(order.id, requestId, message);
+      setChangeReplyDrafts(current => ({ ...current, [requestId]: '' }));
+      setChangeReplyFeedback({ requestId, type: 'success', message: 'Votre réponse est envoyée. La demande revient dans la file de l’équipe.' });
+      await onRefreshOrders();
+    } catch (cause) {
+      setChangeReplyFeedback({ requestId, type: 'error', message: cause instanceof Error ? cause.message : 'La réponse n’a pas pu être envoyée. Réessayez.' });
+    } finally {
+      setChangeReplyBusyId('');
     }
   };
 
@@ -683,6 +703,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <p className="text-xs font-extrabold uppercase tracking-wide text-emerald-800">Commande à suivre</p>
                       <h2 className="mt-1 text-lg font-black text-slate-950">Commande {homeOrder.reference}</h2>
                       <p className="mt-1 text-xs leading-relaxed text-slate-600">{homeOrder.items.length} article(s) · {homeOrder.estimatedTotal.toLocaleString('fr-FR')} FCFA</p>
+                      {homeOrder.customer.deliveryFeePending && <p className="mt-1 text-[11px] font-semibold text-amber-800">Total provisoire : frais et délai de livraison à confirmer.</p>}
                       <p className="mt-1 text-xs text-slate-600">{homeOrder.expectedDeliveryDate
                         ? `Livraison prévue le ${new Date(`${homeOrder.expectedDeliveryDate}T12:00:00`).toLocaleDateString('fr-FR', { timeZone: 'Africa/Libreville', day: 'numeric', month: 'long' })}${homeOrder.expectedDeliverySlot ? ` · ${homeOrder.expectedDeliverySlot}` : ''}`
                         : 'Date de livraison à confirmer par l’équipe.'}</p>
@@ -1546,6 +1567,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               <div className="text-xs font-bold text-slate-900 mt-1 tabular-nums">
                                 {order.estimatedTotal.toLocaleString('fr-FR')} FCFA · {order.items.length} article(s)
                               </div>
+                              {order.customer.deliveryFeePending && <p className="mt-1 text-[10px] font-semibold text-amber-800">Frais et délai de livraison à confirmer</p>}
                             </div>
 
                             {item.isOngoing && !isEditing && (
@@ -1781,6 +1803,12 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   ? order.invoices?.find((document) => document.id === invoice.correctionOfInvoiceId)
                   : undefined;
                 const lineSummary = (invoice.lineItems || []).slice(0, 2).map((line) => `${line.quantity} × ${formatProductNameWithVariant(line.productName, line.variant)}`).join(' · ');
+                const orderTotal = getOrderBillingTotal(order);
+                const orderPaid = getOrderPaidAmount(order);
+                const orderRemaining = getOrderRemainingBalance(order);
+                const collectionDueLabel = orderRemaining > 0 && order.collectionDueDate
+                  ? formatCollectionDueDate(order.collectionDueDate)
+                  : '';
                 return (
                   <article key={invoice.id} className="group flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-emerald-200 hover:shadow-md sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <div className="flex min-w-0 items-start gap-3">
@@ -1801,7 +1829,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         <p className="mt-1 line-clamp-1 text-[11px] text-slate-500">{lineSummary || invoice.clientFacilityName || order.customer.facilityName}</p>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between gap-4 border-t border-slate-100 pt-3 sm:justify-end sm:border-0 sm:pt-0">
+                    <div className="flex flex-col gap-3 border-t border-slate-100 pt-3 sm:min-w-[250px] sm:items-end sm:border-0 sm:pt-0">
+                      <div className="flex items-start justify-between gap-4 sm:justify-end">
                       <div className="text-left sm:text-right">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Montant du document</div>
                         <div className="mt-0.5 whitespace-nowrap text-base font-black tabular-nums text-slate-950">{invoice.totalTTC.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-500">FCFA</span></div>
@@ -1816,6 +1845,22 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         <FileDown className="h-4 w-4" />
                         {downloadingInvoiceId === invoice.id ? 'Préparation…' : 'Télécharger'}
                       </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-[10px] sm:w-full">
+                        <div>
+                          <span className="block font-semibold text-slate-500">Commande · total</span>
+                          <strong className="mt-0.5 block tabular-nums text-xs text-slate-900">{orderTotal.toLocaleString('fr-FR')} FCFA</strong>
+                        </div>
+                        <div>
+                          <span className="block font-semibold text-slate-500">Déjà réglé</span>
+                          <strong className="mt-0.5 block tabular-nums text-xs text-slate-900">{orderPaid.toLocaleString('fr-FR')} FCFA</strong>
+                        </div>
+                        <div className="col-span-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-slate-200 pt-2">
+                          <span className="font-bold text-slate-600">Reste à régler sur la commande</span>
+                          <strong className={`tabular-nums text-xs ${orderRemaining > 0 ? 'text-amber-800' : 'text-emerald-800'}`}>{orderRemaining.toLocaleString('fr-FR')} FCFA</strong>
+                          {collectionDueLabel && <span className="w-full text-slate-500">Échéance convenue : {collectionDueLabel}</span>}
+                        </div>
+                      </div>
                     </div>
                   </article>
                 );
@@ -1897,6 +1942,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             ? 'Préparation'
                             : order.customer.deliveryMode === 'retrait' ? 'Retrait à organiser' : 'À planifier';
                 const latestRemainderRequest = order.clientRemainderRequests?.[order.clientRemainderRequests.length - 1];
+                const latestChangeRequest = order.clientOrderChangeRequests?.[order.clientOrderChangeRequests.length - 1];
+                const hasOpenChangeRequest = latestChangeRequest?.status === 'pending' || latestChangeRequest?.status === 'needs_info' || (latestChangeRequest?.type === 'modification' && latestChangeRequest.status === 'accepted');
                 const remainderChoiceLabels: Record<ClientRemainderChoice, string> = {
                   continue_partial: 'Recevoir les articles disponibles puis le reste',
                   wait_for_restock: 'Attendre que les articles manquants soient disponibles',
@@ -1979,6 +2026,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         <span className="text-slate-900 font-bold text-sm">
                           {deliveryTrackingActive ? `${billingTotal.toLocaleString('fr-FR')} FCFA facturés` : `${order.estimatedTotal.toLocaleString('fr-FR')} FCFA`}
                         </span>
+                        {order.customer.deliveryFeePending && <span className="rounded-md bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900">Frais de livraison à confirmer</span>}
                       </div>
 
                       <div className="text-xs text-slate-500 line-clamp-1">
@@ -2203,17 +2251,40 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => openOrderConversation(order, 'modification')}
+                          disabled={hasOpenChangeRequest}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
                           title="Écrire à l’équipe pour demander une modification de cette commande"
                         >
                           <Pencil className="h-3.5 w-3.5" />
-                          <span>Demander une modification</span>
+                          <span>{hasOpenChangeRequest ? 'Demande en cours' : 'Demander une modification'}</span>
                         </button>
                       )}
-                      {order.status === 'À confirmer' && (
-                        <button type="button" onClick={() => openOrderConversation(order, 'annulation')} className="py-1.5 px-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 font-bold text-xs whitespace-nowrap">
-                          Demander l’annulation
+                      {order.status !== 'Annulée' && order.status !== 'Livrée' && (
+                        <button type="button" disabled={hasOpenChangeRequest} onClick={() => openOrderConversation(order, 'annulation')} className="py-1.5 px-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 font-bold text-xs whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60">
+                          {hasOpenChangeRequest ? 'Demande en cours' : 'Demander l’annulation'}
                         </button>
+                      )}
+                      {latestChangeRequest && (
+                        <div className={`basis-full rounded-xl border px-3 py-2.5 text-[11px] ${latestChangeRequest.status === 'pending' ? 'border-amber-200 bg-amber-50 text-amber-950' : latestChangeRequest.status === 'needs_info' ? 'border-blue-200 bg-blue-50 text-blue-950' : latestChangeRequest.status === 'rejected' ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-emerald-200 bg-emerald-50 text-emerald-950'}`}>
+                          <strong>Demande de {latestChangeRequest.type === 'modification' ? 'modification' : 'annulation'} : </strong>
+                          {latestChangeRequest.status === 'pending' ? 'en attente de décision de l’équipe.' : latestChangeRequest.status === 'needs_info' ? 'l’équipe attend votre précision.' : latestChangeRequest.status === 'rejected' ? 'refusée par l’équipe.' : latestChangeRequest.type === 'annulation' ? 'acceptée, la commande est annulée.' : latestChangeRequest.status === 'completed' ? 'traitée par l’équipe.' : 'acceptée, l’équipe finalise la mise à jour.'}
+                          <span className="mt-1 block"><strong>Votre demande :</strong> {latestChangeRequest.message}</span>
+                          {latestChangeRequest.clarificationHistory?.length ? <span className="mt-1 block"><strong>Précision demandée par l’équipe :</strong> {latestChangeRequest.clarificationHistory[latestChangeRequest.clarificationHistory.length - 1].message}</span> : null}
+                          {latestChangeRequest.responseNote && latestChangeRequest.status !== 'pending' && <span className="mt-1 block"><strong>Réponse de Gloryday :</strong> {latestChangeRequest.responseNote}</span>}
+                          {latestChangeRequest.clientReply && <span className="mt-1 block"><strong>Votre dernière réponse :</strong> {latestChangeRequest.clientReply.message}</span>}
+                          {latestChangeRequest.status === 'needs_info' && (
+                            <div className="mt-2 border-t border-blue-200 pt-2">
+                              <label htmlFor={`change-reply-${latestChangeRequest.id}`} className="block font-bold">Votre précision
+                                <textarea id={`change-reply-${latestChangeRequest.id}`} rows={2} maxLength={1500} value={changeReplyDrafts[latestChangeRequest.id] || ''} onChange={event => setChangeReplyDrafts(current => ({ ...current, [latestChangeRequest.id]: event.target.value }))} placeholder="Répondez à la question de l’équipe…" className="mt-1 w-full rounded-lg border border-blue-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-900 outline-none focus:border-blue-500" />
+                              </label>
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <button type="button" disabled={changeReplyBusyId === latestChangeRequest.id || (changeReplyDrafts[latestChangeRequest.id]?.trim().length || 0) < 3} onClick={() => void submitChangeRequestReply(order, latestChangeRequest.id)} className="rounded-lg bg-emerald-800 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50">{changeReplyBusyId === latestChangeRequest.id ? 'Envoi…' : 'Envoyer la précision'}</button>
+                                <span className="text-[10px] text-blue-900">La demande repart ensuite en attente de décision.</span>
+                              </div>
+                              {changeReplyFeedback?.requestId === latestChangeRequest.id && <p role={changeReplyFeedback.type === 'error' ? 'alert' : 'status'} className={`mt-2 font-semibold ${changeReplyFeedback.type === 'error' ? 'text-rose-700' : 'text-emerald-800'}`}>{changeReplyFeedback.message}</p>}
+                            </div>
+                          )}
+                        </div>
                       )}
                       {isMobilePayment && remainingBalance > 0 && (
                         <button
@@ -2338,7 +2409,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         />
       )}
       {conversationOrder && currentUser?.role === 'client' && (
-        <OrderConversationModal order={conversationOrder} currentUser={currentUser} intent={conversationIntent} onClose={() => setConversationOrder(null)} />
+        <OrderConversationModal order={conversationOrder} currentUser={currentUser} intent={conversationIntent} onRefreshOrder={onRefreshOrders} onClose={() => setConversationOrder(null)} />
       )}
     </div>
   );

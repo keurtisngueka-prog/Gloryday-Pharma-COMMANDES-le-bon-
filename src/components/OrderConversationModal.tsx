@@ -9,16 +9,13 @@ interface OrderConversationModalProps {
   currentUser: User;
   intent?: 'message' | 'modification' | 'annulation';
   onClose: () => void;
+  onRefreshOrder?: () => Promise<void>;
 }
 
-export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ order, currentUser, intent = 'message', onClose }) => {
+export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ order, currentUser, intent = 'message', onClose, onRefreshOrder }) => {
   type PendingImage = { id: string; file: File; preview: string; uploaded?: DirectMessageAttachment };
   const [messages, setMessages] = useState<DirectMessage[]>([]);
-  const [content, setContent] = useState(() => intent === 'modification'
-    ? `Bonjour, je souhaite demander une modification pour la commande ${order.reference}.\n\nChangements souhaités :\n• `
-    : intent === 'annulation'
-      ? `Bonjour, je souhaite demander l’annulation de la commande ${order.reference}.\n\nMotif : `
-      : '');
+  const [content, setContent] = useState('');
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
   const [attachmentError, setAttachmentError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -109,6 +106,22 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
     const messageText = content.trim();
+    if (intent !== 'message') {
+      if (messageText.length < 3 || requestSent || sending) return;
+      setSending(true);
+      setError('');
+      try {
+        await api.submitClientOrderChangeRequest(order.id, intent, messageText);
+        setContent('');
+        setRequestSent(true);
+        try { await onRefreshOrder?.(); } catch { /* La demande est enregistrée ; la page actualisera son état plus tard. */ }
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : 'La demande n’a pas pu être transmise. Réessayez.');
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     if ((!messageText && pendingImages.length === 0) || sending) return;
     setSending(true);
     setError('');
@@ -124,18 +137,13 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
       await api.sendDirectMessage({
         orderId: order.id,
         orderReference: order.reference,
-        subject: intent === 'modification'
-          ? `Demande de modification · ${order.reference}`
-          : intent === 'annulation'
-            ? `Demande d’annulation · ${order.reference}`
-            : `Commande ${order.reference}`,
+        subject: `Commande ${order.reference}`,
         content: messageText,
         attachments,
         channel: 'in_app',
       });
       setContent('');
       clearImages();
-      if (intent !== 'message') setRequestSent(true);
       await refresh(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Le message n’a pas pu être envoyé. Réessayez.');
@@ -151,7 +159,7 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
           <div>
             <p className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-800">{intent === 'modification' ? 'Demande de modification' : intent === 'annulation' ? 'Demande d’annulation' : 'Échange lié à la commande'}</p>
             <h2 id="order-conversation-title" className="mt-1 text-base font-black text-slate-900">{order.reference}</h2>
-            <p className="mt-0.5 text-xs text-slate-600">{intent === 'message' ? 'Votre message et la réponse de Gloryday resteront réunis ici.' : 'Votre demande et la réponse de Gloryday resteront réunies ici.'}</p>
+            <p className="mt-0.5 text-xs text-slate-600">{intent === 'message' ? 'Votre message et la réponse de Gloryday resteront réunis ici.' : 'La demande sera enregistrée sur la commande. La décision apparaîtra dans son suivi.'}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button type="button" onClick={() => void refresh(true)} disabled={refreshing || loading} aria-label="Actualiser les messages" className="rounded-xl p-2 text-slate-500 hover:bg-white disabled:opacity-50">
@@ -165,8 +173,8 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
           <div className="border-b border-emerald-100 bg-emerald-50 px-4 py-3 text-xs leading-relaxed text-emerald-950 sm:px-5">
             <p className="font-bold">{intent === 'modification' ? 'Décrivez ce que vous souhaitez changer.' : 'Expliquez pourquoi vous souhaitez annuler.'}</p>
             <p className="mt-0.5">{intent === 'modification'
-              ? 'L’équipe vérifiera les articles, le stock et le nouveau montant éventuel. La commande reste inchangée tant que vous et l’équipe n’avez pas confirmé la modification.'
-              : 'Votre commande reste active pendant l’examen. L’équipe vous confirmera l’annulation ou vous expliquera les options possibles dans cette conversation.'}</p>
+              ? 'La demande sera suivie séparément de la conversation. La commande reste inchangée jusqu’à une décision de l’équipe ; si elle est acceptée, l’équipe finalisera les lignes et les documents.'
+              : 'La commande reste active pendant l’examen. Seule l’acceptation explicite de l’équipe déclenchera son annulation et la mise à jour du stock.'}</p>
           </div>
         )}
 
@@ -192,7 +200,7 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
           <div className="flex min-h-0 flex-col">
         <div className="min-h-[160px] flex-1 space-y-3 overflow-y-auto bg-white p-4 sm:p-5">
           {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</p>}
-          {requestSent && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">Votre demande est envoyée et reste liée à cette commande. La réponse de l’équipe apparaîtra dans cette conversation.</p>}
+          {requestSent && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">Demande enregistrée. Vous verrez la décision de l’équipe dans le suivi de cette commande.</p>}
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-12 text-sm font-semibold text-slate-500"><LoaderCircle className="h-4 w-4 animate-spin" /> Chargement des messages…</div>
           ) : messages.length === 0 ? (
@@ -229,8 +237,8 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
 
         <form onSubmit={send} className="border-t border-slate-100 bg-white p-3 sm:p-4">
           <label htmlFor="order-conversation-message" className="sr-only">Votre message</label>
-          <textarea id="order-conversation-message" rows={3} maxLength={5000} value={content} onChange={(event) => { setContent(event.target.value); setRequestSent(false); }} disabled={sending} placeholder={intent === 'modification' ? 'Indiquez le produit, la quantité ou l’information à modifier…' : intent === 'annulation' ? 'Indiquez le motif de votre demande…' : 'Écrivez votre question ou précision…'} className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-50 disabled:bg-slate-50" />
-          {pendingImages.length > 0 && (
+          <textarea id="order-conversation-message" rows={3} maxLength={intent === 'message' ? 5000 : 1500} value={content} onChange={(event) => { setContent(event.target.value); setRequestSent(false); }} disabled={sending || requestSent} placeholder={intent === 'modification' ? 'Précisez les articles, quantités ou informations à changer…' : intent === 'annulation' ? 'Indiquez pourquoi vous souhaitez annuler…' : 'Écrivez votre question ou précision…'} className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-50 disabled:bg-slate-50" />
+          {intent === 'message' && pendingImages.length > 0 && (
             <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
               {pendingImages.map((image) => (
                 <div key={image.id} className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
@@ -244,14 +252,14 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
           {attachmentError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">{attachmentError}</p>}
           <div className="mt-2 flex items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+              {intent === 'message' && <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
                 <ImagePlus className="h-4 w-4 text-emerald-800" /> Joindre une photo
                 <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={sending || pendingImages.length >= 3} onChange={(event) => { addImages(event.target.files); event.currentTarget.value = ''; }} className="sr-only" />
-              </label>
-              <span className="text-[10px] text-slate-500">Privé · JPEG, PNG ou WebP · 5 Mo max. par image</span>
+              </label>}
+              <span className="text-[10px] text-slate-500">{intent === 'message' ? 'Privé · JPEG, PNG ou WebP · 5 Mo max. par image' : 'La demande sera enregistrée séparément et soumise à une décision de l’équipe.'}</span>
             </div>
-            <button type="submit" disabled={sending || (!content.trim() && pendingImages.length === 0)} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-slate-300">
-              {sending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{sending ? 'Envoi…' : 'Envoyer'}
+            <button type="submit" disabled={sending || requestSent || (intent === 'message' ? !content.trim() && pendingImages.length === 0 : content.trim().length < 3)} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-slate-300">
+              {sending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{sending ? 'Envoi…' : intent === 'message' ? 'Envoyer' : 'Envoyer la demande'}
             </button>
           </div>
         </form>

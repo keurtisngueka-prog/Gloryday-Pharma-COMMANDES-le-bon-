@@ -189,6 +189,40 @@ html[data-gloryday-theme='dark'] .gloryday-app textarea::placeholder {
   font-size: 0.9rem;
 }
 
+/* Keep primary actions on the Gloryday green brand; amber and red remain status colors. */
+.gloryday-app :is(
+  [class~='bg-[#0d44e8]'], [class*='bg-blue-600'], [class*='bg-blue-700'], [class*='bg-blue-800'],
+  [class*='bg-indigo-600'], [class*='bg-indigo-700'], [class*='bg-indigo-800']
+) {
+  background-color: #176645 !important;
+}
+
+.gloryday-app :is(
+  [class*='bg-blue-50'], [class*='bg-blue-100'], [class*='bg-indigo-50'], [class*='bg-indigo-100']
+) {
+  background-color: #eaf4ed !important;
+}
+
+.gloryday-app :is(
+  [class*='hover:bg-blue-'], [class*='hover:bg-indigo-']
+):hover {
+  background-color: #0f5138 !important;
+}
+
+.gloryday-app :is(
+  [class*='text-blue-700'], [class*='text-blue-800'], [class*='text-blue-900'], [class~='text-[#0d44e8]'],
+  [class*='text-indigo-700'], [class*='text-indigo-800'], [class*='text-indigo-900']
+) {
+  color: #145338 !important;
+}
+
+.gloryday-app :is(
+  [class*='border-blue-100'], [class*='border-blue-200'], [class*='border-blue-300'],
+  [class*='border-indigo-100'], [class*='border-indigo-200'], [class*='border-indigo-300']
+) {
+  border-color: #b8d9c4 !important;
+}
+
 @keyframes gloryday-intro-rise {
   0% { opacity: 0; transform: translateY(12px); }
   35% { opacity: 1; transform: translateY(0); }
