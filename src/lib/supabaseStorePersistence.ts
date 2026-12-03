@@ -768,6 +768,7 @@ export class SupabaseStorePersistence {
         recipientId: row.receiver_id ? (appUserByProfile.get(String(row.receiver_id)) || String(row.receiver_id)) : saved.recipientId,
         subject: String(saved.subject || ''),
         content: String(row.content),
+        isRead: Boolean(row.is_read),
         channel: saved.channel || 'in_app',
         createdAt: String(row.created_at),
         senderRole: row.sender_role,

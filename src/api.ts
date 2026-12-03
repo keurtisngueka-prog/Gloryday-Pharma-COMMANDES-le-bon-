@@ -619,6 +619,14 @@ export const api = {
     return request<DirectMessage[]>('/api/messages');
   },
 
+  async markDirectMessagesRead(messageIds: string[]): Promise<string[]> {
+    const result = await request<{ updatedIds: string[] }>('/api/messages/read', {
+      method: 'POST',
+      body: JSON.stringify({ messageIds })
+    });
+    return result.updatedIds;
+  },
+
   async createOrder(customer: Order['customer'], items: CartItem[], idempotencyKey: string): Promise<Order> {
     try {
       return await request<Order>('/api/orders', {

@@ -35,15 +35,23 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
     setError('');
     try {
       const allMessages = await api.getDirectMessages();
-      setMessages(allMessages.filter((message) => message.orderId === order.id)
-        .sort((left, right) => left.createdAt.localeCompare(right.createdAt)));
+      const thread = allMessages.filter((message) => message.orderId === order.id)
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+      setMessages(thread);
+      const unreadIncoming = thread.filter(message => message.senderId !== currentUser.id && !message.isRead).map(message => message.id);
+      if (unreadIncoming.length) {
+        void api.markDirectMessagesRead(unreadIncoming).then(updatedIds => {
+          const updated = new Set(updatedIds);
+          if (updated.size) setMessages(previous => previous.map(message => updated.has(message.id) ? { ...message, isRead: true } : message));
+        }).catch(() => {});
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Impossible de charger les échanges de cette commande.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [order.id]);
+  }, [currentUser.id, order.id]);
 
   useEffect(() => {
     void refresh();
@@ -230,6 +238,7 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
                     ))}
                   </div>
                 ) : null}
+                <p className={`mt-1 text-right text-[9px] ${ownMessage ? 'text-emerald-100' : 'text-slate-400'}`}>{ownMessage ? (message.isRead ? 'Lu par l’équipe' : 'Envoyé') : (message.isRead ? 'Lu par vous' : '')}</p>
               </article>
             );
           })}

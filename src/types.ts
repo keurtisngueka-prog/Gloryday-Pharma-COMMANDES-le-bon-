@@ -781,6 +781,7 @@ export interface DirectMessage {
   subject: string;
   content: string;
   attachments?: DirectMessageAttachment[];
+  isRead?: boolean;
   channel: 'in_app' | 'whatsapp' | 'both';
   createdAt: string;
 }

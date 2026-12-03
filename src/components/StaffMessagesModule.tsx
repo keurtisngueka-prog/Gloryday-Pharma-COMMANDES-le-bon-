@@ -108,7 +108,7 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
 }) => {
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<'all' | 'needs-reply' | 'orders' | 'general'>('all');
+  const [scope, setScope] = useState<'all' | 'unread' | 'orders' | 'general'>('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -160,7 +160,7 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
     const normalizedQuery = query.trim().toLocaleLowerCase('fr');
     return grouped.filter(conversation => {
       const matchesScope = scope === 'all'
-        || (scope === 'needs-reply' && conversation.latest.senderRole === 'client')
+        || (scope === 'unread' && conversation.messages.some(message => message.senderId === conversation.clientId && !message.isRead))
         || (scope === 'orders' && Boolean(conversation.orderId || conversation.orderReference))
         || (scope === 'general' && !conversation.orderId && !conversation.orderReference);
       const matchesQuery = !normalizedQuery || [
@@ -175,6 +175,21 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
   }, [clients, messages, query, scope]);
 
   const activeConversation = conversations.find(conversation => conversation.id === selectedConversationId) || conversations[0] || null;
+
+  useEffect(() => {
+    if (!activeConversation) return;
+    const unreadIds = activeConversation.messages
+      .filter(message => message.senderId === activeConversation.clientId && !message.isRead)
+      .map(message => message.id);
+    if (!unreadIds.length) return;
+    let cancelled = false;
+    void api.markDirectMessagesRead(unreadIds).then(updatedIds => {
+      if (cancelled || !updatedIds.length) return;
+      const updated = new Set(updatedIds);
+      setMessages(previous => previous.map(message => updated.has(message.id) ? { ...message, isRead: true } : message));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeConversation?.id, activeConversation?.messages]);
 
   useEffect(() => {
     if (initialConversationId) {
@@ -193,7 +208,7 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
     const grouped = groupMessages(messages, clients);
     return {
       all: grouped.length,
-      needsReply: grouped.filter(conversation => conversation.latest.senderRole === 'client').length,
+      unread: grouped.filter(conversation => conversation.messages.some(message => message.senderId === conversation.clientId && !message.isRead)).length,
       orders: grouped.filter(conversation => Boolean(conversation.orderId || conversation.orderReference)).length,
       general: grouped.filter(conversation => !conversation.orderId && !conversation.orderReference).length,
     };
@@ -328,7 +343,7 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
             <h2 className="mt-1 flex items-center gap-2 text-lg font-black text-slate-900">
               <Inbox className="h-5 w-5 text-emerald-700" /> Boîte de réception
             </h2>
-            <p className="mt-1 max-w-2xl text-xs text-slate-500">Les discussions générales et celles liées à une commande sont réunies ici. « À traiter » désigne un dernier message reçu du client.</p>
+            <p className="mt-1 max-w-2xl text-xs text-slate-500">Les discussions générales et celles liées à une commande sont réunies ici. « Non lus » affiche les messages du client que l’équipe n’a pas encore ouverts.</p>
           </div>
           <button type="button" onClick={() => void refresh(true)} disabled={refreshing || loading} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50">
             {refreshing ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -340,7 +355,7 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
           <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Filtrer les conversations">
             {([
               ['all', `Toutes · ${scopeCounts.all}`],
-              ['needs-reply', `À traiter · ${scopeCounts.needsReply}`],
+              ['unread', `Non lus · ${scopeCounts.unread}`],
               ['orders', `Commandes · ${scopeCounts.orders}`],
               ['general', `Généraux · ${scopeCounts.general}`],
             ] as const).map(([value, label]) => (
@@ -473,6 +488,7 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
                               </div>
                             ) : null}
                             <time className={`mt-2 block text-right text-[9px] ${isClientMessage ? 'text-slate-400' : 'text-emerald-100'}`} dateTime={message.createdAt}>{formatMessageDate(message.createdAt)}</time>
+                            <span className={`mt-1 block text-right text-[9px] ${isClientMessage ? 'text-slate-400' : 'text-emerald-100'}`}>{isClientMessage ? (message.isRead ? 'Lu par l’équipe' : 'Nouveau') : (message.isRead ? 'Lu par le client' : 'Envoyé')}</span>
                           </div>
                         </article>
                       );

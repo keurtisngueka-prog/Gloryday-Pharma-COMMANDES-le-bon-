@@ -350,6 +350,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     ? defaultSubTab
     : availableSubTabs[0] || 'kpi';
   const [activeTab, setActiveTab] = useState<AdminSubTab>(resolvedDefaultSubTab);
+  const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  useEffect(() => {
+    if (!mobileNavigationOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileNavigationOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [mobileNavigationOpen]);
   useEffect(() => {
     if (availableSubTabs.length === 0) return;
 
@@ -361,6 +370,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [focusedMessageConversationId, setFocusedMessageConversationId] = useState<string | undefined>();
   const selectAdminTab = (tab: AdminSubTab) => {
     setActiveTab(tab);
+    setMobileNavigationOpen(false);
     onActiveSectionChange?.(tab);
     window.requestAnimationFrame(() => {
       document.getElementById('admin-dashboard-main')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -721,6 +731,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onOpenQuickEntry={() => openCreateOrderModal('bon')}
         canCreateQuickEntry={hasPerm('orders_create_for_client')}
         onOpenAccountMenu={onOpenAccountMenu || (() => {})}
+        onOpenNavigation={() => setMobileNavigationOpen(value => !value)}
+        navigationExpanded={mobileNavigationOpen}
         onToggleTheme={onToggleTheme || (() => {})}
         onRefresh={() => {
           setIsRefreshingData(true);
@@ -734,7 +746,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* 2. SUB-TABS NAVIGATION WITH DYNAMIC BADGES */}
       <div className="admin-dashboard-layout admin-workspace-layout">
-      <nav aria-label="Sections du tableau de bord" tabIndex={0} className="admin-dashboard-nav admin-workspace-nav flex gap-1.5 overflow-x-auto text-xs font-bold lg:flex-col lg:overflow-x-visible">
+      {mobileNavigationOpen && <button type="button" aria-label="Fermer la navigation" onClick={() => setMobileNavigationOpen(false)} className="admin-workspace-nav-backdrop" />}
+      <nav id="admin-workspace-navigation" aria-label="Sections du tableau de bord" tabIndex={0} className={`admin-dashboard-nav admin-workspace-nav flex gap-1.5 overflow-x-auto text-xs font-bold lg:flex-col lg:overflow-x-visible ${mobileNavigationOpen ? 'admin-workspace-nav-open' : ''}`}>
         <div className="admin-workspace-brand" aria-label="Gloryday Pharma Gabon">
           <img src="/gloryday-emblem-transparent.png" alt="" />
           <span><strong>GLORYDAY</strong><small>PHARMA · GABON</small></span>

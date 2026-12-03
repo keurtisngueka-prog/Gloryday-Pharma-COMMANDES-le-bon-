@@ -2429,14 +2429,22 @@ const ClientGeneralMessages: React.FC<{ currentUser: User | null }> = ({ current
     setError('');
     try {
       const allMessages = await api.getDirectMessages();
-      setMessages(allMessages.filter(message => !message.orderId).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      const thread = allMessages.filter(message => !message.orderId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      setMessages(thread);
+      const unreadIds = thread.filter(message => message.senderId !== currentUser?.id && !message.isRead).map(message => message.id);
+      if (unreadIds.length) {
+        void api.markDirectMessagesRead(unreadIds).then(updatedIds => {
+          const updated = new Set(updatedIds);
+          if (updated.size) setMessages(previous => previous.map(message => updated.has(message.id) ? { ...message, isRead: true } : message));
+        }).catch(() => {});
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Les messages ne sont pas disponibles. Réessayez.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [currentUser?.id]);
 
   useEffect(() => {
     if (currentUser?.role !== 'client') return;
@@ -2495,6 +2503,7 @@ const ClientGeneralMessages: React.FC<{ currentUser: User | null }> = ({ current
           return <article key={message.id} className={`max-w-[92%] rounded-2xl px-3.5 py-3 ${ownMessage ? 'ml-auto bg-emerald-800 text-white' : 'mr-auto border border-slate-200 bg-slate-50 text-slate-900'}`}>
             <div className="flex items-center justify-between gap-4 text-[10px] opacity-75"><strong>{ownMessage ? 'Vous' : 'Équipe Gloryday'}</strong><time dateTime={message.createdAt}>{Number.isNaN(date.getTime()) ? '' : date.toLocaleString('fr-FR', { timeZone: 'Africa/Libreville', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</time></div>
             {message.content && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">{message.content}</p>}
+            <p className={`mt-1 text-right text-[9px] ${ownMessage ? 'text-emerald-100' : 'text-slate-400'}`}>{ownMessage ? (message.isRead ? 'Lu par l’équipe' : 'Envoyé') : (message.isRead ? 'Lu par vous' : '')}</p>
           </article>;
         })}
       </div>

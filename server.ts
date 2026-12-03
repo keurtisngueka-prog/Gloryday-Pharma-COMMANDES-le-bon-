@@ -4370,6 +4370,37 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       : messagesWithSignedAttachments.map(({ recipientPhone: _recipientPhone, senderPhone: _senderPhone, ...message }) => message));
   }));
 
+  app.post('/api/messages/read', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    const requestedIds = Array.isArray(req.body?.messageIds)
+      ? [...new Set(req.body.messageIds.filter((id: unknown): id is string => typeof id === 'string').map((id: string) => id.slice(0, 120)))].slice(0, 200)
+      : [];
+    if (!requestedIds.length) {
+      res.status(400).json({ error: 'Sélectionnez les messages à marquer comme lus.' });
+      return;
+    }
+    const assignedClientIds = user.role === 'Commercial'
+      ? new Set(store.accounts.filter(account => account.user.assignedToCommercialId === user.id).map(account => account.user.id))
+      : null;
+    const requested = new Set(requestedIds);
+    const changed: DirectMessage[] = [];
+    for (const message of store.messages) {
+      if (!requested.has(message.id) || message.isRead || message.senderId === user.id) continue;
+      const isClientRecipient = user.role === 'client' && message.recipientId === user.id;
+      const isStaffRecipient = user.role !== 'client' && (
+        message.recipientId === user.id ||
+        (message.recipientId === 'staff' && message.senderRole === 'client')
+      );
+      const inCommercialPortfolio = !assignedClientIds || assignedClientIds.has(message.senderId) || assignedClientIds.has(message.recipientId || '');
+      if ((isClientRecipient || isStaffRecipient) && inCommercialPortfolio) {
+        message.isRead = true;
+        changed.push(message);
+      }
+    }
+    for (const message of changed) await saveDirectMessage(store, persistence, message, null);
+    res.json({ updatedIds: changed.map(message => message.id) });
+  }));
+
   app.post('/api/messages/media-upload-url', asyncHandler(async (req, res) => {
     if (!persistence) {
       res.status(503).json({ error: 'L’envoi de photos nécessite le stockage sécurisé des conversations.' });

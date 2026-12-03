@@ -526,9 +526,11 @@ export default function App() {
   const [inspectedProduct, setInspectedProduct] = useState<Product | null>(null);
 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notificationToast, setNotificationToast] = useState<AppNotification | null>(null);
   const [pushStatus, setPushStatus] = useState<PushNotificationStatus>('unconfigured');
   const [pushError, setPushError] = useState<string | null>(null);
   const lastEventTimestamp = useRef<number>(0);
+  const notificationCursorInitialized = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -653,6 +655,8 @@ export default function App() {
     if (!currentUser) {
       setNotifications([]);
       lastEventTimestamp.current = 0;
+      notificationCursorInitialized.current = false;
+      setNotificationToast(null);
       return;
     }
 
@@ -660,9 +664,17 @@ export default function App() {
     const pollNotifications = async () => {
       const generation = authGeneration.current;
       try {
-        const events = await api.getEvents(lastEventTimestamp.current);
+        const cursor = lastEventTimestamp.current;
+        const hadCursor = notificationCursorInitialized.current;
+        const events = await api.getEvents(cursor);
         if (cancelled || generation !== authGeneration.current) return;
         if (events && events.length > 0) {
+          if (hadCursor) {
+            const latestNewEvent = [...events]
+              .filter(event => Number.isFinite(Date.parse(event.timestamp)) && Date.parse(event.timestamp) > cursor)
+              .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))[0];
+            if (latestNewEvent) setNotificationToast(latestNewEvent);
+          }
           const latestTimestamp = Math.max(...events.map(event => Date.parse(event.timestamp)).filter(Number.isFinite));
           if (Number.isFinite(latestTimestamp)) {
             lastEventTimestamp.current = Math.max(lastEventTimestamp.current, latestTimestamp);
@@ -683,6 +695,7 @@ export default function App() {
               .catch(() => {});
           }
         }
+        notificationCursorInitialized.current = true;
       } catch (e) {
         // quiet polling failure
       }
@@ -697,6 +710,32 @@ export default function App() {
   }, [currentUser]);
 
   // Auth Handlers
+  const openNotificationTarget = (notification: AppNotification) => {
+    setNotificationToast(null);
+    setIsNotificationModalOpen(false);
+    if (!notification.read && currentUser) {
+      void api.markNotificationsRead([notification.id])
+        .then(() => setNotifications(previous => previous.map(item => item.id === notification.id ? { ...item, read: true } : item)))
+        .catch(() => {});
+    }
+    if (notification.type === 'promotion') {
+      setActiveTab('catalog');
+      setOnlyPromotions(true);
+    } else if (notification.type === 'account_terms_updated' && currentUser?.role === 'client') {
+      setActiveTab('cart');
+    } else if (notification.type === 'admin_message') {
+      setActiveTab(currentUser?.role === 'client' ? 'dashboard' : 'admin-messages');
+    } else if (notification.type === 'order_created' || notification.type === 'status_changed' || notification.type === 'payment_updated') {
+      if (currentUser?.role === 'client') setActiveTab('dashboard');
+      else if (currentUser && canReadStaffOrders(currentUser)) setActiveTab('admin-orders');
+      else setActiveTab(currentUser ? getStaffLandingTab(currentUser) : 'catalog');
+    } else if (notification.type === 'password_recovery' && currentUser?.role === 'Super-Admin') {
+      setActiveTab('clients-list');
+    } else {
+      setIsNotificationModalOpen(true);
+    }
+  };
+
   const handleAuthSuccess = (user: User) => {
     const firstName = (user.contactName || '').trim().split(/\s+/)[0];
     const welcomeMessage = user.role === 'client'
@@ -705,6 +744,7 @@ export default function App() {
     showToast(welcomeMessage, 'success');
     const generation = ++authGeneration.current;
     lastEventTimestamp.current = 0;
+    notificationCursorInitialized.current = false;
     setNotifications([]);
     setCurrentUser(user);
     if (userHasPermission(user, 'stock_view')) {
@@ -1880,26 +1920,7 @@ export default function App() {
             .catch(() => {});
         }}
         onSelectNotificationAction={(n) => {
-          setIsNotificationModalOpen(false);
-          if (!n.read && currentUser) {
-            void api.markNotificationsRead([n.id])
-              .then(() => setNotifications(previous => previous.map(notification => notification.id === n.id ? { ...notification, read: true } : notification)))
-              .catch(() => {});
-          }
-          if (n.type === 'promotion') {
-            setActiveTab('catalog');
-            setOnlyPromotions(true);
-          } else if (n.type === 'account_terms_updated' && currentUser?.role === 'client') {
-            setActiveTab('cart');
-          } else if (n.type === 'order_created' || n.type === 'status_changed' || n.type === 'payment_updated') {
-            if (currentUser?.role !== 'client' && currentUser && canReadStaffOrders(currentUser)) {
-              setActiveTab('admin-orders');
-            } else {
-              setActiveTab(currentUser ? getStaffLandingTab(currentUser) : 'catalog');
-            }
-          } else if (n.type === 'password_recovery' && currentUser?.role === 'Super-Admin') {
-            setActiveTab('clients-list');
-          }
+          openNotificationTarget(n);
         }}
       />}
 
@@ -1969,6 +1990,19 @@ export default function App() {
       </React.Suspense>
 
       {/* Toast Notification Banner */}
+      {notificationToast && (
+        <div role="status" aria-live="polite" className="fixed left-1/2 top-[calc(env(safe-area-inset-top)+5rem)] z-[60] w-[min(92vw,28rem)] -translate-x-1/2 animate-in fade-in slide-in-from-top-2">
+          <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-xl">
+            <span aria-hidden="true" className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-700" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-black text-slate-900">{notificationToast.title || 'Nouvelle notification'}</p>
+              <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-600">{notificationToast.message}</p>
+            </div>
+            <button type="button" onClick={() => openNotificationTarget(notificationToast)} className="min-h-9 shrink-0 rounded-lg bg-emerald-800 px-3 text-[11px] font-bold text-white hover:bg-emerald-900">Ouvrir</button>
+            <button type="button" onClick={() => setNotificationToast(null)} aria-label="Fermer la notification" className="-mr-1 -mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">×</button>
+          </div>
+        </div>
+      )}
       {toastBanner && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 max-w-md w-[92%] pointer-events-auto transition-all animate-in fade-in slide-in-from-top-2">
           <div className={`p-3.5 rounded-2xl shadow-xl flex items-center justify-between gap-3 text-xs font-semibold backdrop-blur-md border ${

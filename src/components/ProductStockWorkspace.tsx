@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Edit3, Image as ImageIcon, Plus, SearchCheck, Truck } from 'lucide-react';
 import type { Product } from '../types';
 import { getProductBrand } from '../utils/productBrandMetadata';
@@ -25,6 +25,19 @@ interface ProductStockWorkspaceProps {
 
 const money = (amount: number) => `${Math.max(0, Number(amount) || 0).toLocaleString('fr-FR')} FCFA`;
 
+type ProductFilter = 'all' | 'available' | 'out' | 'quote' | 'promotion';
+
+const productMatchesFilter = (product: Product, filter: ProductFilter): boolean => {
+  const quantity = product.quantityAvailable ?? product.stockQuantity ?? 0;
+  if (filter === 'available') return product.status === 'disponible' && quantity > 0;
+  if (filter === 'out') return product.status === 'rupture' || quantity <= 0;
+  if (filter === 'quote') return product.variants.some(variant => variant.price <= 0);
+  if (filter === 'promotion') return product.isPromotion === true || product.variants.some(variant =>
+    (variant.discountPercentage || 0) > 0 || (variant.originalPrice || 0) > variant.price
+  );
+  return true;
+};
+
 export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
   products,
   canManageCatalog,
@@ -45,17 +58,29 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
-  const selected = products.find(product => product.id === selectedId) || products[0] || null;
+  const [filter, setFilter] = useState<ProductFilter>('all');
+  const filteredProducts = useMemo(() => products.filter(product => productMatchesFilter(product, filter)), [products, filter]);
+  const selected = filteredProducts.find(product => product.id === selectedId) || filteredProducts[0] || null;
+  const filters: { id: ProductFilter; label: string }[] = [
+    { id: 'all', label: `Tous · ${products.length}` },
+    { id: 'available', label: `En stock · ${products.filter(product => productMatchesFilter(product, 'available')).length}` },
+    { id: 'out', label: `Rupture · ${products.filter(product => productMatchesFilter(product, 'out')).length}` },
+    { id: 'quote', label: `Sur devis · ${products.filter(product => productMatchesFilter(product, 'quote')).length}` },
+    { id: 'promotion', label: `En promotion · ${products.filter(product => productMatchesFilter(product, 'promotion')).length}` },
+  ];
 
   return (
     <div className="grid min-h-[34rem] grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(19rem,0.85fr)]">
       <div className={`${mobileDetailOpen ? 'hidden' : 'block'} min-w-0 border-b border-slate-100 lg:block lg:border-b-0 lg:border-r`}>
+        <div className="flex flex-wrap gap-1.5 border-b border-slate-100 px-3 py-3 sm:px-4" role="group" aria-label="Filtrer les produits">
+          {filters.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={`min-h-9 rounded-full px-3 text-[10px] font-bold transition ${filter === item.id ? 'bg-emerald-800 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-emerald-50'}`}>{item.label}</button>)}
+        </div>
         <div className="hidden grid-cols-[minmax(0,1.05fr)_minmax(10rem,1fr)_5rem_6.5rem_6rem_4rem] gap-3 bg-slate-50 px-4 py-2.5 text-[9px] font-black uppercase tracking-wide text-slate-500 md:grid">
           <span>Produit · référence</span><span>Conditionnements</span><span>Stock global</span><span>Prix</span><span>État</span><span>Fiche</span>
         </div>
-        {products.length ? (
+        {filteredProducts.length ? (
           <div className="divide-y divide-slate-100">
-            {products.map(product => {
+            {filteredProducts.map(product => {
               const quantity = product.quantityAvailable ?? product.stockQuantity ?? 0;
               const isSelected = selected?.id === product.id;
               const firstPrice = product.variants.find(variant => variant.price > 0)?.price || 0;
@@ -96,7 +121,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
             <div><SearchCheck className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-3 text-sm font-bold text-slate-800">Aucun produit trouvé</p><p className="mt-1 text-xs text-slate-500">Essayez un autre nom, une référence ou une marque.</p></div>
           </div>
         )}
-        <p className="px-4 py-3 text-[10px] text-slate-500">{products.length} produit(s) · La référence et la marque ne sont affichées qu’une fois par produit.</p>
+        <p className="px-4 py-3 text-[10px] text-slate-500">{filteredProducts.length} produit(s) affiché(s) · Le stock reste global au produit tant que le suivi par conditionnement n’est pas activé.</p>
       </div>
 
       <aside className={`${mobileDetailOpen ? 'block' : 'hidden'} min-w-0 bg-slate-50/60 p-4 sm:p-5 lg:block`} aria-label="Fiche produit sélectionnée">

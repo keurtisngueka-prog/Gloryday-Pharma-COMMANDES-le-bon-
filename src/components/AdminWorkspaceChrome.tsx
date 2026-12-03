@@ -6,6 +6,7 @@ import {
   CalendarDays,
   CheckCircle2,
   Megaphone,
+  Menu,
   Moon,
   Plus,
   RefreshCw,
@@ -24,6 +25,8 @@ interface AdminWorkspaceTopbarProps {
   onSearchChange: (value: string) => void;
   onSearchSubmit: () => void;
   onOpenNotifications: () => void;
+  onOpenNavigation?: () => void;
+  navigationExpanded?: boolean;
   onOpenQuickEntry?: () => void;
   canCreateQuickEntry?: boolean;
   onOpenAccountMenu: () => void;
@@ -42,6 +45,8 @@ export const AdminWorkspaceTopbar: React.FC<AdminWorkspaceTopbarProps> = ({
   onSearchChange,
   onSearchSubmit,
   onOpenNotifications,
+  onOpenNavigation,
+  navigationExpanded = false,
   onOpenQuickEntry,
   canCreateQuickEntry = false,
   onOpenAccountMenu,
@@ -52,6 +57,7 @@ export const AdminWorkspaceTopbar: React.FC<AdminWorkspaceTopbarProps> = ({
   canCreateCampaign,
 }) => (
   <header className="admin-workspace-topbar">
+    {onOpenNavigation && <button type="button" onClick={onOpenNavigation} aria-label={navigationExpanded ? 'Fermer la navigation' : 'Ouvrir la navigation'} aria-expanded={navigationExpanded} aria-controls="admin-workspace-navigation" className="admin-workspace-menu-button"><Menu aria-hidden="true" className="h-5 w-5" /><span>Rubriques</span></button>}
     <form
       role="search"
       className="admin-workspace-search"

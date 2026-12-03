@@ -159,8 +159,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
   const discountAmount = lineDiscountAmount + generalDiscountAmount;
   const finalTotal = Math.max(0, subtotalAfterLineDiscount - generalDiscountAmount);
 
-  const handleCreateQuote = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreateQuote = async (status: Extract<CommercialQuote['status'], 'Brouillon' | 'Transmis'>) => {
     if (!selectedClientId) {
       setError('Veuillez sélectionner un établissement client');
       return;
@@ -205,7 +204,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
         };
       });
 
-      await api.createQuote({
+      const createdQuote = await api.createQuote({
         customerId: client.id,
         customer: {
           facilityName: client.facilityName,
@@ -221,6 +220,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
         validDays,
         notes
       });
+      if (status === 'Transmis') await api.updateQuoteStatus(createdQuote.id, 'Transmis');
       onRefreshQuotes();
       setIsCreateModalOpen(false);
       setMobileQuoteView('portfolio');
@@ -392,7 +392,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
       {/* Modal create quote */}
       {isCreateModalOpen && (
         <div className={`${mobileQuoteView === 'create' ? 'block' : 'hidden'} min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs xl:col-start-2 xl:row-start-2 xl:block`}>
-          <form onSubmit={handleCreateQuote} className="flex max-h-[82vh] flex-col overflow-hidden">
+          <form onSubmit={(event) => { event.preventDefault(); void handleCreateQuote('Transmis'); }} className="flex max-h-[82vh] flex-col overflow-hidden">
             <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white p-4 sm:px-5">
               <h3 className="font-bold text-sm sm:text-base text-slate-900 flex items-center gap-2">
                 <FileText className="w-4 h-4 text-[#176645]" />
@@ -599,6 +599,9 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                   <span>Total Net :</span>
                   <span className="text-[#176645] tabular-nums">{finalTotal.toLocaleString('fr-FR')} FCFA</span>
                 </div>
+                <div className="flex justify-between border-t border-slate-200 pt-1 text-[11px] text-slate-600">
+                  <span>TVA</span><span>0 % · non appliquée</span>
+                </div>
               </div>
 
               <div>
@@ -624,11 +627,19 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                 Annuler
               </button>
               <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleCreateQuote('Brouillon')}
+                className="py-2 px-4 rounded-xl border border-emerald-200 bg-white text-emerald-900 font-bold disabled:opacity-50"
+              >
+                {submitting ? 'Enregistrement…' : 'Enregistrer le brouillon'}
+              </button>
+              <button
                 type="submit"
                 disabled={submitting}
                 className="py-2 px-5 rounded-xl bg-[#176645] hover:bg-[#125238] text-white font-bold shadow-md"
               >
-                {submitting ? 'Création...' : 'Créer le devis'}
+                {submitting ? 'Création...' : 'Créer la proforma'}
               </button>
             </div>
           </form>
