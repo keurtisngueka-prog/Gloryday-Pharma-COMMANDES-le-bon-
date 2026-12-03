@@ -245,3 +245,33 @@ html[data-gloryday-theme='dark'] .gloryday-app textarea::placeholder {
     animation-duration: 1ms;
   }
 }
+html[data-gloryday-theme='dark'] .notification-center-panel {
+  border-color: #36423b;
+  background: #1c2420;
+  color: #edf2ee;
+}
+html[data-gloryday-theme='dark'] .notification-center-panel > div:first-child,
+html[data-gloryday-theme='dark'] .notification-center-panel > div:last-child {
+  border-color: #36423b;
+  background: #171e1a;
+}
+html[data-gloryday-theme='dark'] .notification-center-panel > div:nth-child(2) {
+  border-color: #36423b;
+  background: #1e2d24;
+}
+html[data-gloryday-theme='dark'] .notification-center-panel > div:nth-child(3) {
+  border-color: #36423b;
+  background: #1c2420;
+}
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='bg-white'] { background-color: #1c2420 !important; }
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='bg-slate-50'],
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='bg-slate-100'] { background-color: #171e1a !important; }
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='text-slate-900'],
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='text-slate-800'],
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='text-slate-700'] { color: #edf2ee !important; }
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='text-slate-600'],
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='text-slate-500'] { color: #b4beb7 !important; }
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='border-slate-100'],
+html[data-gloryday-theme='dark'] .notification-center-panel [class~='border-slate-200'] { border-color: #36423b !important; }
+html[data-gloryday-theme='dark'] .notification-center-panel input,
+html[data-gloryday-theme='dark'] .notification-center-panel select { color: #edf2ee; }

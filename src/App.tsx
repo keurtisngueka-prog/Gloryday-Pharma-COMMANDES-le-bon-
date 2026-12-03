@@ -112,6 +112,7 @@ export type AppTab =
   | 'clients-list' 
   | 'admin-catalog' 
   | 'admin-orders'
+  | 'admin-packing'
   | 'admin-staff'
   | 'admin-deploy'
   | 'admin-messages'
@@ -120,6 +121,7 @@ export type AppTab =
   | 'admin-movements'
   | 'admin-clients'
   | 'admin-stats-achats'
+  | 'admin-sales-evolution'
   | 'admin-receivables'
   | 'admin-finance'
   | 'admin-logs'
@@ -133,11 +135,13 @@ const ADMIN_SUBTAB_ROUTES = {
   prospecting: 'clients-list',
   messages: 'admin-messages',
   stock: 'admin-catalog',
+  packing: 'admin-packing',
   packs: 'admin-packs',
   lots: 'admin-lots',
   movements: 'admin-movements',
   clients: 'admin-clients',
   'stats-achats': 'admin-stats-achats',
+  'sales-evolution': 'admin-sales-evolution',
   receivables: 'admin-receivables',
   finance: 'admin-finance',
   logs: 'admin-logs',
@@ -1306,6 +1310,7 @@ export default function App() {
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onLogout={handleLogout}
         onOpenNotifications={() => setIsNotificationModalOpen(true)}
+        unreadNotificationCount={notifications.filter(notification => !notification.read).length}
         onToggleSidebar={() => setIsSidebarOpen(prev => !prev)}
         onOpenDraftsModal={() => setIsDraftsModalOpen(true)}
         draftsCount={draftsCount}
@@ -1876,6 +1881,11 @@ export default function App() {
         }}
         onSelectNotificationAction={(n) => {
           setIsNotificationModalOpen(false);
+          if (!n.read && currentUser) {
+            void api.markNotificationsRead([n.id])
+              .then(() => setNotifications(previous => previous.map(notification => notification.id === n.id ? { ...notification, read: true } : notification)))
+              .catch(() => {});
+          }
           if (n.type === 'promotion') {
             setActiveTab('catalog');
             setOnlyPromotions(true);

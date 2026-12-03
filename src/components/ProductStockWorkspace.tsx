@@ -1,0 +1,175 @@
+import React, { useState } from 'react';
+import { ArrowLeft, Edit3, Image as ImageIcon, Plus, SearchCheck, Truck } from 'lucide-react';
+import type { Product } from '../types';
+import { getProductBrand } from '../utils/productBrandMetadata';
+import { ProductImage, hasKnownProductBrand } from './ProductImage';
+
+interface ProductStockWorkspaceProps {
+  products: Product[];
+  canManageCatalog: boolean;
+  canAdjustStock: boolean;
+  canReceiveStock: boolean;
+  canViewStock: boolean;
+  canViewStockCosts: boolean;
+  canManagePurchasePrice: boolean;
+  stockDrafts: Record<string, string>;
+  setStockDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  savingStockId?: string | null;
+  lastSavedStockId?: string | null;
+  stockSaveError?: { productId: string; message: string } | null;
+  onSaveStock: (product: Product, quantity: number) => void;
+  onReceiveStock: (product: Product) => void;
+  onToggleStock: (productId: string, status: Product['status']) => void;
+  onEditProduct: (product: Product) => void;
+}
+
+const money = (amount: number) => `${Math.max(0, Number(amount) || 0).toLocaleString('fr-FR')} FCFA`;
+
+export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
+  products,
+  canManageCatalog,
+  canAdjustStock,
+  canReceiveStock,
+  canViewStock,
+  canViewStockCosts,
+  canManagePurchasePrice,
+  stockDrafts,
+  setStockDrafts,
+  savingStockId,
+  lastSavedStockId,
+  stockSaveError,
+  onSaveStock,
+  onReceiveStock,
+  onToggleStock,
+  onEditProduct,
+}) => {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const selected = products.find(product => product.id === selectedId) || products[0] || null;
+
+  return (
+    <div className="grid min-h-[34rem] grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(19rem,0.85fr)]">
+      <div className={`${mobileDetailOpen ? 'hidden' : 'block'} min-w-0 border-b border-slate-100 lg:block lg:border-b-0 lg:border-r`}>
+        <div className="hidden grid-cols-[minmax(0,1.05fr)_minmax(10rem,1fr)_5rem_6.5rem_6rem_4rem] gap-3 bg-slate-50 px-4 py-2.5 text-[9px] font-black uppercase tracking-wide text-slate-500 md:grid">
+          <span>Produit · référence</span><span>Conditionnements</span><span>Stock global</span><span>Prix</span><span>État</span><span>Fiche</span>
+        </div>
+        {products.length ? (
+          <div className="divide-y divide-slate-100">
+            {products.map(product => {
+              const quantity = product.quantityAvailable ?? product.stockQuantity ?? 0;
+              const isSelected = selected?.id === product.id;
+              const firstPrice = product.variants.find(variant => variant.price > 0)?.price || 0;
+              return (
+                <button
+                  key={product.id}
+                  type="button"
+                  onClick={() => { setSelectedId(product.id); setMobileDetailOpen(true); }}
+                  aria-pressed={isSelected}
+                  className={`grid w-full grid-cols-1 gap-2.5 px-3 py-3 text-left transition sm:px-4 md:grid-cols-[minmax(0,1.05fr)_minmax(10rem,1fr)_5rem_6.5rem_6rem_4rem] md:items-center md:gap-3 ${isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'}`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <ProductImage product={product} src={product.thumbnailUrl || product.image} className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-white" />
+                    <span className="min-w-0">
+                      <strong className="block truncate text-[11px] font-black text-slate-900">{product.name}</strong>
+                      <small className="block truncate text-[9px] text-slate-500">{product.brand || getProductBrand(product) || product.category} · {product.reference || 'Réf. à créer'}</small>
+                    </span>
+                  </span>
+                  <span className="flex min-w-0 flex-wrap gap-1.5">
+                    {product.variants.map((variant, index) => (
+                      <span key={`${variant.label}-${index}`} className={`max-w-full rounded-md border px-2 py-1 text-[9px] font-semibold leading-tight ${index === 0 ? 'border-emerald-100 bg-emerald-50 text-emerald-950' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+                        {variant.label}
+                      </span>
+                    ))}
+                  </span>
+                  <span className="text-[10px] font-black tabular-nums text-slate-900">{quantity} u.</span>
+                  <span className="text-[10px] font-black tabular-nums text-slate-900">{firstPrice ? money(firstPrice) : 'Sur devis'}</span>
+                  <span className={`w-fit rounded-full px-2.5 py-1 text-[9px] font-black ${quantity > 0 && product.status === 'disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
+                    {product.status === 'rupture' ? 'À vérifier' : quantity > 0 ? 'Disponible' : 'Stock zéro'}
+                  </span>
+                  <span className="text-[10px] font-black text-emerald-900">Ouvrir →</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid min-h-64 place-items-center p-8 text-center">
+            <div><SearchCheck className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-3 text-sm font-bold text-slate-800">Aucun produit trouvé</p><p className="mt-1 text-xs text-slate-500">Essayez un autre nom, une référence ou une marque.</p></div>
+          </div>
+        )}
+        <p className="px-4 py-3 text-[10px] text-slate-500">{products.length} produit(s) · La référence et la marque ne sont affichées qu’une fois par produit.</p>
+      </div>
+
+      <aside className={`${mobileDetailOpen ? 'block' : 'hidden'} min-w-0 bg-slate-50/60 p-4 sm:p-5 lg:block`} aria-label="Fiche produit sélectionnée">
+        {!selected ? (
+          <div className="grid min-h-64 place-items-center text-center text-xs text-slate-500">Choisissez un produit pour ouvrir sa fiche.</div>
+        ) : (() => {
+          const quantity = selected.quantityAvailable ?? selected.stockQuantity ?? 0;
+          const draft = stockDrafts[selected.id] !== undefined ? stockDrafts[selected.id] : String(quantity);
+          return (
+            <div className="space-y-4">
+              <header className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wide text-emerald-800"><button type="button" onClick={() => setMobileDetailOpen(false)} className="mr-1 inline-flex items-center gap-1 rounded-md py-1 pr-2 text-slate-600 lg:hidden"><ArrowLeft className="h-3.5 w-3.5" />Liste</button>Fiche produit</p>
+                  <h3 className="mt-1 text-sm font-black leading-snug text-slate-900">{selected.name}</h3>
+                </div>
+                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[9px] font-black ${selected.status === 'disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>{selected.status === 'disponible' ? 'En ligne' : 'À vérifier'}</span>
+              </header>
+
+              <section className="space-y-2" aria-label="Identité du produit">
+                <p className="text-[9px] font-black uppercase tracking-wide text-slate-500">Identité</p>
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-800">Nom : {selected.name}</div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] text-slate-700">Référence : <strong>{selected.reference || 'Non attribuée'}</strong></div>
+                  <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] text-slate-700">Marque : <strong>{selected.brand || getProductBrand(selected) || 'Non précisée'}</strong></div>
+                </div>
+                {selected.supplier && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] text-slate-700">Fournisseur : <strong>{selected.supplier}</strong></div>}
+              </section>
+
+              <section className="space-y-2" aria-label="Conditionnements du produit">
+                <div className="flex items-center justify-between gap-2"><p className="text-[9px] font-black uppercase tracking-wide text-slate-500">Conditionnements</p><span className="text-[9px] font-bold text-slate-500">{selected.variants.length} variante(s)</span></div>
+                {selected.variants.map((variant, index) => (
+                  <div key={`${variant.label}-${index}`} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                    <p className="text-[10px] font-bold text-slate-900">{variant.label}</p>
+                    <p className="mt-1 text-[9px] text-slate-600">Prix {variant.price > 0 ? money(variant.price) : 'sur devis'}</p>
+                  </div>
+                ))}
+              </section>
+
+              <section className="space-y-2" aria-label="Image et documents">
+                <p className="text-[9px] font-black uppercase tracking-wide text-slate-500">Image & documents</p>
+                <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2.5">
+                  <ProductImage product={selected} src={selected.thumbnailUrl || selected.image} className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 bg-slate-50" />
+                  <div className="min-w-0 text-[9px] font-semibold text-slate-700">
+                    <p className="flex items-center gap-1"><ImageIcon className="h-3 w-3" />Image du produit</p>
+                    {selected.pdfNoticeUrl ? <a href={selected.pdfNoticeUrl} target="_blank" rel="noreferrer" className="mt-1 block text-emerald-800 underline">Consulter la notice PDF</a> : <p className="mt-1 text-slate-500">Notice PDF à ajouter</p>}
+                  </div>
+                </div>
+                {(selected.packagingNeedsReview || !selected.modeOfOperation?.trim() || (!(selected.image || selected.thumbnailUrl) && hasKnownProductBrand(selected))) && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[9px] font-semibold text-amber-950">La fiche demande encore une vérification du conditionnement, du mode d’utilisation ou de l’image.</p>}
+              </section>
+
+              {canViewStock && <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-3" aria-label="Stock du produit">
+                <div className="flex items-center justify-between gap-2"><p className="text-[9px] font-black uppercase tracking-wide text-slate-500">Stock total du produit</p><strong className="text-sm tabular-nums text-slate-900">{quantity} u.</strong></div>
+                {canAdjustStock && <div className="flex flex-wrap items-end gap-2">
+                  <label className="min-w-0 flex-1 text-[9px] font-bold text-slate-600">Solde compté
+                    <input type="number" min={0} value={draft} onChange={event => setStockDrafts(previous => ({ ...previous, [selected.id]: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-slate-900" />
+                  </label>
+                  <button type="button" disabled={savingStockId === selected.id || draft === '' || !Number.isSafeInteger(Number(draft)) || Number(draft) < 0} onClick={() => onSaveStock(selected, Number(draft))} className="min-h-9 rounded-lg bg-emerald-800 px-3 text-[10px] font-bold text-white disabled:opacity-50">{savingStockId === selected.id ? '…' : 'Corriger'}</button>
+                </div>}
+                {stockSaveError?.productId === selected.id && <p role="alert" className="text-[9px] font-semibold text-rose-700">Échec : {stockSaveError.message}</p>}
+                {lastSavedStockId === selected.id && <p role="status" className="text-[9px] font-bold text-emerald-800">Stock synchronisé avec le catalogue client.</p>}
+              </section>}
+
+              {canViewStockCosts && <p className="text-[9px] text-slate-600">{canManagePurchasePrice ? 'Coût d’achat et marge visibles selon les droits du compte.' : 'Coût d’achat :'} {selected.purchasePriceVerified && selected.purchasePrice ? money(selected.purchasePrice) : 'à confirmer'}</p>}
+
+              <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-3">
+                {canReceiveStock && <button type="button" onClick={() => onReceiveStock(selected)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-[10px] font-bold text-emerald-900"><Plus className="h-3.5 w-3.5" />Réception +</button>}
+                {canAdjustStock && <button type="button" onClick={() => onToggleStock(selected.id, selected.status)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[10px] font-bold text-slate-700"><Truck className="h-3.5 w-3.5" />{selected.status === 'disponible' ? 'Marquer en rupture' : 'Rendre disponible'}</button>}
+                {canManageCatalog && <button type="button" onClick={() => onEditProduct(selected)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-800 px-3 text-[10px] font-bold text-white"><Edit3 className="h-3.5 w-3.5" />Modifier la fiche</button>}
+              </div>
+            </div>
+          );
+        })()}
+      </aside>
+    </div>
+  );
+};

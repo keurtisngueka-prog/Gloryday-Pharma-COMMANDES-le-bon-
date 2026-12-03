@@ -1,16 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, FileText, Inbox, LoaderCircle, MessageCircle, RefreshCw, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, FileText, Inbox, LoaderCircle, MessageCircle, RefreshCw, Search, ExternalLink, ReceiptText, ImagePlus, Send, X } from 'lucide-react';
 import { api } from '../api';
-import type { DirectMessage } from '../types';
+import type { ClientOrderChangeRequest, DirectMessage, DirectMessageAttachment, Order } from '../types';
 import { DirectMessagingModal } from './DirectMessagingModal';
+import { OrderChangeRequestsPanel } from './OrderChangeRequestsPanel';
 
 interface StaffMessagesModuleProps {
   clients: any[];
+  orders?: Order[];
   canSend: boolean;
+  canReviewModification?: boolean;
+  canReviewCancellation?: boolean;
   compact?: boolean;
   initialConversationId?: string;
   onOpenAll?: (conversationId?: string) => void;
   onOpenRelatedOrder?: (orderReference: string) => void;
+  onOpenRelatedInvoices?: (order: Order) => void;
+  onDecideChangeRequest?: (orderId: string, request: ClientOrderChangeRequest, decision: 'accepted' | 'rejected' | 'needs_info' | 'completed', responseNote: string) => Promise<void>;
 }
 
 interface ClientConversation {
@@ -89,20 +95,30 @@ function groupMessages(messages: DirectMessage[], clients: any[]): ClientConvers
 
 export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
   clients,
+  orders = [],
   canSend,
+  canReviewModification = false,
+  canReviewCancellation = false,
   compact = false,
   initialConversationId,
   onOpenAll,
   onOpenRelatedOrder,
+  onOpenRelatedInvoices,
+  onDecideChangeRequest,
 }) => {
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [query, setQuery] = useState('');
+  const [scope, setScope] = useState<'all' | 'needs-reply' | 'orders' | 'general'>('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(initialConversationId || null);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
-  const [replyConversation, setReplyConversation] = useState<ClientConversation | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyImages, setReplyImages] = useState<Array<{ id: string; file: File; preview: string; uploaded?: DirectMessageAttachment }>>([]);
+  const [replyError, setReplyError] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+  const replyPreviewUrls = useRef(new Set<string>());
   const [newMessageTarget, setNewMessageTarget] = useState<any | null>(null);
   const [newMessageClientId, setNewMessageClientId] = useState('');
   const [showNewMessageSelector, setShowNewMessageSelector] = useState(false);
@@ -134,23 +150,142 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
     };
   }, [refresh]);
 
+  useEffect(() => () => {
+    replyPreviewUrls.current.forEach(url => URL.revokeObjectURL(url));
+    replyPreviewUrls.current.clear();
+  }, []);
+
   const conversations = useMemo(() => {
     const grouped = groupMessages(messages, clients);
     const normalizedQuery = query.trim().toLocaleLowerCase('fr');
-    return grouped.filter(conversation => !normalizedQuery || [
+    return grouped.filter(conversation => {
+      const matchesScope = scope === 'all'
+        || (scope === 'needs-reply' && conversation.latest.senderRole === 'client')
+        || (scope === 'orders' && Boolean(conversation.orderId || conversation.orderReference))
+        || (scope === 'general' && !conversation.orderId && !conversation.orderReference);
+      const matchesQuery = !normalizedQuery || [
       conversation.clientName,
       conversation.facilityName,
       conversation.orderReference,
       conversation.subject,
       conversation.latest.content,
-    ].some(value => value?.toLocaleLowerCase('fr').includes(normalizedQuery)));
-  }, [clients, messages, query]);
+      ].some(value => value?.toLocaleLowerCase('fr').includes(normalizedQuery));
+      return matchesScope && matchesQuery;
+    });
+  }, [clients, messages, query, scope]);
 
   const activeConversation = conversations.find(conversation => conversation.id === selectedConversationId) || conversations[0] || null;
 
   useEffect(() => {
-    if (initialConversationId) setSelectedConversationId(initialConversationId);
+    if (initialConversationId) {
+      setSelectedConversationId(initialConversationId);
+      setMobileConversationOpen(true);
+    }
   }, [initialConversationId]);
+
+  const relatedOrder = activeConversation
+    ? orders.find(order => order.id === activeConversation.orderId || order.reference === activeConversation.orderReference)
+    : undefined;
+  const relatedClient = activeConversation
+    ? clients.find(client => client.id === activeConversation.clientId || client.userId === activeConversation.clientId || client.linkedUserId === activeConversation.clientId)
+    : undefined;
+  const scopeCounts = useMemo(() => {
+    const grouped = groupMessages(messages, clients);
+    return {
+      all: grouped.length,
+      needsReply: grouped.filter(conversation => conversation.latest.senderRole === 'client').length,
+      orders: grouped.filter(conversation => Boolean(conversation.orderId || conversation.orderReference)).length,
+      general: grouped.filter(conversation => !conversation.orderId && !conversation.orderReference).length,
+    };
+  }, [clients, messages]);
+
+  const clearReplyImages = () => {
+    replyImages.forEach(image => {
+      URL.revokeObjectURL(image.preview);
+      replyPreviewUrls.current.delete(image.preview);
+    });
+    setReplyImages([]);
+  };
+
+  useEffect(() => {
+    setReplyText('');
+    setReplyError('');
+    clearReplyImages();
+  }, [activeConversation?.id]);
+
+  const addReplyImages = (files: FileList | null) => {
+    if (!files?.length) return;
+    const accepted: Array<{ id: string; file: File; preview: string }> = [];
+    let message = '';
+    for (const file of Array.from(files)) {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        message = 'Choisissez une image JPEG, PNG ou WebP.';
+        continue;
+      }
+      if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+        message = 'Chaque image doit peser au maximum 5 Mo.';
+        continue;
+      }
+      if (replyImages.length + accepted.length >= 3) {
+        message = 'Trois images maximum par message.';
+        continue;
+      }
+      const preview = URL.createObjectURL(file);
+      replyPreviewUrls.current.add(preview);
+      accepted.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, preview });
+    }
+    if (accepted.length) setReplyImages(current => [...current, ...accepted]);
+    setReplyError(message);
+  };
+
+  const removeReplyImage = (id: string) => {
+    const removed = replyImages.find(image => image.id === id);
+    if (removed) {
+      URL.revokeObjectURL(removed.preview);
+      replyPreviewUrls.current.delete(removed.preview);
+    }
+    setReplyImages(current => current.filter(image => image.id !== id));
+    setReplyError('');
+  };
+
+  const sendReply = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!activeConversation || (!replyText.trim() && !replyImages.length) || sendingReply) return;
+    if (replyImages.length && !activeConversation.orderId) {
+      setReplyError('Les pièces jointes sont disponibles dans une conversation liée à une commande.');
+      return;
+    }
+    setSendingReply(true);
+    setReplyError('');
+    try {
+      const attachments: DirectMessageAttachment[] = [];
+      if (activeConversation.orderId) {
+        for (const image of replyImages) {
+          const uploaded = image.uploaded || await api.uploadOrderMessageAttachment(image.file, activeConversation.orderId);
+          attachments.push(uploaded);
+          if (!image.uploaded) setReplyImages(current => current.map(item => item.id === image.id ? { ...item, uploaded } : item));
+        }
+      }
+      await api.sendDirectMessage({
+        recipientId: activeConversation.clientId,
+        recipientFacilityName: activeConversation.facilityName,
+        recipientPhone: activeConversation.phone,
+        orderId: activeConversation.orderId,
+        orderReference: activeConversation.orderReference,
+        subject: activeConversation.orderReference ? `Commande ${activeConversation.orderReference}` : `Re : ${activeConversation.subject}`,
+        content: replyText.trim(),
+        attachments,
+        channel: 'in_app',
+      });
+      setReplyText('');
+      clearReplyImages();
+      await refresh(true);
+    } catch (cause) {
+      setReplyError(cause instanceof Error ? cause.message : 'Le message n’a pas pu être envoyé. Réessayez.');
+    } finally {
+      setSendingReply(false);
+    }
+  };
 
   if (compact) {
     return (
@@ -191,9 +326,9 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
           <div>
             <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Relation client</p>
             <h2 className="mt-1 flex items-center gap-2 text-lg font-black text-slate-900">
-              <Inbox className="h-5 w-5 text-emerald-700" /> Conversations clients
+              <Inbox className="h-5 w-5 text-emerald-700" /> Boîte de réception
             </h2>
-            <p className="mt-1 max-w-2xl text-xs text-slate-500">Les échanges sont réunis par client et par commande. Les nouveaux messages sont vérifiés automatiquement toutes les 10 secondes.</p>
+            <p className="mt-1 max-w-2xl text-xs text-slate-500">Les discussions générales et celles liées à une commande sont réunies ici. « À traiter » désigne un dernier message reçu du client.</p>
           </div>
           <button type="button" onClick={() => void refresh(true)} disabled={refreshing || loading} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50">
             {refreshing ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -202,6 +337,18 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
         </header>
 
         <div className="border-b border-slate-100 p-4 sm:px-6">
+          <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Filtrer les conversations">
+            {([
+              ['all', `Toutes · ${scopeCounts.all}`],
+              ['needs-reply', `À traiter · ${scopeCounts.needsReply}`],
+              ['orders', `Commandes · ${scopeCounts.orders}`],
+              ['general', `Généraux · ${scopeCounts.general}`],
+            ] as const).map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)} className={`min-h-9 rounded-full px-3.5 text-[11px] font-bold transition ${scope === value ? 'bg-emerald-100 text-emerald-950 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <label className="relative block w-full max-w-xl">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -238,7 +385,7 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
             <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">Les messages envoyés depuis l’espace client apparaîtront ici. Les discussions liées à une commande afficheront aussi sa référence.</p>
           </div>
         ) : (
-          <div className="grid min-h-[32rem] grid-cols-1 lg:grid-cols-[19rem_minmax(0,1fr)]">
+          <div className="grid min-h-[36rem] grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)_13.5rem] xl:grid-cols-[17rem_minmax(0,1fr)_15rem]">
             <aside className={`${mobileConversationOpen ? 'hidden' : 'block'} border-b border-slate-100 bg-slate-50/70 lg:block lg:border-b-0 lg:border-r`} aria-label="Liste des conversations">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                 <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Discussions</span>
@@ -269,7 +416,7 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
               </div>
             </aside>
 
-            <div className={`${mobileConversationOpen ? 'flex' : 'hidden'} min-h-[32rem] flex-col lg:flex`}>
+            <div className={`${mobileConversationOpen ? 'flex' : 'hidden'} min-h-[32rem] min-w-0 flex-col lg:flex`}>
               {activeConversation ? (
                 <>
                   <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
@@ -285,8 +432,28 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
                       </div>
                     </div>
                     {activeConversation.orderReference && onOpenRelatedOrder && <button type="button" onClick={() => onOpenRelatedOrder(activeConversation.orderReference!)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-900 transition hover:bg-emerald-100"><FileText className="h-3.5 w-3.5" />Voir la commande</button>}
-                    {canSend && <button type="button" onClick={() => setReplyConversation(activeConversation)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-800 px-3 py-2 text-[11px] font-bold text-white transition hover:bg-emerald-900"><MessageCircle className="h-3.5 w-3.5" />Répondre</button>}
+                    {canSend && <span className="hidden shrink-0 items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-[10px] font-bold text-emerald-900 sm:inline-flex"><MessageCircle className="h-3.5 w-3.5" />Réponse directe</span>}
                   </header>
+
+                  {relatedOrder && relatedOrder.clientOrderChangeRequests?.length ? (
+                    <div className="max-h-[42vh] overflow-y-auto border-b border-slate-100 p-3 sm:p-4">
+                      <OrderChangeRequestsPanel
+                        order={relatedOrder}
+                        canReviewModification={canReviewModification}
+                        canReviewCancellation={canReviewCancellation}
+                        onDecide={(request, decision, note) => onDecideChangeRequest?.(relatedOrder.id, request, decision, note) || Promise.resolve()}
+                      />
+                    </div>
+                  ) : null}
+
+                  <details className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 lg:hidden">
+                    <summary className="cursor-pointer text-[10px] font-bold text-emerald-900">Contexte · {relatedOrder ? `${relatedOrder.reference} · ${relatedOrder.status}` : 'discussion générale'}</summary>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-slate-600">
+                      <span>Client : <strong className="text-slate-900">{activeConversation.facilityName}</strong></span>
+                      {relatedOrder && <><span>NB client : <strong className="text-slate-900">{relatedOrder.customerOrderNumber || 'Non renseigné'}</strong></span>{onOpenRelatedOrder && <button type="button" onClick={() => onOpenRelatedOrder(relatedOrder.reference)} className="font-bold text-emerald-900 underline">Ouvrir la commande</button>}{onOpenRelatedInvoices && <button type="button" onClick={() => onOpenRelatedInvoices(relatedOrder)} className="font-bold text-emerald-900 underline">Voir les factures</button>}</>}
+                      {activeConversation.phone && <span>{activeConversation.phone}</span>}
+                    </div>
+                  </details>
 
                   <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/70 p-3 sm:p-5" aria-label="Historique des messages">
                     {activeConversation.messages.map(message => {
@@ -311,29 +478,51 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
                       );
                     })}
                   </div>
-                  <div className="border-t border-slate-100 px-4 py-3 text-[10px] text-slate-500 sm:px-5">
-                    {canSend ? 'La réponse restera dans cette discussion' : 'Votre compte peut consulter ces échanges, mais ne dispose pas du droit de réponse.'}
-                  </div>
+                  {canSend ? <form onSubmit={sendReply} className="border-t border-slate-100 bg-white p-3 sm:p-4" aria-label="Répondre dans cette conversation">
+                    {replyImages.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{replyImages.map(image => <div key={image.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5"><img src={image.preview} alt="Aperçu de la pièce jointe" className="h-9 w-9 rounded-md object-cover" /><span className="max-w-28 truncate text-[9px] text-slate-600">{image.file.name}</span><button type="button" onClick={() => removeReplyImage(image.id)} aria-label={`Retirer ${image.file.name}`} className="rounded-full p-1 text-slate-500 hover:bg-slate-200"><X className="h-3 w-3" /></button></div>)}</div>}
+                    {replyError && <p role="alert" className="mb-2 text-[10px] font-semibold text-rose-700">{replyError}</p>}
+                    {!activeConversation.orderId && <p className="mb-2 text-[9px] text-slate-500">Les photos sont disponibles pour les discussions liées à une commande.</p>}
+                    <div className="flex items-end gap-2">
+                      {activeConversation.orderId && <label className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50" aria-label="Joindre une photo"><ImagePlus className="h-4 w-4" /><input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" onChange={event => { addReplyImages(event.currentTarget.files); event.currentTarget.value = ''; }} /></label>}
+                      <label className="sr-only" htmlFor="staff-message-reply">Votre réponse</label>
+                      <textarea id="staff-message-reply" value={replyText} onChange={event => setReplyText(event.target.value)} rows={2} maxLength={5000} placeholder="Écrire une réponse au client…" className="min-h-10 min-w-0 flex-1 resize-y rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-emerald-500 focus:bg-white" />
+                      <button type="submit" disabled={sendingReply || (!replyText.trim() && !replyImages.length)} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-800 px-3 text-[10px] font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50">{sendingReply ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}<span className="hidden sm:inline">Envoyer</span></button>
+                    </div>
+                  </form> : <div className="border-t border-slate-100 px-4 py-3 text-[10px] text-slate-500 sm:px-5">Votre compte peut consulter ces échanges, mais ne dispose pas du droit de réponse.</div>}
                 </>
               ) : (
                 <div className="grid flex-1 place-items-center p-8 text-center text-xs text-slate-500">Choisissez une discussion pour voir son historique.</div>
               )}
             </div>
+
+            <aside className="hidden min-w-0 border-l border-slate-100 bg-slate-50/60 p-4 lg:block" aria-label="Contexte de la conversation">
+              <h3 className="text-xs font-black text-slate-900">Contexte</h3>
+              <div className="mt-3 border-t border-slate-200 pt-3">
+                <p className="text-[9px] font-black uppercase tracking-wide text-slate-500">Client</p>
+                <p className="mt-1 break-words text-xs font-bold text-slate-900">{activeConversation.facilityName}</p>
+                <p className="mt-1 break-words text-[10px] text-slate-600">{activeConversation.phone || relatedClient?.companyPhone || relatedClient?.phone || 'Téléphone non renseigné'}</p>
+              </div>
+              {relatedOrder ? (
+                <div className="mt-4 border-t border-slate-200 pt-3">
+                  <p className="text-[9px] font-black uppercase tracking-wide text-slate-500">Commande</p>
+                  <p className="mt-1 text-xs font-black text-emerald-900">{relatedOrder.reference}</p>
+                  <p className="mt-1 text-[10px] text-slate-600">{relatedOrder.status}</p>
+                  <p className="mt-3 text-[9px] font-black uppercase tracking-wide text-slate-500">NB client</p>
+                  <p className="mt-1 break-words text-[10px] font-semibold text-slate-700">{relatedOrder.customerOrderNumber || 'Non renseigné'}</p>
+                  <div className="mt-4 space-y-2 border-t border-slate-200 pt-3">
+                    {onOpenRelatedOrder && <button type="button" onClick={() => onOpenRelatedOrder(relatedOrder.reference)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[10px] font-bold text-emerald-900 hover:bg-emerald-50"><ExternalLink className="h-3.5 w-3.5" />Ouvrir la commande</button>}
+                    {onOpenRelatedInvoices && <button type="button" onClick={() => onOpenRelatedInvoices(relatedOrder)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[10px] font-bold text-emerald-900 hover:bg-emerald-50"><ReceiptText className="h-3.5 w-3.5" />Voir les factures</button>}
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 text-[10px] leading-relaxed text-slate-600">Discussion générale · aucun numéro de commande n’est associé à ce fil.</div>
+              )}
+              {activeConversation.clientName !== activeConversation.facilityName && <p className="mt-4 border-t border-slate-200 pt-3 text-[10px] text-slate-500">Contact : <strong className="text-slate-800">{activeConversation.clientName}</strong></p>}
+            </aside>
           </div>
         )}
       </section>
 
-      {replyConversation && (
-        <DirectMessagingModal
-          isOpen
-          onClose={() => setReplyConversation(null)}
-          targetClient={{ id: replyConversation.clientId, facilityName: replyConversation.facilityName, phone: replyConversation.phone || [...replyConversation.messages].reverse().find(message => message.senderId === replyConversation.clientId)?.senderPhone }}
-          orderId={replyConversation.orderId}
-          orderReference={replyConversation.orderReference}
-          initialSubject={`Re : ${replyConversation.subject}`}
-          onSuccess={() => { setReplyConversation(null); void refresh(true); }}
-        />
-      )}
       {newMessageTarget && (
         <DirectMessagingModal
           isOpen

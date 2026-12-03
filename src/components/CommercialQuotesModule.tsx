@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   FileText, 
   Plus, 
@@ -34,7 +34,8 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
   currentCommercial,
   onRefreshQuotes
 }) => {
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(true);
+  const [mobileQuoteView, setMobileQuoteView] = useState<'portfolio' | 'create'>('portfolio');
   const [selectedClientId, setSelectedClientId] = useState('');
   const [selectedItems, setSelectedItems] = useState<{ productId: string; variantIndex: number; quantity: number; discountPercent: number }[]>([
     createEmptyQuoteLine()
@@ -46,6 +47,14 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quoteSearch, setQuoteSearch] = useState('');
+  const [quoteFolder, setQuoteFolder] = useState<'active' | 'drafts' | 'followup' | 'archives'>('active');
+  const [quoteStatusFilter, setQuoteStatusFilter] = useState<'all' | CommercialQuote['status']>('all');
+  const [quotePeriodFilter, setQuotePeriodFilter] = useState<'all' | 'current' | 'history'>('all');
+  const [quoteDateFrom, setQuoteDateFrom] = useState('');
+  const [quoteDateTo, setQuoteDateTo] = useState('');
+  const today = new Date();
+  const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
   const productQuery = productFilter.trim().toLocaleLowerCase('fr');
   const matchingProducts = productQuery.length < 2 ? [] : products.filter((product) =>
@@ -53,6 +62,50 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
       .toLocaleLowerCase('fr')
       .includes(productQuery)
   );
+  const quoteStatuses = Array.from(new Set(quotes.map(quote => quote.status)));
+  const quoteFolderCounts = useMemo(() => {
+    const isArchived = (quote: CommercialQuote) => ['Accepté', 'Refusé'].includes(quote.status) || (quote.validUntil.slice(0, 10) && quote.validUntil.slice(0, 10) < localToday);
+    const isDraft = (quote: CommercialQuote) => quote.status.toLocaleLowerCase('fr').includes('brouillon');
+    const isFollowup = (quote: CommercialQuote) => /relancer|attente/i.test(quote.status);
+    return {
+      active: quotes.filter(quote => !isArchived(quote) && !isDraft(quote) && !isFollowup(quote)).length,
+      drafts: quotes.filter(isDraft).length,
+      followup: quotes.filter(isFollowup).length,
+      archives: quotes.filter(isArchived).length,
+    };
+  }, [quotes, localToday]);
+  const visibleQuotes = useMemo(() => {
+    const search = quoteSearch.trim().toLocaleLowerCase('fr');
+    return quotes.filter(quote => {
+      const createdDate = quote.createdAt.slice(0, 10);
+      const expiryDate = quote.validUntil.slice(0, 10);
+      const isHistory = ['Accepté', 'Refusé'].includes(quote.status) || (expiryDate && expiryDate < localToday);
+      const isDraft = quote.status.toLocaleLowerCase('fr').includes('brouillon');
+      const isFollowup = /relancer|attente/i.test(quote.status);
+      const matchesFolder = quoteFolder === 'active'
+        ? !isHistory && !isDraft && !isFollowup
+        : quoteFolder === 'drafts'
+          ? isDraft
+          : quoteFolder === 'followup'
+            ? isFollowup
+            : isHistory;
+      const matchesPeriod = quotePeriodFilter === 'all'
+        || (quotePeriodFilter === 'history' ? isHistory : !isHistory);
+      const matchesSearch = !search || [
+        quote.reference,
+        quote.customer.facilityName,
+        quote.customer.contactName,
+        quote.customer.phone,
+        ...quote.items.map(item => `${item.productName} ${item.variant}`),
+      ].some(value => String(value || '').toLocaleLowerCase('fr').includes(search));
+      return (quoteStatusFilter === 'all' || quote.status === quoteStatusFilter)
+        && matchesPeriod
+        && matchesFolder
+        && matchesSearch
+        && (!quoteDateFrom || createdDate >= quoteDateFrom)
+        && (!quoteDateTo || createdDate <= quoteDateTo);
+    }).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  }, [quotes, quoteSearch, quoteStatusFilter, quoteFolder, quotePeriodFilter, quoteDateFrom, quoteDateTo, localToday]);
 
   const updateSelectedItem = (index: number, changes: Partial<(typeof selectedItems)[number]>) => {
     setSelectedItems((previous) => previous.map((item, itemIndex) => itemIndex === index ? { ...item, ...changes } : item));
@@ -73,6 +126,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
     setNotes('');
     setError(null);
     setIsCreateModalOpen(true);
+    setMobileQuoteView('create');
   };
 
   const handleRemoveItem = (idx: number) => {
@@ -169,6 +223,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
       });
       onRefreshQuotes();
       setIsCreateModalOpen(false);
+      setMobileQuoteView('portfolio');
     } catch (err: any) {
       setError(err.message || 'Erreur lors de la création du devis');
     } finally {
@@ -202,11 +257,11 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5 pb-24 px-2 sm:px-0">
+    <div className="mx-auto grid w-full max-w-[1500px] grid-cols-1 items-start gap-4 px-2 pb-24 sm:px-0 xl:grid-cols-[minmax(21rem,0.78fr)_minmax(0,1.22fr)] xl:gap-5">
       {/* Top Banner */}
-      <div className="bg-[#0f0f12] text-white rounded-2xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="col-span-1 flex flex-col justify-between gap-3 rounded-2xl bg-[#10251b] p-5 text-white shadow-sm sm:flex-row sm:items-center xl:col-span-2">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#0d44e8]">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
             Espace Négociation & Devis
           </span>
           <h2 className="text-base sm:text-lg font-bold text-white mt-0.5">
@@ -219,35 +274,81 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
         <button
           type="button"
           onClick={openCreateModal}
-          className="h-10 px-4 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+          className="h-10 shrink-0 rounded-xl bg-[#176645] px-4 text-xs font-bold text-white hover:bg-[#125238] flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          Nouveau devis avec remise
+          Nouvelle proforma
         </button>
       </div>
 
       {/* Quotes List */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-          <h3 className="font-bold text-sm text-slate-900">
-            Devis & Offres émises ({quotes.length})
-          </h3>
-          <span className="text-xs text-[#6a6a6b]">
+      <div className={`${mobileQuoteView === 'create' ? 'hidden' : 'block'} overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs xl:col-start-1 xl:row-start-2 xl:block`}>
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-sm text-slate-900">
+              Portefeuille · {visibleQuotes.length} affiché(s)
+            </h3>
+            <span className="text-xs text-[#6a6a6b]">
             {assignedClients.length} client(s) dans votre portefeuille
-          </span>
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Dossiers de devis">
+            {([
+              ['active', 'Actifs', quoteFolderCounts.active, 'emerald'],
+              ['drafts', 'Brouillons', quoteFolderCounts.drafts, 'slate'],
+              ['followup', 'À relancer', quoteFolderCounts.followup, 'amber'],
+              ['archives', 'Archives', quoteFolderCounts.archives, 'slate'],
+            ] as const).map(([folder, label, count, color]) => (
+              <button key={folder} type="button" aria-pressed={quoteFolder === folder} onClick={() => setQuoteFolder(folder)} className={`min-h-9 rounded-full px-3 text-left text-[10px] font-black transition ${quoteFolder === folder ? (color === 'amber' ? 'bg-amber-100 text-amber-950 ring-1 ring-amber-200' : color === 'emerald' ? 'bg-emerald-100 text-emerald-950 ring-1 ring-emerald-200' : 'bg-slate-200 text-slate-900 ring-1 ring-slate-300') : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+                {label} · {count}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
+            <label className="relative sm:col-span-2 xl:col-span-2">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input value={quoteSearch} onChange={event => setQuoteSearch(event.target.value)} placeholder="Rechercher une référence, un client ou un produit…" aria-label="Rechercher dans les devis" className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-xs outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100" />
+            </label>
+            <label className="text-[10px] font-bold text-slate-500">État
+              <select value={quoteStatusFilter} onChange={event => setQuoteStatusFilter(event.target.value as typeof quoteStatusFilter)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800">
+                <option value="all">Tous les états</option>
+                {quoteStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+              </select>
+            </label>
+            <label className="text-[10px] font-bold text-slate-500">Période
+              <select value={quotePeriodFilter} onChange={event => setQuotePeriodFilter(event.target.value as typeof quotePeriodFilter)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800">
+                <option value="all">Tout l’historique</option>
+                <option value="current">En cours</option>
+                <option value="history">Historique / expirés</option>
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2 sm:col-span-2 xl:col-span-5 xl:grid-cols-5">
+              <label className="text-[10px] font-bold text-slate-500">Créé à partir du
+                <input type="date" value={quoteDateFrom} onChange={event => setQuoteDateFrom(event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800" />
+              </label>
+              <label className="text-[10px] font-bold text-slate-500">Jusqu’au
+                <input type="date" value={quoteDateTo} onChange={event => setQuoteDateTo(event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800" />
+              </label>
+              <div className="flex items-end xl:col-span-3">
+                <button type="button" onClick={() => { setQuoteSearch(''); setQuoteFolder('active'); setQuoteStatusFilter('all'); setQuotePeriodFilter('all'); setQuoteDateFrom(''); setQuoteDateTo(''); }} className="min-h-9 rounded-xl px-3 text-xs font-bold text-emerald-800 hover:bg-emerald-50">Effacer les filtres</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         {quotes.length === 0 ? (
           <div className="p-10 text-center text-slate-400 text-xs">
             Aucun devis émis pour l'instant. Cliquez sur "Nouveau devis" pour créer une offre.
           </div>
+        ) : visibleQuotes.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-500">Aucun devis ne correspond à ces filtres. Les devis enregistrés restent conservés.</div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {quotes.map((quote) => (
+            {visibleQuotes.map((quote) => (
               <div key={quote.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 transition-colors">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="font-mono font-bold text-xs text-[#0d44e8]">
+                    <span className="font-mono font-bold text-xs text-[#176645]">
                       {quote.reference}
                     </span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
@@ -290,17 +391,18 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
 
       {/* Modal create quote */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4">
-          <form onSubmit={handleCreateQuote} className="w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="p-4 px-6 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
+        <div className={`${mobileQuoteView === 'create' ? 'block' : 'hidden'} min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs xl:col-start-2 xl:row-start-2 xl:block`}>
+          <form onSubmit={handleCreateQuote} className="flex max-h-[82vh] flex-col overflow-hidden">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white p-4 sm:px-5">
               <h3 className="font-bold text-sm sm:text-base text-slate-900 flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[#0d44e8]" />
-                Nouveau devis commercial
+                <FileText className="w-4 h-4 text-[#176645]" />
+                Créer une proforma
               </h3>
               <button 
                 type="button" 
-                onClick={() => setIsCreateModalOpen(false)} 
-                className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
+                onClick={() => { setIsCreateModalOpen(false); setMobileQuoteView('portfolio'); }}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
+                aria-label="Fermer le formulaire de devis"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -312,10 +414,11 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
               </div>
             )}
 
-            <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs sm:p-5">
               <div>
+                <p className="mb-2 text-[10px] font-black uppercase tracking-wide text-emerald-800">1. Client → 2. Articles → 3. Vérification</p>
                 <label className="block font-bold text-slate-700 uppercase mb-1">
-                  Établissement client assigné
+                  Client / établissement
                 </label>
                 <select
                   required
@@ -323,7 +426,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                   onChange={(e) => setSelectedClientId(e.target.value)}
                   className="w-full p-2.5 rounded-xl border border-slate-300 font-bold"
                 >
-                    <option value="">Choisir un établissement</option>
+                    <option value="">Sélectionner un client…</option>
                   {assignedClients.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.facilityName} ({c.facilityType || 'Clinique'}) - entreprise {c.companyPhone || c.phone}{c.loginPhone ? ` · connexion ${c.loginPhone}` : ''}
@@ -334,11 +437,11 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
 
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold text-slate-700 uppercase">Articles</span>
+                  <span className="font-bold text-slate-700 uppercase">Ajouter un produit</span>
                   <button
                     type="button"
                     onClick={handleAddItem}
-                    className="text-[#0d44e8] font-bold hover:underline flex items-center gap-1"
+                    className="text-[#176645] font-bold hover:underline flex items-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Ajouter une ligne
@@ -440,7 +543,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                       type="button"
                       onClick={() => { setDiscountType('percent'); setDiscountValue(value => Math.min(100, value)); }}
                       className={`flex-1 py-1.5 rounded-lg font-bold text-xs ${
-                        discountType === 'percent' ? 'bg-[#0d44e8] text-white' : 'bg-white border text-slate-700'
+                        discountType === 'percent' ? 'bg-[#176645] text-white' : 'bg-white border text-slate-700'
                       }`}
                     >
                       Pourcentage (%)
@@ -449,7 +552,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                       type="button"
                       onClick={() => setDiscountType('amount')}
                       className={`flex-1 py-1.5 rounded-lg font-bold text-xs ${
-                        discountType === 'amount' ? 'bg-[#0d44e8] text-white' : 'bg-white border text-slate-700'
+                        discountType === 'amount' ? 'bg-[#176645] text-white' : 'bg-white border text-slate-700'
                       }`}
                     >
                       Montant (F)
@@ -494,7 +597,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                 </div>
                 <div className="border-t pt-1 flex justify-between font-black text-slate-900 text-sm">
                   <span>Total Net :</span>
-                  <span className="text-[#0d44e8] tabular-nums">{finalTotal.toLocaleString('fr-FR')} FCFA</span>
+                  <span className="text-[#176645] tabular-nums">{finalTotal.toLocaleString('fr-FR')} FCFA</span>
                 </div>
               </div>
 
@@ -515,7 +618,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setIsCreateModalOpen(false)}
+                onClick={() => { setIsCreateModalOpen(false); setMobileQuoteView('portfolio'); }}
                 className="py-2 px-4 rounded-xl border border-slate-200 text-slate-600 font-medium"
               >
                 Annuler
@@ -523,7 +626,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
               <button
                 type="submit"
                 disabled={submitting}
-                className="py-2 px-5 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold shadow-md"
+                className="py-2 px-5 rounded-xl bg-[#176645] hover:bg-[#125238] text-white font-bold shadow-md"
               >
                 {submitting ? 'Création...' : 'Créer le devis'}
               </button>

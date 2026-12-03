@@ -48,6 +48,7 @@ import { formatCollectionDueDate, getOrderPaidAmount, getOrderRemainingBalance, 
 import { getOrderDeliveredQuantity } from '../utils/orderFulfillment';
 import { matchesProductSearch } from '../utils/search';
 import { ProductFormModal } from './ProductFormModal';
+import { ProductStockWorkspace } from './ProductStockWorkspace';
 import { StockReceiptModal } from './StockReceiptModal';
 import { BestClientsModule } from './BestClientsModule';
 const ProspectingModule = React.lazy(() => import('./ProspectingModule').then(module => ({ default: module.ProspectingModule })));
@@ -63,6 +64,7 @@ const DataExportModule = React.lazy(() => import('./DataExportModule').then(modu
 const FinanceModule = React.lazy(() => import('./FinanceModule').then(module => ({ default: module.FinanceModule })));
 const ReceivablesModule = React.lazy(() => import('./ReceivablesModule').then(module => ({ default: module.ReceivablesModule })));
 const StaffMessagesModule = React.lazy(() => import('./StaffMessagesModule').then(module => ({ default: module.StaffMessagesModule })));
+const OrderPackingModule = React.lazy(() => import('./OrderPackingModule').then(module => ({ default: module.OrderPackingModule })));
 import { AuditLogModule } from './AuditLogModule';
 import { StockLotsModule } from './StockLotsModule';
 import { SystemSettingsModule } from './SystemSettingsModule';
@@ -211,7 +213,7 @@ const MobilePaymentReviewModal: React.FC<{
   );
 };
 
-export type AdminSubTab = 'kpi' | 'orders' | 'quotes' | 'clients' | 'prospecting' | 'packs' | 'stock' | 'lots' | 'movements' | 'stats-achats' | 'receivables' | 'finance' | 'messages' | 'logs' | 'audit' | 'settings' | 'staff' | 'export-deploy';
+export type AdminSubTab = 'kpi' | 'sales-evolution' | 'orders' | 'quotes' | 'clients' | 'prospecting' | 'packs' | 'stock' | 'packing' | 'lots' | 'movements' | 'stats-achats' | 'receivables' | 'finance' | 'messages' | 'logs' | 'audit' | 'settings' | 'staff' | 'export-deploy';
 
 interface AdminDashboardProps {
   stats: AdminStats | null;
@@ -326,12 +328,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const canViewAudit = hasPerm('audit_view');
 
   const availableSubTabs: AdminSubTab[] = [
-    ...(hasPerm('stats_view') ? ['kpi', 'stats-achats'] as AdminSubTab[] : []),
+    ...(hasPerm('stats_view') ? ['kpi', 'sales-evolution', 'stats-achats'] as AdminSubTab[] : []),
     ...(canViewOrders ? ['orders'] as AdminSubTab[] : []),
     ...(canViewQuotes ? ['quotes'] as AdminSubTab[] : []),
     ...(canUseProspecting ? ['prospecting'] as AdminSubTab[] : []),
     ...(canManagePacks ? ['packs'] as AdminSubTab[] : []),
     ...(isGestionnaire ? ['stock'] as AdminSubTab[] : []),
+    ...((canViewOrders || hasPerm('logistics_view')) ? ['packing'] as AdminSubTab[] : []),
     ...(canViewStock ? ['lots', 'movements'] as AdminSubTab[] : []),
     ...(canViewReceivables ? ['receivables'] as AdminSubTab[] : []),
     ...(canViewFinance ? ['finance'] as AdminSubTab[] : []),
@@ -617,6 +620,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     selectAdminTab('orders');
   };
 
+  const applyOrderStatusFilter = (status: typeof orderStatusFilter) => {
+    setSearchQuery('');
+    setFinancialFilter('all');
+    setOrderStatusFilter(status);
+  };
+
+  const openOrdersWithStatus = (status: typeof orderStatusFilter) => {
+    applyOrderStatusFilter(status);
+    selectAdminTab('orders');
+  };
+
   const openDeliveryCalendar = () => {
     setSearchQuery('');
     setOrderStatusFilter('all');
@@ -704,6 +718,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onSearchChange={setSearchQuery}
         onSearchSubmit={submitWorkspaceSearch}
         onOpenNotifications={onOpenNotifications || (() => {})}
+        onOpenQuickEntry={() => openCreateOrderModal('bon')}
+        canCreateQuickEntry={hasPerm('orders_create_for_client')}
         onOpenAccountMenu={onOpenAccountMenu || (() => {})}
         onToggleTheme={onToggleTheme || (() => {})}
         onRefresh={() => {
@@ -765,6 +781,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
         )}
         {hasPerm('stats_view') && <span className="admin-dashboard-nav-group-label admin-nav-group-overview">Pilotage</span>}
+        {hasPerm('stats_view') && (
+          <button
+            type="button"
+            aria-current={activeTab === 'sales-evolution' ? 'page' : undefined}
+            onClick={() => selectAdminTab('sales-evolution')}
+            className={`admin-nav-sales-evolution py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+              activeTab === 'sales-evolution' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            <span>Évolution des ventes</span>
+          </button>
+        )}
         {hasPerm('stats_view') && (
           <button
             type="button"
@@ -874,6 +903,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <Activity className="w-3.5 h-3.5" />
             <span>Journal des mouvements</span>
+          </button>
+        )}
+        {(canViewOrders || hasPerm('logistics_view')) && <span className="admin-dashboard-nav-group-label admin-nav-group-logistics">Logistique</span>}
+        {(canViewOrders || hasPerm('logistics_view')) && (
+          <button
+            type="button"
+            aria-current={activeTab === 'packing' ? 'page' : undefined}
+            onClick={() => selectAdminTab('packing')}
+            className={`admin-nav-packing py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${activeTab === 'packing' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
+          >
+            <Package className="w-3.5 h-3.5" />
+            <span>Colisage</span>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${activeTab === 'packing' ? 'bg-white text-emerald-900' : 'bg-slate-200 text-slate-700'}`}>
+              {inPreparationCount + orders.filter(order => order.status === 'Confirmée').length}
+            </span>
           </button>
         )}
         {(hasPerm('stats_view') || canManageReceivables || canViewFinance) && <span className="admin-dashboard-nav-group-label admin-nav-group-finance">Gestion</span>}
@@ -1007,6 +1051,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             onOpenPayments={openPaymentReview}
             onOpenMessages={openMessages}
           />
+          <button type="button" onClick={() => selectAdminTab('sales-evolution')} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-left text-sm font-bold text-emerald-900 shadow-sm transition hover:border-emerald-400 hover:bg-emerald-50 sm:w-auto">
+            <span className="inline-flex items-center gap-2"><TrendingUp className="h-4 w-4" />Voir l’évolution détaillée des ventes</span>
+            <ArrowUpRight className="h-4 w-4 shrink-0" />
+          </button>
           {stats && <details className="admin-workspace-metrics">
             <summary>Indicateurs détaillés et évolution des ventes</summary>
             <div className="space-y-5 pt-4">
@@ -1033,10 +1081,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                setOrderStatusFilter('to_confirm');
-                setActiveTab('orders');
-              }}
+              onClick={() => openOrdersWithStatus('to_confirm')}
               className="admin-dashboard-kpi-action bg-white p-4 rounded-2xl border border-amber-200 bg-amber-50/30 shadow-2xs cursor-pointer relative overflow-hidden text-left"
             >
               <div className="flex items-center justify-between gap-1">
@@ -1053,10 +1098,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                setOrderStatusFilter('preparation');
-                setActiveTab('orders');
-              }}
+              onClick={() => openOrdersWithStatus('preparation')}
               className="admin-dashboard-kpi-action bg-white p-4 rounded-2xl border border-blue-200 bg-blue-50/20 shadow-2xs cursor-pointer relative overflow-hidden text-left"
             >
               <div className="flex items-center justify-between gap-1">
@@ -1099,7 +1141,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveTab('lots')}
+              onClick={() => selectAdminTab('lots')}
               className="admin-dashboard-kpi-action bg-white p-4 rounded-2xl border border-rose-200 bg-rose-50/30 shadow-2xs cursor-pointer relative overflow-hidden text-left"
             >
               <div className="flex items-center justify-between gap-1">
@@ -1123,7 +1165,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveTab('orders')}
+            onClick={() => openOrderList()}
             className="dashboard-card-interactive group flex w-full cursor-pointer items-start gap-3 rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50 to-white p-4 text-left shadow-sm hover:border-blue-400"
           >
             <span className="kpi-icon-badge flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-[#0d44e8]"><MapPin className="h-5 w-5" /></span>
@@ -1141,7 +1183,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {isSuperAdmin && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <button
               type="button"
-              onClick={() => setActiveTab('lots')}
+              onClick={() => selectAdminTab('lots')}
               className="dashboard-card-interactive group p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-amber-400 text-left shadow-2xs flex items-start gap-3 cursor-pointer"
             >
               <div className="kpi-icon-badge w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
@@ -1160,7 +1202,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveTab('audit')}
+              onClick={() => selectAdminTab('audit')}
               className="dashboard-card-interactive group p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-indigo-400 text-left shadow-2xs flex items-start gap-3 cursor-pointer"
             >
               <div className="kpi-icon-badge w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
@@ -1179,7 +1221,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => selectAdminTab('settings')}
               className="dashboard-card-interactive group p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-blue-400 text-left shadow-2xs flex items-start gap-3 cursor-pointer"
             >
               <div className="kpi-icon-badge w-10 h-10 rounded-xl bg-blue-50 text-[#0d44e8] flex items-center justify-center shrink-0">
@@ -1199,6 +1241,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </details>}
         </div>
+      )}
+
+      {activeTab === 'sales-evolution' && hasPerm('stats_view') && (
+        <section key="tab-sales-evolution" className="dashboard-tab-enter space-y-5">
+          <header className="admin-dashboard-section-heading">
+            <div>
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-800">Pilotage</p>
+              <h2 className="mt-1 text-xl font-black tracking-tight text-slate-900 sm:text-2xl">Évolution des ventes</h2>
+              <p className="mt-1 text-sm text-slate-600">Retrouvez les indicateurs et leur évolution dans une page dédiée.</p>
+            </div>
+            <button type="button" onClick={() => selectAdminTab('kpi')} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50">Retour à la vue d’ensemble</button>
+          </header>
+          {stats ? (
+            <>
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Montant des commandes</p><p className="mt-2 text-xl font-black tabular-nums text-slate-950">{stats.totalRevenue.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-500">FCFA</span></p></article>
+                <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Commandes du mois</p><p className="mt-2 text-xl font-black tabular-nums text-slate-950">{stats.monthOrdersCount}</p></article>
+                <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Panier moyen</p><p className="mt-2 text-xl font-black tabular-nums text-slate-950">{stats.averageBasket.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-500">FCFA</span></p></article>
+                <button type="button" onClick={() => openOrdersWithStatus('to_confirm')} className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-left shadow-sm transition hover:border-amber-300"><p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">À confirmer</p><p className="mt-2 text-xl font-black tabular-nums text-amber-950">{toConfirmCount}</p><span className="mt-1 block text-[11px] font-semibold text-amber-800">Ouvrir les commandes à traiter</span></button>
+              </div>
+              <div className="rounded-3xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
+                <React.Suspense fallback={<div className="flex h-72 items-center justify-center text-sm font-semibold text-slate-500">Chargement du graphique…</div>}>
+                  <SalesMonthlyChart orders={orders} stats={stats} />
+                </React.Suspense>
+              </div>
+            </>
+          ) : (
+            <div role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Les indicateurs ne sont pas encore disponibles. Actualisez les données puis réessayez.</div>
+          )}
+        </section>
       )}
 
       {/* 4. TAB 2: ORDERS & LOGISTIC STAGES */}
@@ -1256,7 +1328,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100 flex items-center gap-1.5 overflow-x-auto text-xs">
             <button
               type="button"
-              onClick={() => setOrderStatusFilter('all')}
+              onClick={() => applyOrderStatusFilter('all')}
               className={`px-3 py-1 rounded-xl font-bold cursor-pointer transition-colors ${
                 orderStatusFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
@@ -1266,7 +1338,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {canVerifyMobilePayments && (
               <button
                 type="button"
-                onClick={() => setOrderStatusFilter('payment_review')}
+                onClick={() => applyOrderStatusFilter('payment_review')}
                 aria-pressed={orderStatusFilter === 'payment_review'}
                 className={`rounded-xl px-3 py-1 font-bold transition-colors ${orderStatusFilter === 'payment_review' ? 'bg-amber-700 text-white' : 'border border-amber-200 bg-white text-amber-800 hover:bg-amber-50'}`}
               >
@@ -1275,7 +1347,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
             <button
               type="button"
-              onClick={() => setOrderStatusFilter('to_confirm')}
+              onClick={() => applyOrderStatusFilter('to_confirm')}
               className={`px-3 py-1 rounded-xl font-bold cursor-pointer transition-colors flex items-center gap-1 ${
                 orderStatusFilter === 'to_confirm' ? 'bg-amber-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
@@ -1284,7 +1356,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setOrderStatusFilter('confirmed')}
+              onClick={() => applyOrderStatusFilter('confirmed')}
               className={`px-3 py-1 rounded-xl font-bold cursor-pointer transition-colors flex items-center gap-1 ${
                 orderStatusFilter === 'confirmed' ? 'bg-blue-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
@@ -1293,7 +1365,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setOrderStatusFilter('preparation')}
+              onClick={() => applyOrderStatusFilter('preparation')}
               className={`px-3 py-1 rounded-xl font-bold cursor-pointer transition-colors flex items-center gap-1 ${
                 orderStatusFilter === 'preparation' ? 'bg-indigo-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
@@ -1302,7 +1374,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setOrderStatusFilter('delivered')}
+              onClick={() => applyOrderStatusFilter('delivered')}
               className={`px-3 py-1 rounded-xl font-bold cursor-pointer transition-colors flex items-center gap-1 ${
                 orderStatusFilter === 'delivered' ? 'bg-emerald-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
@@ -1767,7 +1839,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeTab === 'stock' && isGestionnaire && (
         <div key="tab-stock" className="dashboard-tab-enter space-y-5">
           {/* Volume Discount Configuration Panel */}
-          {canManageSettings && <form onSubmit={handleSaveVolumeDiscounts} className="bg-white rounded-3xl border border-blue-200 p-5 shadow-2xs space-y-4">
+          {canManageSettings && <details className="rounded-2xl border border-slate-200 bg-white shadow-2xs">
+            <summary className="cursor-pointer px-4 py-3 text-xs font-bold text-slate-700">Réductions sur volume · réglages avancés</summary>
+            <form onSubmit={handleSaveVolumeDiscounts} className="space-y-4 border-t border-slate-100 p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-2">
@@ -1901,17 +1975,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
             </div>
-          </form>}
+            </form>
+          </details>}
 
           {/* Products & Real-Time Stock Sync Table */}
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-black text-slate-900 text-sm sm:text-base">
-                  Catalogue & Synchronisation Stock Client ({displayedProducts.length} produits)
+                  Produits & stock · {displayedProducts.length} produit(s)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Modifiez la quantité en stock ici : si Stock &gt; 0, le produit passe immédiatement en <strong>validation directe</strong> côté client. Si Stock = 0, la commande est <strong>convertie en demande de devis</strong>.
+                  Une fiche par produit ; les conditionnements, références et quantités restent regroupés. Le stock zéro n’empêche pas le client d’envoyer sa demande : l’équipe confirme la disponibilité.
                 </p>
                 <p className="mt-1 text-[10px] font-semibold text-emerald-800">
                   Réception + ajoute les unités reçues au stock. Correction applique le solde compté et crée une trace.
@@ -1932,7 +2007,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  placeholder="Nom, référence ou catégorie..."
+                  placeholder="Nom, référence ou marque…"
                   value={stockSearchQuery}
                   onChange={(e) => setStockSearchQuery(e.target.value)}
                   className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:bg-white"
@@ -1942,132 +2017,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           {excelImportFeedback && <p className="mx-4 mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800" role="status">{excelImportFeedback}</p>}
 
-            <div className="divide-y divide-slate-100">
-              {displayedProducts.map((p) => {
-                const currentQty = p.quantityAvailable ?? p.stockQuantity ?? 0;
-                const draftQty = stockDrafts[p.id] !== undefined ? stockDrafts[p.id] : String(currentQty);
-                const isQuoteOnly = p.isQuote || p.variants.every(v => v.price === 0);
-                const productBrand = getProductBrand(p);
-                return (
-                  <div key={p.id} className="dashboard-row-interactive p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <ProductImage
-                        product={p}
-                        src={p.thumbnailUrl || p.image}
-                        className="w-10 h-10 rounded-xl shrink-0 border border-slate-200"
-                      />
-                      <div className="min-w-0">
-                        <h4 className="font-bold text-slate-900 truncate">{p.name}</h4>
-                        <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                          {productBrand && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-800">Marque : {productBrand}</span>}
-                          {p.supplier && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Fournisseur : {p.supplier}</span>}
-                          {p.reference && <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-800">Réf. {p.reference}</span>}
-                          {isProductPromoted(p) && <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-black text-rose-700">PROMOTION</span>}
-                          <span className="text-[11px] text-slate-500">{p.category} · {p.variants.length} variante(s)</span>
-                          {!p.modeOfOperation?.trim() && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Mode d’utilisation à compléter</span>}
-                          {!p.pdfNoticeUrl && <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">Notice PDF absente</span>}
-                          {!(p.image || p.thumbnailUrl) && hasKnownProductBrand(p) && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Photo fabricant à ajouter</span>}
-                          {p.packagingNeedsReview && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Conditionnement à confirmer</span>}
-                          {p.stockCountStatus === 'not_recorded' && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Stock non renseigné dans l’inventaire</span>}
-                          {p.inventoryStockEntries?.some((entry) => entry.expiryYear || entry.expiryRaw) && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Date de péremption à préciser</span>}
-                          {canViewStockCosts && (p.purchasePriceVerified === true && Number(p.purchasePrice) > 0 ? (
-                            Number(p.variants[0]?.price) > 0 ? (
-                              <span className="text-[11px] font-semibold text-amber-800">
-                                Achat {Number(p.purchasePrice).toLocaleString('fr-FR')} FCFA · marge brute estimée {Number(Number(p.variants[0]?.price) - Number(p.purchasePrice)).toLocaleString('fr-FR')} FCFA (variante principale)
-                              </span>
-                            ) : (
-                              <span className="text-[11px] font-semibold text-slate-500">Prix de vente absent · marge non calculable</span>
-                            )
-                          ) : (
-                            <span className="text-[11px] font-semibold text-amber-800">Coût d’achat à confirmer · marge inconnue</span>
-                          ))}
-                          {/* Live Client-Side Visibility Status Indicator */}
-                          {canViewStock && (p.status === 'rupture' ? (
-                            <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
-                              🔴 Bloqué (Rupture) côté client
-                            </span>
-                          ) : isQuoteOnly ? (
-                            <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                              📋 Équipement sur devis
-                            </span>
-                          ) : currentQty > 0 ? (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
-                              🟢 En stock côté client ({currentQty} u.) · Commande directe
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                              🟠 Stock 0 · Converti auto. en devis côté client
-                            </span>
-                          ))}
-                          {stockSaveError?.productId === p.id && (
-                            <span role="alert" className="text-[10px] font-semibold text-rose-700">Échec de sauvegarde : {stockSaveError.message}</span>
-                          )}
-                          {lastSavedStockId === p.id && (
-                            <span className="text-[10px] font-extrabold text-emerald-700">
-                              ✓ Synchronisé côté client !
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 self-end sm:self-center shrink-0">
-                      {canReceiveStock && <button
-                        type="button"
-                        onClick={() => setReceivingStockProduct(p)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-black text-emerald-800 transition hover:-translate-y-0.5 hover:bg-emerald-100 hover:shadow-sm"
-                        title="Ajouter une réception au stock actuel et l'enregistrer dans l'historique"
-                      >
-                        <Plus className="h-3.5 w-3.5" /> Réception +
-                      </button>}
-                      {/* Direct Stock Quantity Editor */}
-                      {canAdjustStock && <>
-                      <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-500 px-1.5">Solde compté :</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={draftQty}
-                          onChange={(e) => setStockDrafts(prev => ({ ...prev, [p.id]: e.target.value }))}
-                          className="w-16 px-2 py-1 rounded-lg bg-white border border-slate-300 text-center font-bold text-slate-900 text-xs"
-                        />
-                        <button
-                          type="button"
-                          disabled={savingStockId === p.id || draftQty === '' || !Number.isSafeInteger(Number(draftQty)) || Number(draftQty) < 0}
-                          onClick={() => void handleInlineStockSave(p, Number(draftQty))}
-                          className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer disabled:opacity-50"
-                        >
-                          {savingStockId === p.id ? '...' : 'Corriger'}
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => onToggleProductStock(p.id, p.status)}
-                        className={`py-1.5 px-3 rounded-xl font-bold cursor-pointer transition-colors ${
-                          p.status === 'disponible'
-                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                            : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
-                        }`}
-                      >
-                        {p.status === 'disponible' ? '✓ Autorisé' : '⚠️ Rupture'}
-                      </button>
-                      </>}
-                      {canManageCatalog && <button
-                        type="button"
-                        onClick={() => { setEditingProduct(p); setIsProductModalOpen(true); }}
-                        className="p-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer"
-                        title="Modifier la fiche complète"
-                      >
-                        <Edit className="w-4 h-4" />
-                      </button>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <ProductStockWorkspace
+              products={displayedProducts}
+              canManageCatalog={canManageCatalog}
+              canAdjustStock={canAdjustStock}
+              canReceiveStock={canReceiveStock}
+              canViewStock={canViewStock}
+              canViewStockCosts={canViewStockCosts}
+              canManagePurchasePrice={canManagePurchasePrice}
+              stockDrafts={stockDrafts}
+              setStockDrafts={setStockDrafts}
+              savingStockId={savingStockId}
+              lastSavedStockId={lastSavedStockId}
+              stockSaveError={stockSaveError}
+              onSaveStock={(product, quantity) => { void handleInlineStockSave(product, quantity); }}
+              onReceiveStock={setReceivingStockProduct}
+              onToggleStock={(productId, status) => { void onToggleProductStock(productId, status); }}
+              onEditProduct={(product) => { setEditingProduct(product); setIsProductModalOpen(true); }}
+            />
           </div>
         </div>
+      )}
+
+      {activeTab === 'packing' && (canViewOrders || hasPerm('logistics_view')) && (
+        <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Ouverture de la file de colisage…</div>}>
+          <OrderPackingModule
+            orders={orders}
+            canManage={hasPerm('orders_confirm') || hasPerm('logistics_manage')}
+            onUpdateStatus={onUpdateStatus}
+            onOpenDelivery={onOpenDeliveryModal}
+            onViewOrderPdf={onViewOrderPdf}
+          />
+        </React.Suspense>
       )}
 
       {/* 5B. TAB: STOCK LOTS & RESTOCK AVAILABILITY */}
@@ -2135,12 +2116,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Chargement des messages…</div>}>
           <StaffMessagesModule
             clients={clients}
+            orders={orders}
             canSend={hasPerm('messages_send')}
+            canReviewModification={hasPerm('orders_confirm')}
+            canReviewCancellation={hasPerm('orders_cancel')}
             initialConversationId={focusedMessageConversationId}
             onOpenRelatedOrder={canViewOrders ? (reference) => {
               setSearchQuery(reference);
               selectAdminTab('orders');
             } : undefined}
+            onOpenRelatedInvoices={onOpenFinanceModal ? (order) => onOpenFinanceModal(order, 'invoices') : undefined}
+            onDecideChangeRequest={onDecideClientOrderChangeRequest}
           />
         </React.Suspense>
       )}

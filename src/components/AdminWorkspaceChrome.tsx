@@ -24,6 +24,8 @@ interface AdminWorkspaceTopbarProps {
   onSearchChange: (value: string) => void;
   onSearchSubmit: () => void;
   onOpenNotifications: () => void;
+  onOpenQuickEntry?: () => void;
+  canCreateQuickEntry?: boolean;
   onOpenAccountMenu: () => void;
   onToggleTheme: () => void;
   onRefresh: () => void;
@@ -40,6 +42,8 @@ export const AdminWorkspaceTopbar: React.FC<AdminWorkspaceTopbarProps> = ({
   onSearchChange,
   onSearchSubmit,
   onOpenNotifications,
+  onOpenQuickEntry,
+  canCreateQuickEntry = false,
   onOpenAccountMenu,
   onToggleTheme,
   onRefresh,
@@ -67,6 +71,7 @@ export const AdminWorkspaceTopbar: React.FC<AdminWorkspaceTopbarProps> = ({
 
     <div className="admin-workspace-topbar-actions">
       <a className="admin-workspace-help" href="https://wa.me/24177003004" target="_blank" rel="noreferrer">Aide</a>
+      {canCreateQuickEntry && onOpenQuickEntry && <button type="button" onClick={onOpenQuickEntry} className="admin-workspace-topbar-quick-entry"><Plus aria-hidden="true" className="h-4 w-4" /><span>Saisie rapide</span></button>}
       {canCreateCampaign && onCreateCampaign && <button type="button" onClick={onCreateCampaign} className="admin-workspace-topbar-campaign"><Megaphone aria-hidden="true" className="h-4 w-4" /><span>Campagne</span></button>}
       <button type="button" onClick={onRefresh} disabled={refreshing} aria-label="Actualiser les données" className="admin-workspace-icon-button">
         <RefreshCw aria-hidden="true" className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
@@ -87,7 +92,7 @@ export const AdminWorkspaceTopbar: React.FC<AdminWorkspaceTopbarProps> = ({
         className="admin-workspace-icon-button relative"
       >
         <Bell aria-hidden="true" className="h-4 w-4" />
-        {unreadCount > 0 && <span className="admin-workspace-notification-dot" aria-hidden="true" />}
+        {unreadCount > 0 && <span className="admin-workspace-notification-badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}
       </button>
       <button type="button" onClick={onOpenAccountMenu} className="admin-workspace-account-button">
         <span className="admin-workspace-avatar" aria-hidden="true">{(user.contactName || user.facilityName || 'É').trim().charAt(0).toLocaleUpperCase('fr')}</span>

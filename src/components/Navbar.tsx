@@ -23,6 +23,7 @@ interface NavbarProps {
   onOpenAuth: () => void;
   onLogout: () => void;
   onOpenNotifications: () => void;
+  unreadNotificationCount?: number;
   onToggleSidebar: () => void;
   onLogoClick?: () => void;
   onOpenDraftsModal?: () => void;
@@ -38,6 +39,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAuth,
   onLogout,
   onOpenNotifications,
+  unreadNotificationCount = 0,
   onToggleSidebar,
   onLogoClick
 }) => {
@@ -286,9 +288,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={onOpenNotifications}
               className="relative w-9 h-9 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
-              title="Notifications"
+              title={unreadNotificationCount ? `${unreadNotificationCount} notification(s) non lue(s)` : 'Notifications'}
+              aria-label={unreadNotificationCount ? `Notifications, ${unreadNotificationCount} non lue(s)` : 'Notifications'}
             >
               <Bell className="w-4 h-4" />
+              {unreadNotificationCount > 0 && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 inline-flex min-w-[1.15rem] h-[1.15rem] items-center justify-center rounded-full border-2 border-white bg-emerald-700 px-1 text-[9px] font-black leading-none text-white">{unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}</span>}
             </button>
 
             {/* Profile / Account */}

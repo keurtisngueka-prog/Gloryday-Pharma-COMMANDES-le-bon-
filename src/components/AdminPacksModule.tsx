@@ -249,20 +249,20 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
       <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
         <div>
           <div className="flex items-center gap-2">
-            <Layers className="w-5 h-5 text-indigo-600" />
+            <Layers className="w-5 h-5 text-emerald-700" />
             <h2 className="text-sm font-bold text-slate-900">
-              Gestionnaire des Packs de Dotation Cliniques
+              Packs et composition
             </h2>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Configurez les kits groupés (bloc, accouchement, réanimation) affichés sur le catalogue client.
+            Consultez le contenu, le prix et la visibilité client de chaque pack.
           </p>
         </div>
 
         <button
           type="button"
           onClick={handleOpenCreate}
-          className="py-2 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+          className="py-2 px-3 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
         >
           <Plus className="w-4 h-4" />
           <span>Créer un Pack</span>
@@ -270,34 +270,39 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
       </div>
 
       {/* Packs Grid */}
-      <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+      <div className="p-4 grid grid-cols-1 xl:grid-cols-2 gap-4 text-xs">
+        {packs.length === 0 && <div className="col-span-full rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center"><Layers className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-2 text-sm font-bold text-slate-700">Aucun pack créé</p><p className="mt-1 text-xs text-slate-500">Créez un pack pour le rendre consultable depuis le catalogue client.</p></div>}
         {packs.map((pack) => (
           <div
             key={pack.id}
-            className={`p-3.5 border rounded-xl flex flex-col justify-between transition-all ${
-              pack.active ? 'border-slate-200 bg-white' : 'border-slate-200/60 bg-slate-50/70 opacity-70'
+            className={`p-4 border rounded-2xl flex flex-col justify-between gap-3 transition-all ${
+              pack.active ? 'border-emerald-100 bg-white shadow-sm' : 'border-slate-200/60 bg-slate-50/70 opacity-70'
             }`}
           >
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="font-bold text-slate-900 text-sm">{pack.title}</span>
-                <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
+              {pack.image && <img src={pack.image} alt={`Visuel du pack ${pack.title}`} loading="lazy" className="mb-3 h-28 w-full rounded-xl border border-slate-100 bg-slate-50 object-cover sm:h-36" />}
+              <div className="flex items-center justify-between mb-1.5 gap-2">
+                <span className="min-w-0 pr-2 font-bold text-slate-900 text-sm">{pack.title}</span>
+                <span className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 font-mono font-bold text-emerald-800">
                   {pack.price.toLocaleString('fr-FR')} FCFA
                 </span>
               </div>
               <p className="text-slate-500 text-xs line-clamp-2 mb-2">{pack.description}</p>
-              <p className="mb-2 text-[10px] font-semibold text-amber-800">
+              <p className="mb-3 text-[10px] font-semibold text-amber-800">
                 {pack.endDate ? `Valable jusqu’au ${formatPromotionEndDate(pack.endDate) || pack.endDate}` : 'Aucune date limite précisée'}
               </p>
               
-              <div className="bg-slate-50 p-2 rounded-lg space-y-1 mb-3">
-                <div className="text-[10px] font-bold text-slate-500 uppercase">Composition du pack :</div>
-                {pack.items.map((it, i) => (
-                  <div key={i} className="text-slate-700 flex justify-between">
-                    <span>{it.quantity}x {it.productName}</span>
-                    {it.variant && <span className="text-slate-400 font-mono text-[10px]">{it.variant}</span>}
-                  </div>
-                ))}
+              <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+                <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wide text-slate-500"><span>Composition</span><span>{pack.items.length} référence(s)</span></div>
+                <div className="divide-y divide-slate-200/70">
+                  {pack.items.map((it, i) => (
+                    <div key={i} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-0.5 py-1.5 text-slate-700 first:pt-0 last:pb-0">
+                      <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800">×{it.quantity}</span>
+                      <span className="min-w-0 font-semibold leading-snug">{it.productName}{it.variant && <small className="mt-0.5 block font-medium text-slate-500">Conditionnement : {it.variant}</small>}</span>
+                    </div>
+                  ))}
+                  {pack.items.length === 0 && <p className="py-2 text-[11px] text-slate-500">Contenu non renseigné.</p>}
+                </div>
               </div>
             </div>
 
@@ -336,8 +341,8 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
 
       {/* Modal Create / Edit */}
       {isModalOpen && createPortal((
-        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/50 p-2 sm:items-center sm:p-4">
-          <div role="dialog" aria-modal="true" className="max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-2 pt-[calc(env(safe-area-inset-top)+1rem)] sm:items-center sm:p-4">
+          <div role="dialog" aria-modal="true" className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl sm:p-6">
             <h3 className="font-bold text-sm text-slate-900">
               {editingPack ? 'Modifier le Pack' : 'Créer un Nouveau Pack'}
             </h3>
@@ -405,14 +410,14 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
                 <label className="block font-semibold text-slate-700 mb-1">Articles inclus dans le kit</label>
                 <div className="relative mb-2">
                   <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                  <input type="search" value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Rechercher un produit par nom, catégorie ou variante" className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+                  <input type="search" value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Rechercher un produit par nom, catégorie ou variante" className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" />
                 </div>
                 {matchingProducts.length > 0 && (
                   <div className="mb-3 max-h-32 overflow-y-auto rounded-xl border border-slate-200 bg-white">
                     {matchingProducts.map(product => (
-                      <button key={product.id} type="button" onClick={() => addProductToPack(product)} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 px-3 py-2 text-left last:border-b-0 hover:bg-indigo-50">
+                      <button key={product.id} type="button" onClick={() => addProductToPack(product)} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 px-3 py-2 text-left last:border-b-0 hover:bg-emerald-50">
                         <span className="min-w-0"><span className="block truncate font-semibold text-slate-800">{formatProductNameWithVariant(product.name, product.variants[0]?.label)}</span><span className="text-[10px] text-slate-500">{product.category}</span></span>
-                        <span className="shrink-0 font-mono text-[10px] font-bold text-indigo-700">{(product.variants[0]?.originalPrice ?? product.variants[0]?.price ?? 0).toLocaleString('fr-FR')} FCFA</span>
+                        <span className="shrink-0 font-mono text-[10px] font-bold text-emerald-700">{(product.variants[0]?.originalPrice ?? product.variants[0]?.price ?? 0).toLocaleString('fr-FR')} FCFA</span>
                       </button>
                     ))}
                   </div>
@@ -466,14 +471,14 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
                 ))}
               </div>
 
-              <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-3">
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
                 <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="font-semibold text-indigo-950">Valeur des articles au catalogue</span>
-                  <strong className="font-mono text-indigo-900">{packCatalogValue.toLocaleString('fr-FR')} FCFA</strong>
+                  <span className="font-semibold text-emerald-950">Valeur des articles au catalogue</span>
+                  <strong className="font-mono text-emerald-900">{packCatalogValue.toLocaleString('fr-FR')} FCFA</strong>
                 </div>
                 {unpricedItemCount > 0 && <p className="mt-1 text-[10px] text-amber-800">{unpricedItemCount} ligne(s) sont sans prix catalogue ; le total calculé est incomplet.</p>}
                 <label className="mt-3 block font-semibold text-slate-700">Prix final du pack (FCFA)
-                  <input type="number" min="0" step="1" required value={price} onChange={event => setPrice(event.target.value)} className="mt-1 w-full rounded-xl border border-indigo-200 bg-white p-2.5 font-mono text-sm font-bold text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+                  <input type="number" min="0" step="1" required value={price} onChange={event => setPrice(event.target.value)} className="mt-1 w-full rounded-xl border border-emerald-200 bg-white p-2.5 font-mono text-sm font-bold text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" />
                 </label>
                 {packCatalogValue > 0 && Number(price) < packCatalogValue && <p className="mt-1 text-[10px] font-semibold text-emerald-700">Économie client : {(packCatalogValue - Number(price)).toLocaleString('fr-FR')} FCFA par rapport à la valeur catalogue.</p>}
               </div>
@@ -490,7 +495,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
                 <button
                   type="submit"
                   disabled={photoBusy || savingPack || items.length === 0}
-                  className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl cursor-pointer shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
+                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl cursor-pointer shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {savingPack ? 'Enregistrement…' : 'Enregistrer'}
                 </button>

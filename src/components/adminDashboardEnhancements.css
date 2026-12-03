@@ -532,3 +532,57 @@ html[data-gloryday-theme='dark'] .admin-dashboard-main textarea:focus { border-c
   .admin-workspace-shell *::before,
   .admin-workspace-shell *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+/* Quick-entry remains reachable while collaborators browse other sections. */
+.admin-workspace-topbar-quick-entry {
+  display: inline-flex;
+  min-height: 2.55rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid #176645;
+  border-radius: 0.75rem;
+  background: #176645;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 850;
+  white-space: nowrap;
+  transition: background 150ms ease, transform 150ms ease;
+}
+.admin-workspace-topbar-quick-entry:hover { background: #125238; transform: translateY(-1px); }
+.admin-workspace-topbar-quick-entry:focus-visible { outline: 3px solid rgba(23, 102, 69, 0.25); outline-offset: 2px; }
+
+.admin-workspace-notification-badge {
+  position: absolute;
+  top: -0.2rem;
+  right: -0.25rem;
+  display: grid;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  place-items: center;
+  padding: 0 0.2rem;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: #c64b3c;
+  color: #fff;
+  font-size: 0.58rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.admin-workspace-nav .admin-nav-sales-evolution { order: 16; }
+.admin-workspace-nav .admin-nav-receivables { order: 17; }
+.admin-workspace-nav .admin-nav-finance { order: 18; }
+.admin-workspace-nav .admin-nav-group-admin { order: 19; }
+.admin-workspace-nav .admin-nav-logs { order: 20; }
+.admin-workspace-nav .admin-nav-audit { order: 21; }
+.admin-workspace-nav .admin-nav-staff { order: 22; }
+.admin-workspace-nav .admin-nav-settings { order: 23; }
+.admin-workspace-nav .admin-nav-export { order: 24; }
+
+@media (max-width: 767px) {
+  .admin-workspace-topbar-quick-entry { min-width: 2.35rem; min-height: 2.35rem; padding: 0.45rem; }
+  .admin-workspace-topbar-quick-entry span { display: none; }
+}

@@ -59,16 +59,22 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   const unreadCount = notifications.filter(n => !n.read).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-in fade-in duration-200">
-      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] text-slate-900">
+    <div
+      role="presentation"
+      tabIndex={-1}
+      onClick={onClose}
+      onKeyDown={event => { if (event.key === 'Escape') onClose(); }}
+      className="notification-center-overlay fixed inset-0 z-[90] flex items-start justify-end bg-slate-950/25 px-2 pb-3 pt-[calc(env(safe-area-inset-top)+4.75rem)] backdrop-blur-[1px] animate-in fade-in duration-200 sm:px-5 sm:pt-20"
+    >
+      <div role="dialog" aria-modal="true" aria-labelledby="notification-center-title" onClick={event => event.stopPropagation()} className="notification-center-panel flex max-h-[calc(100dvh-6rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl">
         {/* Header */}
         <div className="p-4 px-5 border-b border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-[#0d44e8] text-white flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-[#176645] text-white flex items-center justify-center">
               <Bell className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-1.5">
+              <h3 id="notification-center-title" className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-1.5">
                 <span>Centre de Notifications</span>
                 {unreadCount > 0 && (
                   <span className="px-2 py-0.2 rounded-full text-[10px] font-black bg-rose-600 text-white">
@@ -85,7 +91,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             <button
               type="button"
               onClick={onMarkAllAsRead}
-              className="text-[11px] text-[#0d44e8] hover:underline font-bold cursor-pointer"
+              className="text-[11px] text-[#176645] hover:underline font-bold cursor-pointer"
             >
               Tout marquer comme lu
             </button>
@@ -99,9 +105,9 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
           </div>
         </div>
 
-        <div className="px-4 py-3 border-b border-slate-100 bg-blue-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="px-4 py-3 border-b border-slate-100 bg-emerald-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0">
-            <div className="mt-0.5 w-8 h-8 rounded-xl bg-white text-[#0d44e8] border border-blue-100 flex items-center justify-center shrink-0">
+            <div className="mt-0.5 w-8 h-8 rounded-xl bg-white text-[#176645] border border-emerald-100 flex items-center justify-center shrink-0">
               {pushStatus === 'enabled' ? <BellRing className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
             </div>
             <div className="min-w-0">
@@ -132,7 +138,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             </div>
           </div>
           {pushStatus === 'available' && (
-            <button type="button" onClick={onEnablePush} className="shrink-0 px-3.5 py-2 rounded-xl bg-[#0d44e8] text-white text-xs font-bold hover:bg-[#0b3ac7]">
+            <button type="button" onClick={onEnablePush} className="shrink-0 px-3.5 py-2 rounded-xl bg-[#176645] text-white text-xs font-bold hover:bg-[#125238]">
               Activer les notifications push
             </button>
           )}
@@ -142,10 +148,10 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             </button>
           )}
           {pushStatus === 'loading' && (
-            <LoaderCircle className="w-4 h-4 text-[#0d44e8] animate-spin shrink-0" />
+            <LoaderCircle className="w-4 h-4 text-[#176645] animate-spin shrink-0" />
           )}
           {pushStatus === 'error' && (
-            <button type="button" onClick={onEnablePush} className="shrink-0 px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-[#0d44e8] text-xs font-bold hover:bg-blue-50">
+            <button type="button" onClick={onEnablePush} className="shrink-0 px-3.5 py-2 rounded-xl bg-white border border-emerald-200 text-[#176645] text-xs font-bold hover:bg-emerald-50">
               Réessayer
             </button>
           )}
@@ -166,7 +172,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             type="button"
             onClick={() => setFilterType('orders')}
             className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
-              filterType === 'orders' ? 'bg-[#0d44e8] text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              filterType === 'orders' ? 'bg-[#176645] text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
             <Package className="w-3 h-3" />
@@ -193,11 +199,12 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             </div>
           ) : (
             filtered.map((n) => (
-              <div
+              <button
+                type="button"
                 key={n.id}
                 onClick={() => onSelectNotificationAction?.(n)}
-                className={`p-3 rounded-xl transition-all text-xs flex items-start gap-3 cursor-pointer ${
-                  n.read ? 'bg-white hover:bg-slate-50' : 'bg-[#eef3ff]/60 border border-blue-100/80 font-medium'
+                className={`w-full p-3 rounded-xl transition-all text-xs flex items-start gap-3 text-left ${
+                  n.read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/70 border border-emerald-100 font-medium'
                 }`}
               >
                 <div className={`p-2 rounded-xl shrink-0 mt-0.5 ${
@@ -207,7 +214,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
                       ? 'bg-emerald-100 text-emerald-700'
                       : n.type === 'inactivity_reminder'
                         ? 'bg-amber-100 text-amber-800'
-                        : 'bg-blue-100 text-[#0d44e8]'
+                        : 'bg-emerald-100 text-[#176645]'
                 }`}>
                   {n.type === 'order_created' && <Package className="w-4 h-4" />}
                   {n.type === 'status_changed' && <CheckCircle2 className="w-4 h-4" />}
@@ -246,13 +253,13 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
                       {new Date(n.timestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · {new Date(n.timestamp).toLocaleDateString('fr-FR')}
                     </span>
                     {n.orderReference && (
-                      <span className="font-mono font-semibold text-[#0d44e8]">
+                      <span className="font-mono font-semibold text-[#176645]">
                         Réf {n.orderReference}
                       </span>
                     )}
                   </div>
                 </div>
-              </div>
+              </button>
             ))
           )}
         </div>
