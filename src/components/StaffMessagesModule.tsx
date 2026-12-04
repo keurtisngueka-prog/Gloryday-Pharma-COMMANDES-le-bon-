@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, FileText, Inbox, LoaderCircle, MessageCircle, RefreshCw, Search, ExternalLink, ReceiptText, ImagePlus, Send, X } from 'lucide-react';
+import { ArrowLeft, Camera, FileText, Inbox, LoaderCircle, MessageCircle, RefreshCw, Search, ExternalLink, ReceiptText, ImagePlus, Send, X } from 'lucide-react';
 import { api } from '../api';
 import type { ClientOrderChangeRequest, DirectMessage, DirectMessageAttachment, Order } from '../types';
 import { DirectMessagingModal } from './DirectMessagingModal';
@@ -266,20 +266,16 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
   const sendReply = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!activeConversation || (!replyText.trim() && !replyImages.length) || sendingReply) return;
-    if (replyImages.length && !activeConversation.orderId) {
-      setReplyError('Les pièces jointes sont disponibles dans une conversation liée à une commande.');
-      return;
-    }
     setSendingReply(true);
     setReplyError('');
     try {
       const attachments: DirectMessageAttachment[] = [];
-      if (activeConversation.orderId) {
-        for (const image of replyImages) {
-          const uploaded = image.uploaded || await api.uploadOrderMessageAttachment(image.file, activeConversation.orderId);
-          attachments.push(uploaded);
-          if (!image.uploaded) setReplyImages(current => current.map(item => item.id === image.id ? { ...item, uploaded } : item));
-        }
+      for (const image of replyImages) {
+        const uploaded = image.uploaded || (activeConversation.orderId
+          ? await api.uploadOrderMessageAttachment(image.file, activeConversation.orderId)
+          : await api.uploadDirectMessageAttachment(image.file));
+        attachments.push(uploaded);
+        if (!image.uploaded) setReplyImages(current => current.map(item => item.id === image.id ? { ...item, uploaded } : item));
       }
       await api.sendDirectMessage({
         recipientId: activeConversation.clientId,
@@ -497,9 +493,9 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
                   {canSend ? <form onSubmit={sendReply} className="border-t border-slate-100 bg-white p-3 sm:p-4" aria-label="Répondre dans cette conversation">
                     {replyImages.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{replyImages.map(image => <div key={image.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5"><img src={image.preview} alt="Aperçu de la pièce jointe" className="h-9 w-9 rounded-md object-cover" /><span className="max-w-28 truncate text-[9px] text-slate-600">{image.file.name}</span><button type="button" onClick={() => removeReplyImage(image.id)} aria-label={`Retirer ${image.file.name}`} className="rounded-full p-1 text-slate-500 hover:bg-slate-200"><X className="h-3 w-3" /></button></div>)}</div>}
                     {replyError && <p role="alert" className="mb-2 text-[10px] font-semibold text-rose-700">{replyError}</p>}
-                    {!activeConversation.orderId && <p className="mb-2 text-[9px] text-slate-500">Les photos sont disponibles pour les discussions liées à une commande.</p>}
                     <div className="flex items-end gap-2">
-                      {activeConversation.orderId && <label className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50" aria-label="Joindre une photo"><ImagePlus className="h-4 w-4" /><input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" onChange={event => { addReplyImages(event.currentTarget.files); event.currentTarget.value = ''; }} /></label>}
+                      <label className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50" aria-label="Choisir des photos"><ImagePlus className="h-4 w-4" /><input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" onChange={event => { addReplyImages(event.currentTarget.files); event.currentTarget.value = ''; }} /></label>
+                      <label className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50" aria-label="Prendre une photo"><Camera className="h-4 w-4" /><input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={event => { addReplyImages(event.currentTarget.files); event.currentTarget.value = ''; }} /></label>
                       <label className="sr-only" htmlFor="staff-message-reply">Votre réponse</label>
                       <textarea id="staff-message-reply" value={replyText} onChange={event => setReplyText(event.target.value)} rows={2} maxLength={5000} placeholder="Écrire une réponse au client…" className="min-h-10 min-w-0 flex-1 resize-y rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-emerald-500 focus:bg-white" />
                       <button type="submit" disabled={sendingReply || (!replyText.trim() && !replyImages.length)} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-800 px-3 text-[10px] font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50">{sendingReply ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}<span className="hidden sm:inline">Envoyer</span></button>

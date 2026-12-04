@@ -7,7 +7,7 @@ import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSa
 import { promisify } from 'util';
 import { createRequire } from 'module';
 import { waitUntil } from '@vercel/functions';
-import { INITIAL_PRODUCTS, INITIAL_PACKS, LEGACY_DEMO_PRODUCT_IDS, LEGACY_DEMO_PACK_IDS } from './src/data/initialProducts.js';
+import { INITIAL_PRODUCTS, INITIAL_PACKS, LEGACY_BASE_CATALOG_PRODUCT_IDS, LEGACY_DEMO_PRODUCT_IDS, LEGACY_DEMO_PACK_IDS } from './src/data/initialProducts.js';
 import { buildNeighborhoodDeliveryAddress, getEstimatedDeliveryText, getNeighborhoodById, resolveOrderDestinationCoordinates } from './src/data/librevilleZones.js';
 import { isGrandLibrevilleLocality } from './src/data/gabonLocations.js';
 import {
@@ -398,7 +398,7 @@ function loadStore(): ServerStore {
       const parsed = JSON.parse(raw);
       const rawProducts: Product[] = Array.isArray(parsed.products) ? parsed.products : [];
       const rawPacks: Pack[] = Array.isArray(parsed.packs) ? parsed.packs : [];
-      const cleanedProducts = rawProducts.filter(p => p && typeof p.id === 'string' && !LEGACY_DEMO_PRODUCT_IDS.has(p.id));
+      const cleanedProducts = rawProducts.filter(p => p && typeof p.id === 'string' && !LEGACY_DEMO_PRODUCT_IDS.has(p.id) && !LEGACY_BASE_CATALOG_PRODUCT_IDS.has(p.id));
       const cleanedPacks = rawPacks.filter(pk => pk && typeof pk.id === 'string' && !LEGACY_DEMO_PACK_IDS.has(pk.id));
 
       // Merge official catalog products while preserving any existing stock/price overrides
@@ -2121,7 +2121,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     store.products[idx] = updatedProduct;
     store.stockMovements = [savedMovement, ...previousMovements].slice(0, 2000);
     store.stockBatches = [receipt.batch, ...previousBatches.filter(item => item.id !== receipt.batch.id)].slice(0, 2000);
-    appendStaffLog(actor, {
+    const receiptLog = appendStaffLog(actor, {
       category: 'stock_price',
       severity: 'info',
       actionLabel: 'Réception de stock',
@@ -2134,9 +2134,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     });
     if (persistence) {
       try {
-        await saveStore(store, persistence);
+        await persistence.persistStaffActivityLog(receiptLog);
       } catch (error) {
-        console.error('Stock reçu et tracé, mais le journal global n’a pas pu être synchronisé :', error);
+        console.error('Stock reçu, mais le journal d’activité n’a pas pu être synchronisé :', error);
       }
     } else {
       try {
@@ -2426,7 +2426,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const auditedPreviousStock = movement?.previousQuantity ?? prevStock;
     const newStock = getTrackedProductStock(updatedProduct) ?? 0;
     const newStatus = updatedProduct.status;
-    appendStaffLog(actor, {
+    const stockChangeLog = appendStaffLog(actor, {
       category: 'stock_price',
       severity: newStatus === 'rupture' || newStock === 0 ? 'warning' : 'info',
       actionLabel: auditedPreviousStock !== newStock ? 'Ajustement quantité en stock' : 'Changement statut disponibilité',
@@ -2441,9 +2441,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     });
     if (persistence && stockRpcCommitted) {
       try {
-        await saveStore(store, persistence);
+        await persistence.persistStaffActivityLog(stockChangeLog);
       } catch (error) {
-        console.error('Stock ajusté et tracé, mais le journal global n’a pas pu être synchronisé :', error);
+        console.error('Stock ajusté, mais le journal d’activité n’a pas pu être synchronisé :', error);
       }
     } else {
       try {
@@ -4350,11 +4350,15 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
           ? store.messages.filter(m => m.senderId === user.id || m.recipientId === user.id || assignedClientIds.has(m.recipientId || '') || assignedClientIds.has(m.senderId))
           : store.messages;
     const messagesWithSignedAttachments = await Promise.all(messages.map(async (message) => {
-      if (!persistence || !message.orderId || !message.attachments?.length) return message;
-      const safeOrderId = message.orderId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
-      const expectedPrefix = `orders/${safeOrderId}/`;
+      if (!persistence || !message.attachments?.length) return message;
+      const safeOrderId = message.orderId?.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+      const safeSenderId = message.senderId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+      const expectedPrefix = safeOrderId ? `orders/${safeOrderId}/` : `direct/${safeSenderId}/`;
+      const expectedPath = safeOrderId
+        ? new RegExp(`^orders/${safeOrderId}/[A-Za-z0-9_-]{1,120}/[0-9a-f-]{36}\\.(?:jpg|png|webp)$`, 'i')
+        : new RegExp(`^direct/${safeSenderId}/[0-9a-f-]{36}\\.(?:jpg|png|webp)$`, 'i');
       const attachments = await Promise.all(message.attachments.map(async (attachment) => {
-        if (!attachment.path.startsWith(expectedPrefix)) return { ...attachment, signedUrl: undefined };
+        if (!attachment.path.startsWith(expectedPrefix) || !expectedPath.test(attachment.path)) return { ...attachment, signedUrl: undefined };
         try {
           return { ...attachment, signedUrl: await persistence.createOrderMessageMediaSignedUrl(attachment.path) };
         } catch {
@@ -4409,15 +4413,15 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const user = (req as AuthenticatedRequest).authenticatedUser!;
     const orderId = typeof req.body?.orderId === 'string' ? req.body.orderId.trim().slice(0, 120) : '';
     const linkedOrder = orderId ? store.orders.find((order) => order.id === orderId || order.reference === orderId) : undefined;
-    if (!linkedOrder) {
+    if (orderId && !linkedOrder) {
       res.status(404).json({ error: 'La commande liée à cette conversation est introuvable.' });
       return;
     }
-    if (user.role === 'client' && linkedOrder.userId !== user.id) {
+    if (linkedOrder && user.role === 'client' && linkedOrder.userId !== user.id) {
       res.status(403).json({ error: 'Vous ne pouvez joindre des photos qu’à vos propres commandes.' });
       return;
     }
-    if (user.role === 'Commercial' && linkedOrder.assignedCommercialId !== user.id
+    if (linkedOrder && user.role === 'Commercial' && linkedOrder.assignedCommercialId !== user.id
       && !store.accounts.some((account) => account.user.id === linkedOrder.userId && account.user.assignedToCommercialId === user.id)) {
       res.status(403).json({ error: 'Cette commande ne fait pas partie de votre portefeuille.' });
       return;
@@ -4432,7 +4436,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'Chaque image doit peser au maximum 5 Mo.' });
       return;
     }
-    const upload = await persistence.createOrderMessageMediaUploadUrl(linkedOrder.id, user.id, contentType);
+    const upload = linkedOrder
+      ? await persistence.createOrderMessageMediaUploadUrl(linkedOrder.id, user.id, contentType)
+      : await persistence.createDirectMessageMediaUploadUrl(user.id, contentType);
     res.status(201).json(upload);
   }));
 
@@ -4477,6 +4483,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       return;
     }
     const safeOrderId = linkedOrder?.id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+    const safeSenderId = user.id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
     const expectedAttachmentPrefix = safeOrderId ? `orders/${safeOrderId}/` : '';
     const attachmentMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
     const attachments = rawAttachments.map((raw: any) => {
@@ -4490,7 +4497,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       const isGeneratedOrderPath = expectedAttachmentPrefix
         && path.startsWith(expectedAttachmentPrefix)
         && new RegExp(`^orders/${safeOrderId}/[A-Za-z0-9_-]{1,120}/[0-9a-f-]{36}\\.(?:jpg|png|webp)$`, 'i').test(path);
-      return isGeneratedOrderPath && originalName && attachmentMimeTypes.has(mimeType)
+      const isGeneratedDirectPath = !linkedOrder
+        && new RegExp(`^direct/${safeSenderId}/[0-9a-f-]{36}\\.(?:jpg|png|webp)$`, 'i').test(path);
+      return (isGeneratedOrderPath || isGeneratedDirectPath) && originalName && attachmentMimeTypes.has(mimeType)
         && Number.isFinite(size) && size > 0 && size <= 5 * 1024 * 1024
         ? { path, originalName, mimeType, size }
         : null;
@@ -4529,7 +4538,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         timestamp: msg.createdAt,
         type: 'admin_message',
         title: msg.subject,
-        message: msg.content || 'Une photo a été jointe à la commande.',
+        message: msg.content || (msg.orderId ? 'Une photo a été jointe à la commande.' : 'Une photo a été jointe à la conversation.'),
         targetRole: 'client',
         userId: recipientId,
         read: false,

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
-import { INITIAL_PRODUCTS, LEGACY_DEMO_PRODUCT_IDS, LEGACY_DEMO_PACK_IDS } from '../data/initialProducts.js';
+import { INITIAL_PRODUCTS, LEGACY_BASE_CATALOG_PRODUCT_IDS, LEGACY_DEMO_PRODUCT_IDS, LEGACY_DEMO_PACK_IDS } from '../data/initialProducts.js';
 import type {
   AppNotification,
   CartItem,
@@ -518,6 +518,22 @@ export class SupabaseStorePersistence {
     return { path, token: data.token, signedUrl: data.signedUrl };
   }
 
+  async createDirectMessageMediaUploadUrl(userId: string, contentType: string): Promise<{
+    path: string;
+    token: string;
+    signedUrl: string;
+  }> {
+    const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+    const safeUserId = userId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+    const path = `direct/${safeUserId}/${randomUUID()}.${extension}`;
+    const { data, error } = await this.client.storage
+      .from('order-message-media')
+      .createSignedUploadUrl(path);
+    assertNoError('création du lien privé d’envoi de photo dans la conversation', error);
+    if (!data) throw new Error('Supabase n’a pas fourni de lien privé pour cette photo.');
+    return { path, token: data.token, signedUrl: data.signedUrl };
+  }
+
   async createOrderMessageMediaSignedUrl(path: string): Promise<string> {
     const { data, error } = await this.client.storage
       .from('order-message-media')
@@ -606,7 +622,9 @@ export class SupabaseStorePersistence {
       list.push(variant);
       variantsByProduct.set(String(variant.product_id), list);
     }
-    const remoteProducts = rows(productsResult.data).map((row): Product => {
+    // Keep retired starter-catalogue rows in storage for historical order references, but never
+    // merge them back into the active catalogue after a Supabase hydration.
+    const remoteProducts = rows(productsResult.data).filter((row) => !LEGACY_BASE_CATALOG_PRODUCT_IDS.has(String(row.id))).map((row): Product => {
       const extra = dataObject(row.app_data);
       return {
         ...extra,
@@ -961,7 +979,7 @@ export class SupabaseStorePersistence {
     });
     const cleanedMerged: PersistentServerStore = {
       ...rawMerged,
-      products: rawMerged.products.filter((item) => !LEGACY_DEMO_PRODUCT_IDS.has(item.id)),
+      products: rawMerged.products.filter((item) => !LEGACY_DEMO_PRODUCT_IDS.has(item.id) && !LEGACY_BASE_CATALOG_PRODUCT_IDS.has(item.id)),
       packs: rawMerged.packs.filter((item) => !LEGACY_DEMO_PACK_IDS.has(item.id)),
     };
     return cleanedMerged;
@@ -1014,7 +1032,7 @@ export class SupabaseStorePersistence {
           purchasePrice: numberOr(row.purchase_price),
           purchasePriceVerified: extra.purchasePriceVerified === true,
         };
-      }).filter((product) => !LEGACY_DEMO_PRODUCT_IDS.has(product.id));
+      }).filter((product) => !LEGACY_DEMO_PRODUCT_IDS.has(product.id) && !LEGACY_BASE_CATALOG_PRODUCT_IDS.has(product.id));
 
       if (this.baseline) this.baseline.products = clone(products);
       return products;
@@ -1073,7 +1091,7 @@ export class SupabaseStorePersistence {
           purchasePrice: numberOr(row.purchase_price),
           purchasePriceVerified: extra.purchasePriceVerified === true,
         };
-      }).filter((product) => !LEGACY_DEMO_PRODUCT_IDS.has(product.id));
+      }).filter((product) => !LEGACY_DEMO_PRODUCT_IDS.has(product.id) && !LEGACY_BASE_CATALOG_PRODUCT_IDS.has(product.id));
 
       if (this.baseline) {
         this.baseline.products = mergeById(this.baseline.products || [], products, (item) => item.id);
@@ -1449,6 +1467,19 @@ export class SupabaseStorePersistence {
       if (logSnapshot && logSaved) {
         nextBaseline.staffLogs = mergeById(nextBaseline.staffLogs || [], [logSnapshot], (item) => item.id).slice(0, 500);
       }
+      this.baseline = nextBaseline;
+    });
+    this.queue = operation.catch(() => undefined);
+    await operation;
+  }
+
+  async persistStaffActivityLog(log: StaffActivityLog): Promise<void> {
+    const snapshot = clone(log);
+    const operation = this.queue.then(async () => {
+      if (!this.baseline) throw new Error('Supabase doit être initialisé avant la première sauvegarde.');
+      await this.persistActivityLogs({ ...this.baseline, staffLogs: [snapshot] });
+      const nextBaseline = clone(this.baseline);
+      nextBaseline.staffLogs = mergeById(nextBaseline.staffLogs || [], [snapshot], (item) => item.id).slice(0, 500);
       this.baseline = nextBaseline;
     });
     this.queue = operation.catch(() => undefined);

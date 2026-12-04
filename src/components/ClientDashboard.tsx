@@ -29,11 +29,14 @@ import {
   CalendarClock,
   UserRound,
   Bell,
+  Camera,
+  ImagePlus,
+  X,
   ArrowRight,
   Send,
   LoaderCircle
 } from 'lucide-react';
-import { Order, OrderStatus, OrderTimelineEvent, User, MobilePaymentDetails, ClientRemainderChoice, DirectMessage } from '../types';
+import { Order, OrderStatus, OrderTimelineEvent, User, MobilePaymentDetails, ClientRemainderChoice, DirectMessage, DirectMessageAttachment } from '../types';
 import { formatCollectionDueDate, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
 import { getOrderBillingTotal, getOrderDeliveredQuantity, getOrderRemainingQuantity } from '../utils/orderFulfillment';
 import { downloadInvoiceProjectPdf, generateInternalPurchaseOrderPdf } from '../utils/pdfGenerator';
@@ -62,6 +65,8 @@ interface ClientDashboardProps {
   profileModalOpen?: boolean;
   onProfileModalOpenChange?: (isOpen: boolean) => void;
   profileInitialSection?: ClientProfileSection;
+  notificationTarget?: { sequence: number; orderKey?: string; view: 'messages' | 'orders' | 'payments' | 'invoices'; openConversation?: boolean } | null;
+  onNotificationTargetHandled?: (sequence: number) => void;
   homeRequestVersion?: number;
 }
 
@@ -283,7 +288,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   onOpenClientMenu,
   profileModalOpen,
   onProfileModalOpenChange,
-  profileInitialSection = 'facility',
+  profileInitialSection = 'overview',
+  notificationTarget,
+  onNotificationTargetHandled,
   homeRequestVersion = 0
 }) => {
   const [selectedPaymentOrder, setSelectedPaymentOrder] = useState<Order | null>(null);
@@ -302,6 +309,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [isRefreshingOrders, setIsRefreshingOrders] = useState(false);
   const [ordersRefreshError, setOrdersRefreshError] = useState<string | null>(null);
   const ordersRefreshInFlight = useRef(false);
+  const lastNotificationSequenceHandled = useRef(0);
   const lastOrdersRefreshAt = useRef(Date.now());
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'delivered' | 'unpaid'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -403,6 +411,27 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       document.getElementById('client-dashboard-root')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   };
+
+  useEffect(() => {
+    if (!notificationTarget || notificationTarget.sequence === lastNotificationSequenceHandled.current) return;
+    setStatusFilter('all');
+    setViewMode(notificationTarget.view === 'orders' ? 'list' : notificationTarget.view);
+    const order = notificationTarget.orderKey
+      ? orders.find(item => item.id === notificationTarget.orderKey || item.reference === notificationTarget.orderKey)
+      : undefined;
+    if (notificationTarget.orderKey && !order) return;
+    lastNotificationSequenceHandled.current = notificationTarget.sequence;
+    if (notificationTarget.openConversation && order) setConversationOrder(order);
+    onNotificationTargetHandled?.(notificationTarget.sequence);
+    const firstFrame = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const orderCard = order && [...document.querySelectorAll<HTMLElement>('[data-client-order-id]')]
+          .find(element => element.dataset.clientOrderId === order.id);
+        (orderCard || document.getElementById('client-orders-and-deliveries'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+    return () => window.cancelAnimationFrame(firstFrame);
+  }, [notificationTarget?.sequence, notificationTarget?.orderKey, notificationTarget?.openConversation, notificationTarget?.view, orders]);
 
   useEffect(() => {
     if (currentUser?.role !== 'client') return;
@@ -1952,7 +1981,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 };
 
                 return (
-                  <div key={order.id} className="dashboard-row-interactive p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div key={order.id} data-client-order-id={order.id} className="dashboard-row-interactive p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2 flex-wrap text-[13px]">
                         <span className="font-mono font-black text-[#0d44e8]">
@@ -2416,12 +2445,22 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 };
 
 const ClientGeneralMessages: React.FC<{ currentUser: User | null }> = ({ currentUser }) => {
+  type PendingImage = { id: string; file: File; preview: string };
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [content, setContent] = useState('');
+  const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const galleryRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const previewUrls = useRef(new Set<string>());
+
+  useEffect(() => () => {
+    previewUrls.current.forEach(url => URL.revokeObjectURL(url));
+    previewUrls.current.clear();
+  }, []);
 
   const refresh = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -2462,19 +2501,67 @@ const ClientGeneralMessages: React.FC<{ currentUser: User | null }> = ({ current
     };
   }, [currentUser?.id, currentUser?.role, refresh]);
 
+  const addImages = (files: FileList | null) => {
+    if (!files?.length) return;
+    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    const accepted: PendingImage[] = [];
+    let nextError = '';
+    for (const file of Array.from(files)) {
+      if (!allowedTypes.has(file.type)) {
+        nextError = 'Choisissez une photo JPEG, PNG ou WebP.';
+        continue;
+      }
+      if (!file.size || file.size > 5 * 1024 * 1024) {
+        nextError = 'Chaque photo doit peser au maximum 5 Mo.';
+        continue;
+      }
+      if (pendingImages.length + accepted.length >= 3) {
+        nextError = 'Trois photos maximum peuvent être jointes à un message.';
+        continue;
+      }
+      const preview = URL.createObjectURL(file);
+      previewUrls.current.add(preview);
+      accepted.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, preview });
+    }
+    if (accepted.length) setPendingImages(current => [...current, ...accepted]);
+    setError(nextError);
+  };
+
+  const removeImage = (id: string) => {
+    const removed = pendingImages.find(image => image.id === id);
+    if (removed) {
+      URL.revokeObjectURL(removed.preview);
+      previewUrls.current.delete(removed.preview);
+    }
+    setPendingImages(current => current.filter(image => image.id !== id));
+    setError('');
+  };
+
+  const clearImages = () => {
+    pendingImages.forEach(image => {
+      URL.revokeObjectURL(image.preview);
+      previewUrls.current.delete(image.preview);
+    });
+    setPendingImages([]);
+  };
+
   const send = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const messageText = content.trim();
-    if (!currentUser || currentUser.role !== 'client' || !messageText || sending) return;
+    if (!currentUser || currentUser.role !== 'client' || (!messageText && !pendingImages.length) || sending) return;
     setSending(true);
     setError('');
     try {
+      const attachments: DirectMessageAttachment[] = [];
+      for (const image of pendingImages) attachments.push(await api.uploadDirectMessageAttachment(image.file));
       await api.sendDirectMessage({
         subject: `Message privé · ${currentUser.facilityName || 'Compte client'}`,
         content: messageText,
+        attachments,
         channel: 'in_app',
       });
       setContent('');
+      clearImages();
       await refresh(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Le message n’a pas pu être envoyé. Réessayez.');
@@ -2503,14 +2590,25 @@ const ClientGeneralMessages: React.FC<{ currentUser: User | null }> = ({ current
           return <article key={message.id} className={`max-w-[92%] rounded-2xl px-3.5 py-3 ${ownMessage ? 'ml-auto bg-emerald-800 text-white' : 'mr-auto border border-slate-200 bg-slate-50 text-slate-900'}`}>
             <div className="flex items-center justify-between gap-4 text-[10px] opacity-75"><strong>{ownMessage ? 'Vous' : 'Équipe Gloryday'}</strong><time dateTime={message.createdAt}>{Number.isNaN(date.getTime()) ? '' : date.toLocaleString('fr-FR', { timeZone: 'Africa/Libreville', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</time></div>
             {message.content && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">{message.content}</p>}
+            {message.attachments?.length ? <div className="mt-2 grid grid-cols-2 gap-2">{message.attachments.map(attachment => attachment.signedUrl ? <a key={attachment.path} href={attachment.signedUrl} target="_blank" rel="noreferrer" className="overflow-hidden rounded-xl border border-white/20 bg-white/10"><img src={attachment.signedUrl} alt={attachment.originalName || 'Photo jointe au message'} loading="lazy" className="aspect-square w-full object-cover" /></a> : <span key={attachment.path} className="rounded-lg bg-slate-100 px-3 py-4 text-center text-[10px] text-slate-500">Photo indisponible</span>)}</div> : null}
             <p className={`mt-1 text-right text-[9px] ${ownMessage ? 'text-emerald-100' : 'text-slate-400'}`}>{ownMessage ? (message.isRead ? 'Lu par l’équipe' : 'Envoyé') : (message.isRead ? 'Lu par vous' : '')}</p>
           </article>;
         })}
       </div>
       <form onSubmit={send} className="border-t border-slate-100 bg-white p-3 sm:p-4">
         <label htmlFor="client-general-message" className="sr-only">Votre message à l’équipe</label>
+        {pendingImages.length > 0 && <div className="mb-3 flex flex-wrap gap-2" aria-label="Photos à envoyer">{pendingImages.map(image => <div key={image.id} className="relative h-16 w-16 overflow-hidden rounded-xl border border-slate-200"><img src={image.preview} alt={image.file.name || 'Aperçu de la photo'} className="h-full w-full object-cover" /><button type="button" onClick={() => removeImage(image.id)} disabled={sending} aria-label="Retirer la photo" className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-slate-950/75 text-white disabled:opacity-50"><X className="h-3.5 w-3.5" /></button></div>)}</div>}
         <textarea id="client-general-message" rows={2} maxLength={5000} value={content} onChange={event => setContent(event.target.value)} disabled={sending} placeholder="Écrivez votre question à l’équipe…" className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-50 disabled:bg-slate-50" />
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><p className="text-[10px] text-slate-500">Pour joindre une photo ou parler d’un article précis, ouvrez la conversation depuis la commande.</p><button type="submit" disabled={sending || !content.trim()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-slate-300">{sending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{sending ? 'Envoi…' : 'Envoyer'}</button></div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => galleryRef.current?.click()} disabled={sending || pendingImages.length >= 3} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><ImagePlus className="h-4 w-4" />Photo</button>
+            <button type="button" onClick={() => cameraRef.current?.click()} disabled={sending || pendingImages.length >= 3} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Camera className="h-4 w-4" />Prendre une photo</button>
+            <input ref={galleryRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={event => { addImages(event.target.files); event.target.value = ''; }} />
+            <input ref={cameraRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={event => { addImages(event.target.files); event.target.value = ''; }} />
+          </div>
+          <button type="submit" disabled={sending || (!content.trim() && !pendingImages.length)} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-slate-300">{sending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{sending ? 'Envoi…' : 'Envoyer'}</button>
+        </div>
+        <p className="mt-2 text-[10px] text-slate-500">Jusqu’à 3 photos JPEG, PNG ou WebP, 5 Mo chacune. Vous pouvez joindre une photo seule ou avec un message.</p>
       </form>
     </section>
   );

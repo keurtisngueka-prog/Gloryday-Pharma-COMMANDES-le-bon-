@@ -42,7 +42,7 @@ interface AppSidebarProps {
   onLogoClick?: () => void;
   onSwitchRole?: (role: AppRole) => void;
   onOpenDraftsModal?: () => void;
-  onOpenClientProfile?: (section?: 'facility' | 'contacts' | 'address' | 'security') => void;
+  onOpenClientProfile?: (section?: 'overview' | 'facility' | 'contacts' | 'address' | 'security') => void;
   onOpenNotifications?: () => void;
   onToggleTheme?: () => void;
   isDarkTheme?: boolean;
@@ -179,7 +179,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={() => { onClose(); onOpenClientProfile?.('facility'); }}
+                    onClick={() => { onClose(); onOpenClientProfile?.('overview'); }}
                     className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5"><UserRound className="w-4 h-4 text-emerald-800" />Profil et coordonnées</span>

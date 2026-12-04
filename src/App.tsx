@@ -240,7 +240,9 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const authGeneration = useRef(0);
   const [isClientProfileModalOpen, setIsClientProfileModalOpen] = useState(false);
-  const [clientProfileInitialSection, setClientProfileInitialSection] = useState<'facility' | 'contacts' | 'address' | 'security'>('facility');
+  const [clientProfileInitialSection, setClientProfileInitialSection] = useState<'overview' | 'facility' | 'contacts' | 'address' | 'security'>('overview');
+  const [clientNotificationTarget, setClientNotificationTarget] = useState<{ sequence: number; orderKey?: string; view: 'messages' | 'orders' | 'payments' | 'invoices'; openConversation?: boolean } | null>(null);
+  const clientNotificationSequence = useRef(0);
   const [clientHomeRequestVersion, setClientHomeRequestVersion] = useState(0);
   const [isDarkTheme, setIsDarkTheme] = useState(() => {
     try { return localStorage.getItem('gloryday_theme_preference') === 'dark'; }
@@ -724,13 +726,38 @@ export default function App() {
     } else if (notification.type === 'account_terms_updated' && currentUser?.role === 'client') {
       setActiveTab('cart');
     } else if (notification.type === 'admin_message') {
-      setActiveTab(currentUser?.role === 'client' ? 'dashboard' : 'admin-messages');
+      if (currentUser?.role === 'client') {
+        clientNotificationSequence.current += 1;
+        setClientNotificationTarget({ sequence: clientNotificationSequence.current, orderKey: notification.orderId || notification.orderReference, view: notification.orderId || notification.orderReference ? 'orders' : 'messages', openConversation: Boolean(notification.orderId || notification.orderReference) });
+        setActiveTab('dashboard');
+      } else setActiveTab('admin-messages');
     } else if (notification.type === 'order_created' || notification.type === 'status_changed' || notification.type === 'payment_updated') {
-      if (currentUser?.role === 'client') setActiveTab('dashboard');
+      if (currentUser?.role === 'client') {
+        clientNotificationSequence.current += 1;
+        setClientNotificationTarget({ sequence: clientNotificationSequence.current, orderKey: notification.orderId || notification.orderReference, view: notification.type === 'payment_updated' ? 'payments' : 'orders' });
+        setActiveTab('dashboard');
+      }
       else if (currentUser && canReadStaffOrders(currentUser)) setActiveTab('admin-orders');
       else setActiveTab(currentUser ? getStaffLandingTab(currentUser) : 'catalog');
+    } else if (notification.type === 'quote_created') {
+      setActiveTab(currentUser?.role === 'client' ? 'dashboard' : 'commercial-quotes');
+      if (currentUser?.role === 'client') {
+        clientNotificationSequence.current += 1;
+        setClientNotificationTarget({ sequence: clientNotificationSequence.current, view: 'invoices' });
+      }
+    } else if (notification.type === 'inactivity_reminder') {
+      setActiveTab(currentUser?.role === 'client' ? 'catalog' : 'clients-list');
     } else if (notification.type === 'password_recovery' && currentUser?.role === 'Super-Admin') {
       setActiveTab('clients-list');
+    } else if (notification.actionUrl) {
+      const target = notification.actionUrl.toLowerCase();
+      if (target.includes('#cart') || target.endsWith('/cart')) setActiveTab('cart');
+      else if (target.includes('#dashboard') || target.endsWith('/dashboard')) setActiveTab('dashboard');
+      else if (target.includes('#catalog') || target.endsWith('/catalog')) setActiveTab(currentUser?.role === 'client' ? 'catalog' : 'admin-catalog');
+      else if (target.includes('#admin-messages') || target.endsWith('/messages')) setActiveTab(currentUser?.role === 'client' ? 'dashboard' : 'admin-messages');
+      else if (target.includes('#orders') || target.endsWith('/orders')) setActiveTab(currentUser?.role === 'client' ? 'dashboard' : 'admin-orders');
+      else if (target.includes('#admin')) setActiveTab(currentUser && currentUser.role !== 'client' ? 'admin' : 'dashboard');
+      else setIsNotificationModalOpen(true);
     } else {
       setIsNotificationModalOpen(true);
     }
@@ -1311,7 +1338,7 @@ export default function App() {
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenCreateProduct={() => setIsGlobalProductModalOpen(true)}
         onOpenDraftsModal={() => setIsDraftsModalOpen(true)}
-        onOpenClientProfile={(section = 'facility') => {
+        onOpenClientProfile={(section = 'overview') => {
           setClientProfileInitialSection(section);
           setActiveTab('dashboard');
           setIsClientProfileModalOpen(true);
@@ -1439,9 +1466,11 @@ export default function App() {
                 onOpenClientMenu={() => setIsSidebarOpen(true)}
                 profileModalOpen={isClientProfileModalOpen}
                 profileInitialSection={clientProfileInitialSection}
+                notificationTarget={clientNotificationTarget}
+                onNotificationTargetHandled={(sequence) => setClientNotificationTarget(current => current?.sequence === sequence ? null : current)}
                 onProfileModalOpenChange={(isOpen) => {
                   setIsClientProfileModalOpen(isOpen);
-                  if (!isOpen) setClientProfileInitialSection('facility');
+          if (!isOpen) setClientProfileInitialSection('overview');
                 }}
                 homeRequestVersion={clientHomeRequestVersion}
                 onReorder={handleReorder}

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Building2, Camera, CheckCircle2, ImagePlus, KeyRound, LoaderCircle, MapPin, MapPinned, Phone, Save, ShieldCheck, UserRound, X } from 'lucide-react';
+import { ArrowLeft, Building2, Camera, CheckCircle2, ChevronRight, ImagePlus, KeyRound, LoaderCircle, MapPin, MapPinned, Phone, Save, ShieldCheck, UserRound, X } from 'lucide-react';
 import type { FacilityType, JobTitle, User } from '../types';
 import { api } from '../api';
 import { processAvatarFile } from '../utils/avatarImage';
@@ -35,9 +35,9 @@ const PROFILE_SECTIONS = [
   { id: 'security', label: 'Sécurité', icon: ShieldCheck },
 ] as const;
 
-export type ClientProfileSection = (typeof PROFILE_SECTIONS)[number]['id'];
+export type ClientProfileSection = 'overview' | (typeof PROFILE_SECTIONS)[number]['id'];
 
-export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, onClose, onProfileUpdated, initialSection = 'facility' }) => {
+export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, onClose, onProfileUpdated, initialSection = 'overview' }) => {
   const initialNeighborhood = user.neighborhoodId && getNeighborhoodById(user.neighborhoodId)
     ? user.neighborhoodId
     : detectNeighborhoodFromAddress(user.deliveryAddress || '')?.id || '';
@@ -100,10 +100,10 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
 
   const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (activeSection === 'security') return;
+    if (activeSection === 'security' || activeSection === 'overview') return;
     setErrorMessage(null);
     setSuccessMessage(null);
-    if (!facilityName.trim()) {
+    if (activeSection === 'facility' && !facilityName.trim()) {
       setActiveSection('facility');
       setErrorMessage('Le nom de votre établissement est obligatoire.');
       return;
@@ -111,7 +111,7 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
     const hasValidLocation = isGrandLibrevilleLocality(city)
       ? Boolean(neighborhoodId && getNeighborhoodById(neighborhoodId))
       : Boolean(city.trim() && neighborhoodName.trim());
-    if (!hasValidLocation) {
+    if (activeSection === 'address' && !hasValidLocation) {
       setActiveSection('address');
       setErrorMessage('Choisissez votre ville et votre quartier.');
       return;
@@ -180,7 +180,7 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
       ? `${city} · choisissez un quartier pour compléter l’adresse`
       : user.deliveryAddress || 'Votre adresse sera ajoutée à la prochaine commande.';
 
-  const activeSectionLabel = PROFILE_SECTIONS.find(section => section.id === activeSection)?.label || 'Établissement';
+  const activeSectionLabel = PROFILE_SECTIONS.find(section => section.id === activeSection)?.label || 'Mon profil';
 
   return (
     <div className="fixed inset-0 z-[120] overflow-y-auto bg-white" role="presentation">
@@ -201,26 +201,41 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
           </button>
         </header>
 
-        <nav aria-label="Rubriques du profil" role="tablist" className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-slate-100 bg-white p-3 sm:grid-cols-4 sm:px-8">
-          {PROFILE_SECTIONS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              id={`client-profile-tab-${id}`}
-              type="button"
-              role="tab"
-              aria-selected={activeSection === id}
-              aria-controls="client-profile-panel"
-              onClick={() => { setActiveSection(id); setErrorMessage(null); setSuccessMessage(null); }}
-              disabled={isSaving}
-              className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition ${activeSection === id ? 'bg-white text-emerald-900 shadow-sm ring-1 ring-emerald-100' : 'text-slate-600 hover:bg-white/80'} disabled:opacity-60`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />{label}
-            </button>
-          ))}
-        </nav>
+        {activeSection !== 'overview' && <div className="shrink-0 border-b border-slate-100 px-5 py-3 sm:px-8">
+          <button type="button" onClick={() => { setActiveSection('overview'); setErrorMessage(null); setSuccessMessage(null); }} disabled={isSaving || isChangingPassword} className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-bold text-emerald-900 transition hover:bg-emerald-50 disabled:opacity-50">
+            <ArrowLeft className="h-4 w-4" />Rubriques du profil
+          </button>
+        </div>}
 
         <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col">
-          <div id="client-profile-panel" role="tabpanel" aria-labelledby={`client-profile-tab-${activeSection}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-8 sm:py-7">
+          <div id="client-profile-panel" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-8 sm:py-7">
+            {activeSection === 'overview' && (
+              <div className="mx-auto max-w-2xl space-y-5">
+                <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-emerald-100 text-xl font-black text-emerald-900">
+                    {avatarUrl ? <img src={avatarUrl} alt="Photo du compte" className="h-full w-full object-cover" /> : (facilityName.charAt(0).toUpperCase() || <Building2 className="h-6 w-6" />)}
+                  </div>
+                  <div className="min-w-0"><p className="truncate text-sm font-extrabold text-slate-900">{facilityName || 'Votre établissement'}</p><p className="mt-0.5 truncate text-xs text-slate-500">{contactName || user.phone}</p></div>
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">Informations du compte</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500">Ouvrez une rubrique pour consulter ou modifier uniquement ces informations.</p>
+                </div>
+                <nav aria-label="Rubriques du profil" className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                  {PROFILE_SECTIONS.map(({ id, label, icon: Icon }) => {
+                    const description = id === 'facility' ? 'Nom, type et photo de l’établissement'
+                      : id === 'contacts' ? 'Responsable, fonction et numéros de téléphone'
+                        : id === 'address' ? 'Ville, quartier et repères de livraison'
+                          : 'Mot de passe et sécurité du compte';
+                    return <button key={id} type="button" onClick={() => { setActiveSection(id); setErrorMessage(null); setSuccessMessage(null); }} className="flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-700">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><Icon className="h-4 w-4" /></span>
+                      <span className="min-w-0 flex-1"><strong className="block text-sm font-bold text-slate-900">{label}</strong><span className="mt-0.5 block text-xs text-slate-500">{description}</span></span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                    </button>;
+                  })}
+                </nav>
+              </div>
+            )}
             {activeSection === 'facility' && (
               <div className="space-y-5">
                 <div className="flex items-center gap-4 rounded-2xl border border-slate-100 bg-slate-50 p-4">
@@ -312,10 +327,10 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
           </div>
 
           <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] sm:flex-row sm:items-center sm:justify-between sm:px-8">
-            <p className="hidden text-xs text-slate-500 sm:block"><UserRound className="mr-1 inline h-3.5 w-3.5" />{activeSection === 'security' ? 'Le mot de passe se modifie séparément du profil.' : 'Modifiez une rubrique à la fois.'}</p>
+            <p className="hidden text-xs text-slate-500 sm:block"><UserRound className="mr-1 inline h-3.5 w-3.5" />{activeSection === 'security' ? 'Le mot de passe se modifie séparément du profil.' : activeSection === 'overview' ? 'Choisissez une rubrique pour commencer.' : 'Modifiez une rubrique à la fois.'}</p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button type="button" onClick={onClose} disabled={isSaving || isChangingPassword} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Fermer</button>
-              {activeSection !== 'security' && <button type="submit" disabled={isSaving || isProcessingPhoto || isChangingPassword} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-wait disabled:opacity-60">
+              {activeSection !== 'security' && activeSection !== 'overview' && <button type="submit" disabled={isSaving || isProcessingPhoto || isChangingPassword} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-wait disabled:opacity-60">
                 {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{isSaving ? 'Enregistrement…' : 'Enregistrer le profil'}
               </button>}
             </div>

@@ -98,6 +98,34 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
     },
   }), [points]);
   const destinationIsApproximate = destination?.source === 'neighborhood';
+  const fallbackCoordinates = routeLine.geometry.coordinates.length > 1
+    ? routeLine.geometry.coordinates
+    : [...trailLine.geometry.coordinates, ...(destination ? [[destination.lng, destination.lat] as [number, number]] : [])];
+  const validFallbackCoordinates = fallbackCoordinates.filter(([longitude, latitude]) => Number.isFinite(longitude) && Number.isFinite(latitude));
+  const longitudeValues = validFallbackCoordinates.map(([longitude]) => longitude);
+  const latitudeValues = validFallbackCoordinates.map(([, latitude]) => latitude);
+  const minLongitude = longitudeValues.length ? Math.min(...longitudeValues) : LIBREVILLE_CENTER[0];
+  const maxLongitude = longitudeValues.length ? Math.max(...longitudeValues) : LIBREVILLE_CENTER[0];
+  const minLatitude = latitudeValues.length ? Math.min(...latitudeValues) : LIBREVILLE_CENTER[1];
+  const maxLatitude = latitudeValues.length ? Math.max(...latitudeValues) : LIBREVILLE_CENTER[1];
+  const longitudeSpan = Math.max(0.01, maxLongitude - minLongitude);
+  const latitudeSpan = Math.max(0.01, maxLatitude - minLatitude);
+  const fallbackScale = Math.min(510 / longitudeSpan, 240 / latitudeSpan);
+  const fallbackCenterLongitude = (maxLongitude + minLongitude) / 2;
+  const fallbackCenterLatitude = (maxLatitude + minLatitude) / 2;
+  const toFallbackPoint = ([longitude, latitude]: [number, number]) => ({
+    x: 300 + (longitude - fallbackCenterLongitude) * fallbackScale,
+    y: 160 - (latitude - fallbackCenterLatitude) * fallbackScale,
+  });
+  const fallbackPath = validFallbackCoordinates.map((coordinate, index) => {
+    const point = toFallbackPoint(coordinate);
+    return `${index ? 'L' : 'M'}${point.x.toFixed(1)},${point.y.toFixed(1)}`;
+  }).join(' ');
+  const googleMapsUrl = destination
+    ? latest
+      ? `https://www.google.com/maps/dir/?api=1&origin=${latest.latitude},${latest.longitude}&destination=${destination.lat},${destination.lng}&travelmode=driving`
+      : `https://www.google.com/maps/search/?api=1&query=${destination.lat},${destination.lng}`
+    : '';
 
   useEffect(() => {
     const mapContainer = containerRef.current;
@@ -293,12 +321,26 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
   return (
     <div className="relative h-[320px] overflow-hidden rounded-[24px] border border-slate-200 bg-[#e9eef0] shadow-sm sm:h-[400px]" aria-label="Carte vectorielle et trajet réel du coursier">
       <div ref={containerRef} className="absolute inset-0" />
-      {!mapLoaded && <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-100/95 p-5 text-center text-xs font-semibold text-slate-600">
-        <div className="max-w-sm">
-          {mapError || 'Chargement de la carte…'}
-          {mapError && destination && <a href={`https://www.openstreetmap.org/?mlat=${destination.lat}&mlon=${destination.lng}#map=16/${destination.lat}/${destination.lng}`} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex rounded-lg bg-emerald-800 px-3 py-2 text-xs font-bold text-white">Ouvrir dans OpenStreetMap</a>}
+      {!mapLoaded && mapError && <div className="absolute inset-0 z-10 bg-[#f3f6f2]">
+        <svg viewBox="0 0 600 320" role="img" aria-label="Aperçu en image de l’itinéraire GPS" className="h-full w-full">
+          <defs><linearGradient id="route-fallback-bg" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#f8faf7" /><stop offset="1" stopColor="#e8f0e9" /></linearGradient></defs>
+          <rect width="600" height="320" fill="url(#route-fallback-bg)" />
+          <path d="M0 52H600M0 106H600M0 160H600M0 214H600M0 268H600M50 0V320M150 0V320M250 0V320M350 0V320M450 0V320M550 0V320" stroke="#dce7de" strokeWidth="1" strokeDasharray="3 7" />
+          {fallbackPath && <path d={fallbackPath} fill="none" stroke="#ffffff" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" />}
+          {fallbackPath && <path d={fallbackPath} fill="none" stroke="#176645" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />}
+          {latest && (() => { const point = toFallbackPoint([latest.longitude, latest.latitude]); return <g><circle cx={point.x} cy={point.y} r="14" fill="#1d4ed8" fillOpacity=".16" /><circle cx={point.x} cy={point.y} r="7" fill="#1d4ed8" stroke="#fff" strokeWidth="3" /></g>; })()}
+          {destination && (() => { const point = toFallbackPoint([destination.lng, destination.lat]); return <g><circle cx={point.x} cy={point.y} r="8" fill="#dc2626" stroke="#fff" strokeWidth="3" /><circle cx={point.x} cy={point.y} r="2" fill="#fff" /></g>; })()}
+        </svg>
+        <div className="absolute inset-x-3 top-3 flex flex-wrap items-start justify-between gap-2">
+          <div className="max-w-[min(100%,24rem)] rounded-xl border border-amber-200 bg-white/95 px-3 py-2 text-[10px] font-semibold leading-relaxed text-slate-700 shadow-md backdrop-blur">
+            <strong className="block text-amber-900">Le fond de carte ne répond pas</strong>
+            <span>Voici l’itinéraire GPS en image. Les rues détaillées ne sont pas disponibles dans cet aperçu.</span>
+          </div>
+          {googleMapsUrl && <a href={googleMapsUrl} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-emerald-800 px-3 py-2 text-[10px] font-bold text-white shadow-md hover:bg-emerald-900">Ouvrir dans Google Maps ↗</a>}
         </div>
+        <div className="absolute bottom-2 right-3 rounded-md bg-white/90 px-2 py-1 text-[9px] font-semibold text-slate-500">Aperçu GPS · Gloryday Pharma</div>
       </div>}
+      {!mapLoaded && !mapError && <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-100/95 p-5 text-center text-xs font-semibold text-slate-600">Chargement de la carte…</div>}
       <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-2 rounded-full border border-white/80 bg-white/95 px-3 py-2 text-[10px] font-extrabold text-slate-900 shadow-md backdrop-blur">
           <span className={`h-2.5 w-2.5 rounded-full ${latest ? 'animate-pulse bg-emerald-500' : 'bg-amber-400'}`} />
@@ -316,6 +358,7 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
         <span className="mt-0.5 block text-[9px] text-slate-500">Fond : OpenFreeMap · données OpenStreetMap</span>
         {destinationIsApproximate && <span className="block text-[9px] font-semibold text-amber-800">Le repère correspond au quartier, pas à l’entrée exacte. Le GPS du téléphone peut préciser l’adresse.</span>}
         {destination?.source === 'checkout' && <span className="block text-[9px] font-semibold text-emerald-800">Point GPS relevé sur le téléphone à la commande; vérifiez qu’il se trouvait bien à l’adresse de livraison.</span>}
+        {googleMapsUrl && <a href={googleMapsUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex font-bold text-emerald-800 underline underline-offset-2">Ouvrir l’itinéraire dans Google Maps ↗</a>}
       </div>
       <button type="button" onClick={recenter} aria-label="Recentrer la carte sur le coursier et la destination" className="absolute bottom-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white/95 text-lg font-black text-emerald-800 shadow-lg transition hover:bg-emerald-50">⌖</button>
     </div>
