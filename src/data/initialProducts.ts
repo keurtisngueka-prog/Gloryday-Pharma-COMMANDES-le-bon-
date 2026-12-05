@@ -1,6 +1,6 @@
 import type { Product, Pack } from '../types';
-import { INVENTORY_PRODUCTS, INVENTORY_STOCK_BATCHES, INVENTORY_STOCK_MOVEMENTS } from './inventoryProducts';
-export { LEGACY_BASE_CATALOG_PRODUCT_IDS } from './inventoryProducts';
+import { INVENTORY_PRODUCTS, INVENTORY_STOCK_BATCHES, INVENTORY_STOCK_MOVEMENTS } from './inventoryProducts.js';
+export { LEGACY_BASE_CATALOG_PRODUCT_IDS } from './inventoryProducts.js';
 
 export const LEGACY_DEMO_PRODUCT_IDS = new Set([
   'c-ser-01',

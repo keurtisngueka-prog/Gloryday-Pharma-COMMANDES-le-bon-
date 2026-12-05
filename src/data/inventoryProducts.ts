@@ -1,5 +1,5 @@
 import type { InventoryStockEntry, Product, StockBatch, StockMovement } from '../types';
-import { getCuratedProductImage, getCuratedProductNotice, inferProductBrand, inferProductManufacturer, NEUTRAL_PRODUCT_IMAGE_URL } from '../utils/productBrandMetadata';
+import { getCuratedProductImage, getCuratedProductNotice, inferProductBrand, inferProductManufacturer, NEUTRAL_PRODUCT_IMAGE_URL } from '../utils/productBrandMetadata.js';
 
 /** IDs of the 273 starter-catalogue products; retained only to hide those rows from the active catalogue. */
 export const LEGACY_BASE_CATALOG_PRODUCT_IDS = new Set<string>([
