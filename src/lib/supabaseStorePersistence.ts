@@ -1796,9 +1796,19 @@ export class SupabaseStorePersistence {
   private async persistProducts(store: PersistentServerStore): Promise<void> {
     const oldById = new Map((this.baseline?.products || []).map((item) => [item.id, item]));
     const currentById = new Map(store.products.map((item) => [item.id, item]));
-    for (const product of store.products) {
+    const initialProductOrder = new Map(INITIAL_PRODUCTS.map((product, index) => [product.id, index]));
+    const productsToPersist = store.products
+      .filter((product) => {
+        const previous = oldById.get(product.id);
+        return !previous || !same(previous, product);
+      })
+      .sort((left, right) => {
+        const leftOrder = initialProductOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER;
+        const rightOrder = initialProductOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER;
+        return leftOrder - rightOrder || left.id.localeCompare(right.id);
+      });
+    const persistProduct = async (product: Product): Promise<void> => {
       const previous = oldById.get(product.id);
-      if (previous && same(previous, product)) continue;
       // Only stock-specific flows (such as an authorized CSV stock import)
       // should write inventory values through this general product upsert.
       // Metadata edits must let the SQL function retain the latest values in
@@ -1863,6 +1873,13 @@ export class SupabaseStorePersistence {
         })),
       });
       assertNoError(`enregistrement du produit ${product.id}`, error);
+    };
+    // A fresh deployment may need to sync the full catalogue. Keep a small,
+    // stable write window so Vercel does not spend its entire runtime doing
+    // hundreds of sequential round trips to Supabase.
+    const writeWindowSize = 4;
+    for (let index = 0; index < productsToPersist.length; index += writeWindowSize) {
+      await Promise.all(productsToPersist.slice(index, index + writeWindowSize).map(persistProduct));
     }
     for (const previous of oldById.values()) {
       if (!currentById.has(previous.id)) {

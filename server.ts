@@ -253,7 +253,13 @@ function ensureProductReferences(
   reservedReferences: ReservedProductReferences = new Map(),
 ): void {
   const references = new Set<string>();
-  for (const product of products) {
+  const initialProductOrder = new Map(INITIAL_PRODUCTS.map((product, index) => [product.id, index]));
+  const orderedProducts = [...products].sort((left, right) => {
+    const leftOrder = initialProductOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER;
+    const rightOrder = initialProductOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER;
+    return leftOrder - rightOrder || left.id.localeCompare(right.id);
+  });
+  for (const product of orderedProducts) {
     let normalizedReference = normalizeProductReference(product.reference);
     const reservedOwner = normalizedReference ? reservedReferences.get(normalizedReference) : undefined;
     if (normalizedReference && !references.has(normalizedReference) && (!reservedOwner || reservedOwner === product.id)) {
