@@ -225,33 +225,59 @@ function isTodayOrFutureLibrevilleDate(value: unknown): value is string {
   return value >= today;
 }
 
-function nextProductReference(products: Product[], excludedProductId?: string): string {
+type ReservedProductReferences = Map<string, string>;
+
+function normalizeProductReference(reference: string | undefined): string {
+  return (reference || '').trim().toLocaleLowerCase('fr');
+}
+
+function nextProductReference(
+  products: Product[],
+  excludedProductId?: string,
+  reservedReferences: ReservedProductReferences = new Map(),
+): string {
   const references = new Set(products
     .filter((product) => product.id !== excludedProductId)
-    .map((product) => product.reference?.trim().toLocaleLowerCase('fr'))
+    .map((product) => normalizeProductReference(product.reference))
     .filter((reference): reference is string => Boolean(reference)));
   for (let sequence = 1; sequence <= 999_999; sequence++) {
     const candidate = `GP ${String(sequence).padStart(3, '0')}`;
-    if (!references.has(candidate.toLocaleLowerCase('fr'))) return candidate;
+    const normalizedCandidate = normalizeProductReference(candidate);
+    if (!references.has(normalizedCandidate) && !reservedReferences.has(normalizedCandidate)) return candidate;
   }
   throw new Error('Impossible de générer une référence produit disponible.');
 }
 
-function ensureProductReferences(products: Product[]): void {
-  const references = new Set(products
-    .map((product) => product.reference?.trim().toLocaleLowerCase('fr'))
-    .filter((reference): reference is string => Boolean(reference)));
+function ensureProductReferences(
+  products: Product[],
+  reservedReferences: ReservedProductReferences = new Map(),
+): void {
+  const references = new Set<string>();
   for (const product of products) {
-    if (product.reference?.trim()) continue;
-    let sequence = 1;
-    let candidate = `GP ${String(sequence).padStart(3, '0')}`;
-    while (references.has(candidate.toLocaleLowerCase('fr'))) {
-      sequence++;
-      candidate = `GP ${String(sequence).padStart(3, '0')}`;
+    let normalizedReference = normalizeProductReference(product.reference);
+    const reservedOwner = normalizedReference ? reservedReferences.get(normalizedReference) : undefined;
+    if (normalizedReference && !references.has(normalizedReference) && (!reservedOwner || reservedOwner === product.id)) {
+      references.add(normalizedReference);
+      continue;
     }
-    product.reference = candidate;
-    references.add(candidate.toLocaleLowerCase('fr'));
+    product.reference = nextProductReference(products, product.id, reservedReferences);
+    normalizedReference = normalizeProductReference(product.reference);
+    references.add(normalizedReference);
   }
+}
+
+function isProductReferenceUnavailable(
+  reference: string,
+  products: Product[],
+  allowedProductId: string | undefined,
+  reservedReferences: ReservedProductReferences,
+): boolean {
+  const normalizedReference = normalizeProductReference(reference);
+  if (!normalizedReference) return false;
+  const reservedOwner = reservedReferences.get(normalizedReference);
+  return (reservedOwner !== undefined && reservedOwner !== allowedProductId)
+    || products.some((product) => product.id !== allowedProductId
+      && normalizeProductReference(product.reference) === normalizedReference);
 }
 
 function upsertCourierDirectory(store: ServerStore, info: CourierInfo): CourierInfo {
@@ -645,9 +671,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   let store = loadStore();
   ensureProductReferences(store.products);
   const persistence = createSupabaseStorePersistence();
+  let reservedProductReferences: ReservedProductReferences = new Map();
   if (persistence) {
     try {
       const hydratedStore = await persistence.hydrate(store);
+      reservedProductReferences = persistence.getReservedProductReferences();
       store = {
         ...hydratedStore,
         clientRecords: hydratedStore.clientRecords || [],
@@ -657,7 +685,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         stockMovements: hydratedStore.stockMovements || [],
         stockBatches: hydratedStore.stockBatches || []
       };
-      ensureProductReferences(store.products);
+      ensureProductReferences(store.products, reservedProductReferences);
       await saveStore(store, persistence);
     } catch (error) {
       console.warn('Hydratation Supabase échouée; le démarrage sera interrompu en production :', error instanceof Error ? error.message : error);
@@ -1373,8 +1401,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const initialStock = 0;
     const productReference = typeof productData.reference === 'string' && productData.reference.trim()
       ? productData.reference.trim().slice(0, 40)
-      : nextProductReference(store.products);
-    if (productReference && store.products.some((product) => product.reference?.toLocaleLowerCase('fr') === productReference.toLocaleLowerCase('fr'))) {
+      : nextProductReference(store.products, undefined, reservedProductReferences);
+    if (productReference && isProductReferenceUnavailable(productReference, store.products, undefined, reservedProductReferences)) {
       res.status(409).json({ error: 'Cette référence catalogue est déjà utilisée.' });
       return;
     }
@@ -1617,13 +1645,16 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       const existingIndex = idMatch >= 0 ? idMatch : referenceMatch >= 0 ? referenceMatch : nameMatch;
       const existing = existingIndex >= 0 ? nextProducts[existingIndex] : undefined;
       const duplicateReference = item.reference
-        ? nextProducts.find(product => product.id !== existing?.id && product.reference?.trim().toLocaleLowerCase('fr') === item.reference?.toLocaleLowerCase('fr'))
+        ? nextProducts.find(product => product.id !== existing?.id && normalizeProductReference(product.reference) === normalizeProductReference(item.reference))
         : undefined;
-      if (duplicateReference) {
-        res.status(409).json({ error: `La référence « ${item.reference} » est déjà attribuée au produit « ${duplicateReference.name} ».` });
+      if (duplicateReference || (item.reference && isProductReferenceUnavailable(item.reference, nextProducts, existing?.id, reservedProductReferences))) {
+        const conflictingProduct = duplicateReference || nextProducts.find((product) =>
+          product.id !== existing?.id && normalizeProductReference(product.reference) === normalizeProductReference(item.reference));
+        const conflictName = conflictingProduct?.name || 'un ancien produit conservé pour l’historique';
+        res.status(409).json({ error: `La référence « ${item.reference} » est déjà attribuée au produit « ${conflictName} ».` });
         return;
       }
-      const resolvedReference = item.reference || existing?.reference || nextProductReference(nextProducts);
+      const resolvedReference = item.reference || existing?.reference || nextProductReference(nextProducts, undefined, reservedProductReferences);
       const stock = item.stock ?? (existing ? (getTrackedProductStock(existing) ?? 0) : 0);
       const product: Product = enrichProductWithStockState({
         ...(existing || {} as Product),
@@ -1734,8 +1765,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       ...productFields
     } = req.body || {};
     const requestedReference = typeof req.body?.reference === 'string' ? req.body.reference.trim().slice(0, 40) : '';
-    const productReference = requestedReference || previousProduct.reference || nextProductReference(store.products, id);
-    if (store.products.some((product) => product.id !== id && product.reference?.trim().toLocaleLowerCase('fr') === productReference.toLocaleLowerCase('fr'))) {
+    const productReference = requestedReference || previousProduct.reference || nextProductReference(store.products, id, reservedProductReferences);
+    if (isProductReferenceUnavailable(productReference, store.products, id, reservedProductReferences)) {
       res.status(409).json({ error: 'Cette référence catalogue est déjà utilisée.' });
       return;
     }

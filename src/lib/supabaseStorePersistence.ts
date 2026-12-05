@@ -236,11 +236,16 @@ export class SupabaseStorePersistence {
   private baseline: PersistentServerStore | null = null;
   private collectionRemindersTableAvailable = true;
   private readonly profileIds = new Map<string, string>();
+  private reservedProductReferences = new Map<string, string>();
   private readonly client: SupabaseClient;
   private queue: Promise<void> = Promise.resolve();
 
   constructor(client: SupabaseClient) {
     this.client = client;
+  }
+
+  getReservedProductReferences(): Map<string, string> {
+    return new Map(this.reservedProductReferences);
   }
 
   async getClientWorkspace(appUserId: string): Promise<ClientWorkspace | null> {
@@ -622,9 +627,17 @@ export class SupabaseStorePersistence {
       list.push(variant);
       variantsByProduct.set(String(variant.product_id), list);
     }
+    const allRemoteProductRows = rows(productsResult.data);
+    this.reservedProductReferences = new Map(allRemoteProductRows.flatMap((row) => {
+      const reference = String(dataObject(row.app_data).reference || '').trim();
+      return reference
+        ? [[reference.toLocaleLowerCase('fr'), String(row.id)] as [string, string]]
+        : [];
+    }));
     // Keep retired starter-catalogue rows in storage for historical order references, but never
-    // merge them back into the active catalogue after a Supabase hydration.
-    const remoteProducts = rows(productsResult.data).filter((row) => !LEGACY_BASE_CATALOG_PRODUCT_IDS.has(String(row.id))).map((row): Product => {
+    // merge them back into the active catalogue after a Supabase hydration. Their references stay
+    // reserved so the replacement catalogue cannot collide with the database unique index.
+    const remoteProducts = allRemoteProductRows.filter((row) => !LEGACY_BASE_CATALOG_PRODUCT_IDS.has(String(row.id))).map((row): Product => {
       const extra = dataObject(row.app_data);
       return {
         ...extra,
