@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, MapPin, Navigation, Phone, ShieldCheck, Smartphone, Truck } from 'lucide-react';
 import type { CourierTrackingInfo } from '../types';
 import { api } from '../api';
+import { detectNeighborhoodFromAddress, resolveOrderDestinationCoordinates } from '../data/librevilleZones';
 import { LiveLocationPublisher } from './LiveLocationPublisher';
 import { LiveDeliveryMap } from './LiveDeliveryMap';
 
@@ -31,10 +32,22 @@ export function CourierTrackingPage({ token }: CourierTrackingPageProps) {
   }, []);
   const handleStopped = useCallback(() => setSharing(false), []);
 
+  const recognizedNeighborhood = info
+    ? detectNeighborhoodFromAddress([info.neighborhoodName, info.deliveryAddress].filter(Boolean).join(' '))
+    : undefined;
+  const hasKnownApproximateArea = Boolean(recognizedNeighborhood || /\b(akanda|owendo)\b/i.test(info?.deliveryAddress || ''));
+  const approximateDestination = info && hasKnownApproximateArea
+    ? resolveOrderDestinationCoordinates(undefined, [info.neighborhoodName, info.deliveryAddress].filter(Boolean).join(' '))
+    : undefined;
+  const mapDestination = info?.destinationCoordinates || (approximateDestination
+    ? { lat: approximateDestination.lat, lng: approximateDestination.lng, source: 'neighborhood' as const }
+    : undefined);
+  const mapDestinationLabel = recognizedNeighborhood?.name || approximateDestination?.neighborhoodName || info?.facilityName;
+
   const googleMapsUrl = info
     ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-        info.destinationCoordinates
-          ? `${info.destinationCoordinates.lat},${info.destinationCoordinates.lng}`
+        mapDestination
+          ? `${mapDestination.lat},${mapDestination.lng}`
           : `${info.deliveryAddress}, Libreville, Gabon`
       )}&travelmode=driving`
     : '';
@@ -103,13 +116,11 @@ export function CourierTrackingPage({ token }: CourierTrackingPageProps) {
                 </div>
               </div>
 
-              {info.destinationCoordinates && (
-                <LiveDeliveryMap
-                  points={[]}
-                  destination={info.destinationCoordinates}
-                  destinationLabel={info.facilityName}
-                />
-              )}
+              <LiveDeliveryMap
+                points={[]}
+                destination={mapDestination}
+                destinationLabel={mapDestinationLabel}
+              />
 
               <div className={`rounded-2xl border p-4 ${sharing ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}>
                 <div className="flex items-start gap-3">
