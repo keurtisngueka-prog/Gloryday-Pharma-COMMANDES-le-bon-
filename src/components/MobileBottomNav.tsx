@@ -99,14 +99,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           aria-current={isAdminSpace ? (activeTab === 'admin' ? 'page' : undefined) : (activeTab === 'catalog' ? 'page' : undefined)}
           className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
             (isAdminSpace ? activeTab === 'admin' : activeTab === 'catalog')
-              ? (isClientSpace || isAdminSpace ? 'text-[#176645] font-bold' : 'text-[#0d44e8] font-bold')
+              ? 'text-[#176645] font-bold'
               : 'text-slate-500 hover:text-slate-900 font-medium'
           }`}
         >
           <div className="relative">
             {isAdminSpace ? <LayoutDashboard className="w-5 h-5 stroke-[2.2]" /> : <Layers className="w-5 h-5 stroke-[2.2]" />}
             {(isAdminSpace ? activeTab === 'admin' : activeTab === 'catalog') && (
-              <span className={`absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ${isClientSpace || isAdminSpace ? 'bg-[#176645]' : 'bg-[#0d44e8]'}`}></span>
+              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#176645]"></span>
             )}
           </div>
           <span className="text-[10px] tracking-tight mt-1 leading-none">
@@ -121,14 +121,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           aria-current={isAdminSpace ? (activeTab === 'admin-orders' ? 'page' : undefined) : (activeTab === (isClientSpace ? 'bulk-order' : 'packs') ? 'page' : undefined)}
           className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
             activeTab === (isClientSpace ? 'bulk-order' : isAdminSpace ? 'admin-orders' : 'packs')
-              ? (isClientSpace || isAdminSpace ? 'text-[#176645] font-bold' : 'text-[#0d44e8] font-bold')
+              ? 'text-[#176645] font-bold'
               : 'text-slate-500 hover:text-slate-900 font-medium'
           }`}
         >
           <div className="relative">
             {isClientSpace ? <Zap className="w-5 h-5 stroke-[2.2]" /> : isAdminSpace ? <FileText className="w-5 h-5 stroke-[2.2]" /> : <Sparkles className="w-5 h-5 stroke-[2.2]" />}
             {activeTab === (isClientSpace ? 'bulk-order' : isAdminSpace ? 'admin-orders' : 'packs') && (
-              <span className={`absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ${isClientSpace || isAdminSpace ? 'bg-[#176645]' : 'bg-[#0d44e8]'}`}></span>
+              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#176645]"></span>
             )}
           </div>
           <span className="text-[10px] tracking-tight mt-1 leading-none">
@@ -154,25 +154,25 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             isBumping ? 'scale-110' : ''
           } ${
             activeTab === 'cart'
-              ? (isClientSpace ? 'text-[#176645] font-bold' : 'text-[#0d44e8] font-bold')
+              ? 'text-[#176645] font-bold'
               : 'text-slate-500 hover:text-slate-900 font-medium'
           }`}
         >
           <div className="relative">
             <ShoppingBag className={`w-5 h-5 stroke-[2.2] transition-transform duration-300 ${
-              isBumping ? 'scale-125 -rotate-12 text-[#0d44e8]' : ''
+              isBumping ? 'scale-125 -rotate-12 text-[#176645]' : ''
             }`} />
             {cartCount > 0 && (
               <span className={`absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[10px] font-black flex items-center justify-center shadow-xs transition-all duration-300 ${
                 isBumping 
-                  ? 'bg-emerald-600 scale-125 ring-4 ring-[#0d44e8]/40 animate-pulse' 
-                  : 'bg-[#0d44e8]'
+                  ? 'bg-emerald-600 scale-125 ring-4 ring-emerald-700/30 animate-pulse'
+                  : 'bg-[#176645]'
               }`}>
                 {cartCount > 99 ? '99+' : cartCount}
               </span>
             )}
             {activeTab === 'cart' && (
-              <span className={`absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ${isClientSpace ? 'bg-[#176645]' : 'bg-[#0d44e8]'}`}></span>
+              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#176645]"></span>
             )}
           </div>
           <span className="text-[10px] tracking-tight mt-1 leading-none">
@@ -217,14 +217,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               onClick={() => setActiveTab('dashboard')}
               className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
                 activeTab === 'dashboard'
-                  ? 'text-[#0d44e8] font-bold'
+                  ? 'text-[#176645] font-bold'
                   : 'text-slate-500 hover:text-slate-900 font-medium'
               }`}
             >
               <div className="relative">
                 <FileText className="w-5 h-5 stroke-[2.2]" />
                 {activeTab === 'dashboard' && (
-                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#0d44e8]"></span>
+                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#176645]"></span>
                 )}
               </div>
               <span className="text-[10px] tracking-tight mt-1 leading-none">Commandes</span>

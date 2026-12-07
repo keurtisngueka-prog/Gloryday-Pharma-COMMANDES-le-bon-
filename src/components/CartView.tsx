@@ -327,9 +327,9 @@ export const CartView: React.FC<CartViewProps> = ({
         <button
           type="button"
           onClick={onContinueShopping}
-          className="px-6 py-3 rounded-[14px] bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold text-xs shadow-md transition-all cursor-pointer"
+          className="px-6 py-3 rounded-[14px] bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
           style={{
-            boxShadow: 'rgba(4, 24, 85, 0.28) 0px 2px 6px -1px, rgba(66, 174, 247, 0.48) 0px 6px 14px 0px inset'
+            boxShadow: 'rgba(20, 83, 45, 0.22) 0px 2px 6px -1px, rgba(22, 101, 52, 0.16) 0px 3px 10px 0px inset'
           }}
         >
           Parcourir le catalogue
@@ -373,7 +373,7 @@ export const CartView: React.FC<CartViewProps> = ({
           <button
             type="button"
             onClick={triggerOrderConfirmation}
-            className="px-4 py-2.5 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
+            className="px-4 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>Confirmer la demande de proforma</span>
@@ -384,11 +384,11 @@ export const CartView: React.FC<CartViewProps> = ({
       {/* Session / Account Attribution Notice */}
       <div className={`p-3 rounded-xl mb-4 text-xs flex items-center justify-between border ${
         currentUser
-          ? 'bg-blue-50/70 border-blue-200 text-blue-900'
+          ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
           : 'bg-amber-50 border-amber-200 text-amber-950'
       }`}>
         <div className="flex items-center gap-2.5">
-          <Building2 className={`w-4 h-4 shrink-0 ${currentUser ? 'text-[#0d44e8]' : 'text-amber-700'}`} />
+          <Building2 className={`w-4 h-4 shrink-0 ${currentUser ? 'text-emerald-800' : 'text-amber-700'}`} />
           <div>
             <span className="font-bold">
               {currentUser
@@ -406,7 +406,7 @@ export const CartView: React.FC<CartViewProps> = ({
           <button
             type="button"
             onClick={onOpenAuth}
-            className="px-3 py-1.5 rounded-xl bg-[#0d44e8] text-white font-bold text-xs hover:bg-blue-700 transition-colors shrink-0 cursor-pointer shadow-xs ml-2"
+            className="px-3 py-1.5 rounded-xl bg-emerald-800 text-white font-bold text-xs hover:bg-emerald-900 transition-colors shrink-0 cursor-pointer shadow-xs ml-2"
           >
             Se connecter / S'inscrire
           </button>
@@ -531,7 +531,7 @@ export const CartView: React.FC<CartViewProps> = ({
           <button
             type="button"
             onClick={onContinueShopping}
-            className="text-xs text-[#0d44e8] font-bold hover:underline flex items-center gap-1 cursor-pointer pt-1"
+            className="text-xs text-emerald-800 font-bold hover:underline flex items-center gap-1 cursor-pointer pt-1"
           >
             ← Ajouter d'autres articles
           </button>
@@ -591,7 +591,7 @@ export const CartView: React.FC<CartViewProps> = ({
 
               <button
                 type="submit"
-                className="w-full h-11 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] active:scale-[0.98] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer mt-1"
+                className="w-full h-11 rounded-xl bg-emerald-800 hover:bg-emerald-900 active:scale-[0.98] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer mt-1"
               >
                 <span>Vérifier & confirmer la demande de proforma</span>
                 <ArrowRight className="w-4 h-4" />
@@ -599,7 +599,7 @@ export const CartView: React.FC<CartViewProps> = ({
             </div>
 
             <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500 flex items-center gap-2 pt-1">
-              <FileText className="w-3.5 h-3.5 text-[#0d44e8]" />
+              <FileText className="w-3.5 h-3.5 text-emerald-800" />
               Coordonnées de l'établissement
             </h3>
 
@@ -615,7 +615,7 @@ export const CartView: React.FC<CartViewProps> = ({
                   placeholder="Clinique, Pharmacie, Hôpital..."
                   value={facilityName}
                   onChange={(e) => setFacilityName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0d44e8]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-700"
                 />
               </div>
 
@@ -628,7 +628,7 @@ export const CartView: React.FC<CartViewProps> = ({
                   placeholder="Dr. / Approvisionnement"
                   value={contactName}
                   onChange={(e) => setContactName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0d44e8]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-700"
                 />
               </div>
 
@@ -652,7 +652,7 @@ export const CartView: React.FC<CartViewProps> = ({
                 placeholder="Votre référence interne, si vous en avez une"
                 value={customerOrderNumber}
                 onChange={(event) => setCustomerOrderNumber(event.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0d44e8]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-700"
               />
             </div>
 
@@ -692,7 +692,7 @@ export const CartView: React.FC<CartViewProps> = ({
               <div className="space-y-2.5 p-3 rounded-2xl bg-slate-50/80 border border-slate-200">
                 <div>
                   <label className="text-[11px] font-bold text-slate-800 uppercase flex items-center gap-1 mb-1">
-                    <MapPin className="w-3.5 h-3.5 text-[#0d44e8]" />
+                    <MapPin className="w-3.5 h-3.5 text-emerald-800" />
                     <span>Ville et quartier de livraison *</span>
                   </label>
                   <GabonLocationPicker
@@ -708,8 +708,8 @@ export const CartView: React.FC<CartViewProps> = ({
                 </div>
 
                 {selectedNeighborhood && (
-                  <div className="p-2.5 rounded-xl bg-blue-50/90 border border-blue-200 flex items-center justify-between text-xs text-blue-950">
-                    <span className="font-bold flex items-center gap-1.5 text-[#0d44e8]">
+                  <div className="p-2.5 rounded-xl bg-emerald-50/90 border border-emerald-200 flex items-center justify-between text-xs text-emerald-950">
+                    <span className="font-bold flex items-center gap-1.5 text-emerald-800">
                       <Clock className="w-3.5 h-3.5 shrink-0" />
                       <span>Arrivée estimée : <strong>{deliveryWindow?.timeWindow || 'à confirmer'}</strong></span>
                     </span>
@@ -729,7 +729,7 @@ export const CartView: React.FC<CartViewProps> = ({
                     placeholder="Ex: Face Clinique Chambrier, 1er étage..."
                     value={addressDetails}
                     onChange={(e) => handleAddressDetailsChange(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#0d44e8]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-emerald-700"
                   />
                 </div>
 
@@ -743,7 +743,7 @@ export const CartView: React.FC<CartViewProps> = ({
                     type="button"
                     onClick={captureDeliveryGps}
                     disabled={isLocatingGps}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-blue-300 text-[#0d44e8] font-bold text-[11px] hover:bg-blue-50 cursor-pointer shrink-0"
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold text-[11px] hover:bg-emerald-50 cursor-pointer shrink-0"
                   >
                     {isLocatingGps ? 'Recherche GPS…' : deliveryCoordinates ? 'Actualiser GPS' : '📍 Relever GPS'}
                   </button>
@@ -784,7 +784,7 @@ export const CartView: React.FC<CartViewProps> = ({
                   Ce choix indique au service le règlement prévu ; il ne confirme pas le paiement. Gloryday vérifie chaque encaissement et décide de l’autorisation ainsi que de l’échéance du paiement à terme selon les conditions validées du compte.
                 </p>
                 {hasAccountCreditLine && currentUser?.paymentTerms === 'acompte_solde' && (
-                  <p className="mt-1 text-[10px] font-medium text-blue-700">
+                  <p className="mt-1 text-[10px] font-medium text-emerald-800">
                     Votre compte exige un acompte. Sélectionnez un mode de règlement direct pour enregistrer la commande, puis l’équipe suivra le solde.
                   </p>
                 )}
@@ -799,7 +799,7 @@ export const CartView: React.FC<CartViewProps> = ({
                   </p>
                 )}
                 {canUseAccountCredit && paymentMethod === 'en_compte' && estimatedTotal <= availableCredit && estimatedTotal >= minimumCreditOrderAmount && quoteItems.length === 0 && (
-                  <p className="mt-1 text-[10px] font-medium text-blue-700">
+                  <p className="mt-1 text-[10px] font-medium text-emerald-800">
                     Échéance prévue selon vos conditions de compte. Le plafond est revérifié à la validation et le solde sera visible dans votre espace client.
                   </p>
                 )}
@@ -817,9 +817,9 @@ export const CartView: React.FC<CartViewProps> = ({
                   </div>
                 )}
                 {paymentMethod === 'moov_money' && (
-                  <div className="mt-1.5 rounded-lg border border-blue-200 bg-blue-50 p-2.5 text-[10px] leading-relaxed text-blue-900">
+                  <div className="mt-1.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-[10px] leading-relaxed text-emerald-950">
                     <p>Sur un téléphone Moov, ouvrez le menu <strong>*555#</strong>, choisissez le transfert vers un numéro, saisissez le numéro Gloryday indiqué et le montant de la proforma. Vérifiez le bénéficiaire avant de confirmer. Le paiement sera contrôlé par Gloryday.</p>
-                    <a href={`tel:${encodeURIComponent('*555#')}`} className="mt-2 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 font-bold text-white hover:bg-blue-800">
+                    <a href={`tel:${encodeURIComponent('*555#')}`} className="mt-2 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-3 font-bold text-white hover:bg-emerald-900">
                       <Smartphone className="h-4 w-4" /> Ouvrir Moov Money (*555#)
                     </a>
                   </div>
@@ -856,9 +856,9 @@ export const CartView: React.FC<CartViewProps> = ({
 
             <button
               type="submit"
-              className="w-full h-12 rounded-[14px] bg-[#0d44e8] hover:bg-[#0b3ac7] active:scale-[0.98] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+              className="w-full h-12 rounded-[14px] bg-emerald-800 hover:bg-emerald-900 active:scale-[0.98] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
               style={{
-                boxShadow: 'rgba(4, 24, 85, 0.28) 0px 2px 6px -1px, rgba(66, 174, 247, 0.48) 0px 6px 14px 0px inset'
+                boxShadow: 'rgba(20, 83, 45, 0.22) 0px 2px 6px -1px, rgba(22, 101, 52, 0.16) 0px 3px 10px 0px inset'
               }}
             >
               <span>Vérifier la proforma</span>
@@ -885,7 +885,7 @@ export const CartView: React.FC<CartViewProps> = ({
           <button
             type="button"
             onClick={triggerOrderConfirmation}
-            className="px-4 py-2.5 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] active:scale-95 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-md cursor-pointer"
+            className="px-4 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 active:scale-95 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-md cursor-pointer"
           >
             <span>Vérifier la proforma</span>
             <ArrowRight className="w-4 h-4" />

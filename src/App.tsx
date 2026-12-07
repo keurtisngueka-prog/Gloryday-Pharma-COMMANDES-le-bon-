@@ -1385,7 +1385,7 @@ export default function App() {
 
       {/* Main Content Area */}
       <React.Suspense fallback={<div className="mx-auto w-full max-w-7xl px-3 py-12 text-center text-sm font-bold text-slate-500">Chargement de la page…</div>}>
-      <main className={`flex-1 ${isAdminWorkspace ? 'w-full max-w-none px-0 pt-0 pb-20 md:pb-0' : `max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 ${activeTab === 'cart' ? 'pb-40 md:pb-12' : 'pb-24 md:pb-12'}`}`}>
+      <main className={`flex-1 ${isAdminWorkspace ? 'w-full max-w-none px-0 pt-0 pb-0' : `max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 ${activeTab === 'cart' ? 'pb-40 md:pb-12' : 'pb-24 md:pb-12'}`}`}>
         {/* VIEW 1: ORDER CONFIRMATION VIEW */}
         {confirmedOrder ? (
           <OrderConfirmationView
@@ -1577,13 +1577,6 @@ export default function App() {
                   </div>
                 </div>
 
-                <nav aria-label="Parcourir le catalogue" className="flex flex-wrap gap-2 pt-1">
-                  {!searchQuery.trim() && (
-                    <a href="#packs-promotionnels" className="inline-flex min-h-10 items-center rounded-full border border-amber-200 bg-amber-50 px-4 text-xs font-bold text-amber-900 transition hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700">Découvrir les packs</a>
-                  )}
-                  <a href="#catalogue" className="inline-flex min-h-10 items-center rounded-full border border-emerald-200 bg-white px-4 text-xs font-bold text-emerald-900 transition hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">Parcourir les produits</a>
-                </nav>
-
                 {/* Recherche, catégories et filtres du catalogue */}
                 <div id="catalogue" className="scroll-mt-28 space-y-3 pt-2">
                   <div className="flex flex-wrap items-start justify-between gap-2 px-1">
@@ -1636,7 +1629,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setSelectedSpecialty('all')}
-                          className="text-[#0d44e8] font-bold hover:underline cursor-pointer"
+                          className="text-emerald-800 font-bold hover:underline cursor-pointer"
                         >
                           Toutes les spécialités
                         </button>
@@ -1850,8 +1843,9 @@ export default function App() {
       </main>
       </React.Suspense>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (FIXED 5 TABS) */}
-      <MobileBottomNav
+      {/* Client storefront keeps its four fixed destinations. In the team workspace, the
+          Rubriques control is the single mobile navigation entry, as in the approved mockup. */}
+      {!isAdminWorkspace && <MobileBottomNav
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         cartCount={cartCount}
@@ -1864,7 +1858,7 @@ export default function App() {
           setClientHomeRequestVersion(version => version + 1);
         }}
         draftsCount={draftsCount}
-      />
+      />}
 
       {/* MODALS */}
       <React.Suspense fallback={<div className="fixed inset-x-0 top-3 z-[100] flex justify-center"><div className="rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-lg">Chargement…</div></div>}>

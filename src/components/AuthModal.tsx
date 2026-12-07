@@ -553,7 +553,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowCustomGoogleInput(!showCustomGoogleInput)}
-                      className="text-[#0d44e8] hover:underline font-semibold"
+                      className="text-emerald-800 hover:underline font-semibold"
                     >
                       {showCustomGoogleInput ? 'Masquer' : 'Changer de compte Google'}
                     </button>
@@ -561,7 +561,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
 
                 {(showCustomGoogleInput || !googleProfile.email) && (
-                  <div className="pt-2 border-t border-blue-100 flex gap-2">
+                  <div className="pt-2 border-t border-emerald-100 flex gap-2">
                     <input
                       type="email"
                       placeholder="Saisissez votre adresse Gmail professionnelle..."
@@ -573,7 +573,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       type="button"
                       onClick={() => handleGoogleSignIn(googleCustomEmail)}
                       disabled={!googleCustomEmail.trim()}
-                      className="px-3 py-2 rounded-lg bg-[#0d44e8] hover:bg-[#0b3ac7] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                      className="px-3 py-2 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
                     >
                       Continuer
                     </button>
@@ -640,8 +640,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {/* GOOGLE PROFILE COMPLETION (FOR NEW GOOGLE USERS) */}
           {mode === 'google_complete' && (
             <form onSubmit={handleCompleteGoogleProfile} className="space-y-3.5 text-xs">
-              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 flex items-center gap-3">
-                <div className="w-11 h-11 rounded-full bg-white border border-blue-200 flex items-center justify-center shrink-0 shadow-2xs">
+              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 to-amber-50 border border-emerald-200 flex items-center gap-3">
+                <div className="w-11 h-11 rounded-full bg-white border border-emerald-200 flex items-center justify-center shrink-0 shadow-2xs">
                   <GoogleIcon className="w-5 h-5" />
                 </div>
                 <div>
@@ -673,7 +673,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     placeholder="Ex: Clinique Ste-Marie, Pharmacie du Bord de Mer, Polyclinique..."
                     value={facilityName}
                     onChange={(e) => setFacilityName(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0d44e8] bg-white"
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-700 bg-white"
                   />
                 </div>
               </div>
@@ -743,7 +743,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     type="button"
                     onClick={handleDetectGps}
                     disabled={locating}
-                    className="text-[#0d44e8] font-bold flex items-center gap-1 cursor-pointer text-[11px]"
+                    className="text-emerald-800 font-bold flex items-center gap-1 cursor-pointer text-[11px]"
                   >
                     <Compass className="w-3.5 h-3.5" />
                     {locating ? 'GPS...' : 'Détecter GPS'}
@@ -781,7 +781,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer flex items-center justify-center gap-2 mt-2"
+                className="w-full py-3 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer flex items-center justify-center gap-2 mt-2"
               >
                 <span>{loading ? 'Création du profil...' : 'Valider & Ouvrir mon Espace Client'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -884,7 +884,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {/* PASSWORD RECOVERY REQUEST */}
           {mode === 'recover' && (
             <form onSubmit={handleRecoveryRequest} className="space-y-3.5 text-xs">
-              <div className="p-3 rounded-xl bg-blue-50 border border-blue-100 text-blue-950 leading-relaxed">
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-950 leading-relaxed">
                 Indiquez le téléphone de votre compte. Si le compte existe, une demande sera envoyée à l’administrateur dans la cloche de notifications. Il vous contactera après vérification de votre identité.
               </div>
 
@@ -904,7 +904,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <button
                 type="submit"
                 disabled={loading || recoverySubmitted}
-                className="w-full py-2.5 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold text-xs shadow-md disabled:opacity-60"
+                className="w-full py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs shadow-md disabled:opacity-60"
               >
                 {loading ? 'Envoi...' : recoverySubmitted ? 'Demande envoyée' : 'Envoyer la demande'}
               </button>
@@ -942,7 +942,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               {registrationStep === 2 && <div className="space-y-3">
               <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white flex items-center justify-center text-[#0d44e8]">
+                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white flex items-center justify-center text-emerald-800">
                   {registrationAvatarUrl ? <img src={registrationAvatarUrl} alt="Aperçu du logo" className="h-full w-full object-cover" /> : <Building2 className="h-6 w-6" />}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -957,7 +957,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     {registrationAvatarUrl && <button type="button" onClick={() => setRegistrationAvatarUrl(undefined)} className="px-1.5 py-1 font-semibold text-rose-700">Retirer</button>}
                   </div>
                   <p className="mt-1 text-[10px] text-slate-500">JPG, PNG ou WEBP · photo compressée automatiquement</p>
-                  {processingAvatar && <p className="mt-1 text-[10px] font-semibold text-blue-700">Préparation de la photo…</p>}
+                  {processingAvatar && <p className="mt-1 text-[10px] font-semibold text-emerald-800">Préparation de la photo…</p>}
                 </div>
                 <input ref={galleryAvatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleRegistrationAvatarChange} />
                 <input ref={cameraAvatarInputRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={handleRegistrationAvatarChange} />
@@ -1085,7 +1085,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     type="button"
                     onClick={handleDetectGps}
                     disabled={locating}
-                    className="text-[#0d44e8] font-bold flex items-center gap-1 cursor-pointer"
+                    className="text-emerald-800 font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <Compass className="w-3.5 h-3.5" />
                     {locating ? 'GPS...' : 'Détecter GPS'}
@@ -1142,7 +1142,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onClick={() => setShowPassword((visible) => !visible)}
                     aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
                     aria-pressed={showPassword}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-700"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                   </button>
@@ -1171,7 +1171,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   onClick={() => setShowConfirmPassword((visible) => !visible)}
                   aria-label={showConfirmPassword ? 'Masquer le mot de passe de confirmation' : 'Afficher le mot de passe de confirmation'}
                   aria-pressed={showConfirmPassword}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-700"
                 >
                   {showConfirmPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                 </button>
@@ -1193,7 +1193,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <button
                   type="button"
                   onClick={() => { setMode('login'); setError(null); }}
-                  className="text-[#0d44e8] hover:underline font-bold"
+                  className="text-emerald-800 hover:underline font-bold"
                 >
                   Déjà un compte ? Se connecter
                 </button>

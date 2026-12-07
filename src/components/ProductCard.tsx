@@ -270,7 +270,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         >
           <div 
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200 relative max-h-[90vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200"
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200 relative max-h-[92dvh] flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`product-sheet-title-${product.id}`}
           >
             {/* Mobile Sheet Drag Handle Bar */}
             <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
@@ -283,7 +286,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 <span className="text-[11px] font-semibold text-[#6a6a6b] block">
                   {product.category} {product.subcategory ? `· ${product.subcategory}` : ''}
                 </span>
-                <h2 className="text-base sm:text-lg font-bold text-[#161618] truncate leading-tight mt-0.5">
+                <h2 id={`product-sheet-title-${product.id}`} className="text-base sm:text-lg font-bold text-[#161618] truncate leading-tight mt-0.5">
                   {product.name}
                 </h2>
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-600">
@@ -294,7 +297,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               <button
                 type="button"
                 onClick={() => setIsDetailOpen(false)}
-                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+                aria-label={`Fermer la fiche de ${product.name}`}
                 title="Fermer"
               >
                 <X className="w-4 h-4" />
@@ -305,7 +309,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
               {/* Photo Area */}
               <div className="space-y-2">
-                <div className="relative rounded-2xl overflow-hidden bg-slate-50 border border-slate-100 h-52 sm:h-64 flex items-center justify-center">
+                <div className="relative rounded-2xl overflow-hidden bg-slate-50 border border-slate-100 h-36 sm:h-64 flex items-center justify-center">
                   <ProductImage
                     product={product}
                     src={activePhoto}
@@ -444,24 +448,24 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
               {/* Volume Discount Schedule */}
               {!isQuote && volumeConfig.enabled && (
-                <div className="p-3.5 bg-blue-50/70 border border-blue-100 rounded-xl space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#0d44e8]">
+                <div className="p-3.5 bg-emerald-50/70 border border-emerald-100 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-emerald-900">
                     <span className="flex items-center gap-1.5">
                       <TrendingDown className="w-3.5 h-3.5" />
                       Tarifs dégressifs gros volume clinique :
                     </span>
-                    <span className="text-[10px] text-blue-600 font-medium">Auto</span>
+                    <span className="text-[10px] text-emerald-800 font-medium">Auto</span>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
-                    <div className={`p-1.5 rounded-lg transition-all ${quantity >= volumeConfig.tier1Qty && quantity < volumeConfig.tier2Qty ? 'bg-white shadow-xs border border-blue-300 font-bold text-[#0d44e8]' : 'bg-white/60 text-slate-600'}`}>
+                    <div className={`p-1.5 rounded-lg transition-all ${quantity >= volumeConfig.tier1Qty && quantity < volumeConfig.tier2Qty ? 'bg-white shadow-xs border border-emerald-300 font-bold text-emerald-900' : 'bg-white/60 text-slate-600'}`}>
                       <div className="text-[10px] text-slate-500">{volumeConfig.tier1Qty}-{volumeConfig.tier2Qty - 1} unités</div>
                       <div className="font-extrabold text-emerald-600">-{volumeConfig.tier1Percent}%</div>
                     </div>
-                    <div className={`p-1.5 rounded-lg transition-all ${quantity >= volumeConfig.tier2Qty && quantity < volumeConfig.tier3Qty ? 'bg-white shadow-xs border border-blue-300 font-bold text-[#0d44e8]' : 'bg-white/60 text-slate-600'}`}>
+                    <div className={`p-1.5 rounded-lg transition-all ${quantity >= volumeConfig.tier2Qty && quantity < volumeConfig.tier3Qty ? 'bg-white shadow-xs border border-emerald-300 font-bold text-emerald-900' : 'bg-white/60 text-slate-600'}`}>
                       <div className="text-[10px] text-slate-500">{volumeConfig.tier2Qty}-{volumeConfig.tier3Qty - 1} unités</div>
                       <div className="font-extrabold text-emerald-600">-{volumeConfig.tier2Percent}%</div>
                     </div>
-                    <div className={`p-1.5 rounded-lg transition-all ${quantity >= volumeConfig.tier3Qty ? 'bg-white shadow-xs border border-blue-300 font-bold text-[#0d44e8]' : 'bg-white/60 text-slate-600'}`}>
+                    <div className={`p-1.5 rounded-lg transition-all ${quantity >= volumeConfig.tier3Qty ? 'bg-white shadow-xs border border-emerald-300 font-bold text-emerald-900' : 'bg-white/60 text-slate-600'}`}>
                       <div className="text-[10px] text-slate-500">{volumeConfig.tier3Qty}+ unités</div>
                       <div className="font-extrabold text-emerald-600">-{volumeConfig.tier3Percent}%</div>
                     </div>
@@ -503,14 +507,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     ? 'bg-emerald-600 text-white'
                     : isQuote
                       ? 'bg-amber-600 hover:bg-amber-700 text-white active:scale-[0.98]'
-                      : 'bg-[#0d44e8] hover:bg-[#0b3ac7] text-white active:scale-[0.98]'
+                      : 'bg-emerald-800 hover:bg-emerald-900 text-white active:scale-[0.98]'
                 }`}
                 style={{
                   boxShadow: justAdded
                     ? 'none'
                     : isQuote
                       ? 'rgba(180, 83, 9, 0.28) 0px 2px 6px -1px'
-                      : 'rgba(4, 24, 85, 0.28) 0px 2px 6px -1px, rgba(66, 174, 247, 0.48) 0px 6px 14px 0px inset'
+                      : 'rgba(20, 83, 45, 0.22) 0px 2px 6px -1px, rgba(22, 101, 52, 0.16) 0px 3px 10px 0px inset'
                 }}
               >
                 {justAdded ? (
