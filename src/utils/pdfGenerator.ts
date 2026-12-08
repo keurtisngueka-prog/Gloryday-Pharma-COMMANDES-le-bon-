@@ -822,7 +822,7 @@ export async function generateInvoiceProjectPdf(
   doc.setDrawColor(rule[0], rule[1], rule[2]);
   doc.setLineWidth(0.35);
   doc.rect(margin, signatureTop, signatureWidth, 24, 'S');
-  doc.rect(stampX, signatureTop, signatureWidth, 24, 'S');
+  if (includeStamp) doc.rect(stampX, signatureTop, signatureWidth, 24, 'S');
   doc.setTextColor(muted[0], muted[1], muted[2]);
   doc.setFont('times', 'bold');
   doc.setFontSize(7.2);
@@ -845,14 +845,6 @@ export async function generateInvoiceProjectPdf(
     doc.text(text('Consommables, réactifs, équipements médicaux'), stampX + signatureWidth / 2, signatureTop + 14, { align: 'center' });
     doc.setFontSize(6);
     doc.text('+241 77 00 30 04 / +241 66 24 03 99', stampX + signatureWidth / 2, signatureTop + 19, { align: 'center' });
-  } else {
-    doc.setTextColor(muted[0], muted[1], muted[2]);
-    doc.setFont('times', 'bold');
-    doc.setFontSize(7.2);
-    doc.text('CACHET DE L’ENTREPRISE', stampX + 4, signatureTop + 5.5);
-    doc.setFont('times', 'normal');
-    doc.setFontSize(6.8);
-    doc.text('À apposer si nécessaire', stampX + 4, signatureTop + 21);
   }
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {

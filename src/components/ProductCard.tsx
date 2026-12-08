@@ -33,20 +33,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   isInCart,
   cartQuantity = 0
 }) => {
-  const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
+  const preferredVariantIndex = Math.max(0, product.variants.findIndex(variant => variant.availabilityToConfirm === false));
+  const [selectedVariantIndex, setSelectedVariantIndex] = useState(preferredVariantIndex);
   const [quantity, setQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isImageExpanded, setIsImageExpanded] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
+  useEffect(() => {
+    setSelectedVariantIndex(preferredVariantIndex);
+  }, [product.id, preferredVariantIndex]);
+
   const selectedVariant = product.variants[selectedVariantIndex] || product.variants[0];
   const selectedPrice = getEffectiveProductPrice(product, selectedVariant);
   const effectiveVariant = { ...selectedVariant, price: selectedPrice };
   const displayProductName = formatProductNameWithVariant(product.name, selectedVariant?.label);
   const productBrand = getProductBrand(product);
-  const availabilityToConfirm = Boolean(product.availabilityToConfirm);
-  const isQuote = selectedPrice === 0 || Boolean(product.isQuote);
+  const availabilityToConfirm = Boolean(selectedVariant?.availabilityToConfirm ?? product.availabilityToConfirm);
+  const availabilityLabel = selectedVariant?.otherPackagingAvailable ? 'Autre conditionnement en stock' : 'Disponibilité à confirmer';
+  const isQuote = selectedPrice === 0 || Boolean(product.isQuote && product.variants.length === 1);
   const volumeConfig = getActiveVolumeDiscountSettings();
 
   const promotion = getVariantPromotion(product, selectedVariant);
@@ -176,8 +182,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               </button>
             </h3>
             {productBrand && <p className="mt-1 text-[10px] font-semibold text-slate-600">Marque : <span className="text-slate-800">{productBrand}</span></p>}
-            {product.reference && <p className="mt-1 text-[10px] font-semibold text-emerald-800">Réf. {product.reference}</p>}
-            {availabilityToConfirm && <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-900"><AlertCircle className="h-3 w-3" />Disponibilité à confirmer</p>}
+            {(selectedVariant?.inventoryProductReference || product.reference) && <p className="mt-1 text-[10px] font-semibold text-emerald-800">Réf. {selectedVariant?.inventoryProductReference || product.reference}</p>}
+            {availabilityToConfirm && <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-900"><AlertCircle className="h-3 w-3" />{availabilityLabel}</p>}
 
             {product.variants.length > 1 ? (
               <label className="mt-2 block text-[10px] font-bold text-slate-600" onClick={event => event.stopPropagation()}>
@@ -190,7 +196,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 >
                   {product.variants.map((variant, index) => (
                     <option key={`${variant.label}-${index}`} value={index}>
-                      {variant.label} · {getEffectiveProductPrice(product, variant) > 0 ? `${getEffectiveProductPrice(product, variant).toLocaleString('fr-FR')} FCFA` : 'Sur devis'}
+                      {variant.label} · {getEffectiveProductPrice(product, variant) > 0 ? `${getEffectiveProductPrice(product, variant).toLocaleString('fr-FR')} FCFA` : 'Sur devis'}{variant.otherPackagingAvailable ? ' · autre format en stock' : variant.availabilityToConfirm ? ' · à confirmer' : ''}
                     </option>
                   ))}
                 </select>
@@ -361,7 +367,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 {availabilityToConfirm && (
                   <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] leading-relaxed text-amber-950">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                    <span><strong>Disponibilité à confirmer.</strong> Vous pouvez ajouter cet article et envoyer votre demande; l’équipe vous confirmera la disponibilité et le délai.</span>
+                    <span><strong>{selectedVariant?.otherPackagingAvailable ? 'Un autre conditionnement est en stock.' : 'Disponibilité à confirmer.'}</strong> {selectedVariant?.otherPackagingAvailable ? 'Le format choisi peut être demandé; l’équipe confirmera ce conditionnement.' : 'Vous pouvez ajouter cet article et envoyer votre demande; l’équipe vous confirmera la disponibilité et le délai.'}</span>
                   </div>
                 )}
               </section>
@@ -389,6 +395,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                           {getEffectiveProductPrice(product, v) > 0 ? `${getEffectiveProductPrice(product, v).toLocaleString('fr-FR')} FCFA` : 'Sur devis'}
                         </span>
                       </span>
+                      {(v.otherPackagingAvailable || v.availabilityToConfirm) && <span className="mt-1 block text-[10px] font-semibold text-amber-800">{v.otherPackagingAvailable ? 'Autre conditionnement en stock · ce format à confirmer' : 'Disponibilité à confirmer'}</span>}
                     </button>
                   ))}
                 </div>

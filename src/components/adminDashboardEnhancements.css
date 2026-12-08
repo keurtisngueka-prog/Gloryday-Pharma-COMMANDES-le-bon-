@@ -84,6 +84,13 @@
 }
 
 .admin-workspace-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
   padding: 0.55rem 0.35rem;
   color: #59675f;
   text-decoration: none;
@@ -409,8 +416,8 @@
   .admin-workspace-search { min-height: 2.45rem; flex: 1 1 10rem; }
   .admin-workspace-search input { font-size: 0.7rem; }
   .admin-workspace-topbar-actions { gap: 0.35rem; }
-  .admin-workspace-help,
   .admin-workspace-topbar-campaign span { display: none; }
+  .admin-workspace-help span { display: none; }
   .admin-workspace-topbar-campaign { min-width: 2.35rem; min-height: 2.35rem; padding: 0.45rem; }
   .admin-workspace-icon-button { min-width: 2.35rem; min-height: 2.35rem; }
   .admin-workspace-account-button { min-height: 2.35rem; padding-right: 0.2rem; }

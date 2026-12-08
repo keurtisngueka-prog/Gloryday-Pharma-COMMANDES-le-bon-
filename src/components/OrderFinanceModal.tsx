@@ -16,7 +16,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { Order, User, Courier, PaymentInstallment, InvoiceRecord, InvoiceLineItem, Product } from '../types';
-import { createShortInvoiceNumber, formatCollectionDueDate, getOrderCreditBalance, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
+import { formatCollectionDueDate, getOrderCreditBalance, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
 import { getOrderBillingTotal } from '../utils/orderFulfillment';
 import { normalizeCourierPhone } from '../utils/courierDirectory';
 import { logAuditEvent } from '../utils/auditLogger';
@@ -25,6 +25,7 @@ import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { api } from '../api';
 import { getInvoiceReadyLineItems, getInvoiceReadyTotal, getOrderDeliveredQuantity, getOrderRemainingQuantity } from '../utils/orderFulfillment';
 import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
+import { normalizeText } from '../utils/search';
 
 interface OrderFinanceModalProps {
   order: Order;
@@ -39,7 +40,7 @@ interface OrderFinanceModalProps {
   canManageLogistics: boolean;
   initialTab?: 'installments' | 'invoices' | 'delivery' | 'partial';
   onClose: () => void;
-  onUpdateOrder: (updated: Order) => Promise<void> | void;
+  onUpdateOrder: (updated: Order) => Promise<Order | void> | Order | void;
   onOrderUpdated: (updated: Order) => void;
 }
 
@@ -98,6 +99,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
   const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
   const [correctionReason, setCorrectionReason] = useState('');
   const [correctionLines, setCorrectionLines] = useState<InvoiceLineItem[]>([]);
+  const [correctionProductQueries, setCorrectionProductQueries] = useState<Record<number, string>>({});
   const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
   const [invoiceDownloadError, setInvoiceDownloadError] = useState('');
   const [downloadingDeliveryNote, setDownloadingDeliveryNote] = useState(false);
@@ -160,15 +162,15 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     request_equivalent: 'Demander une proposition d’article équivalent',
   };
 
-  const saveUpdatedOrder = async (updatedOrder: Order): Promise<boolean> => {
+  const saveUpdatedOrder = async (updatedOrder: Order): Promise<Order | null> => {
     setIsSaving(true);
     setSaveError('');
     try {
-      await onUpdateOrder(updatedOrder);
-      return true;
+      const savedOrder = await onUpdateOrder(updatedOrder);
+      return savedOrder || updatedOrder;
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'L’enregistrement a échoué. Réessayez.');
-      return false;
+      return null;
     } finally {
       setIsSaving(false);
     }
@@ -269,7 +271,6 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     invoiceSubmitLockRef.current = true;
     try {
     const isFacture = invoiceType === 'facture';
-    const num = createShortInvoiceNumber(invoiceType);
 
     const deliveryTrackingActive = (order.deliveryFulfillments || []).length > 0;
     const baseAmount = isFacture
@@ -289,7 +290,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       orderId: order.id,
       orderReference: order.reference,
       type: invoiceType,
-      number: num,
+      number: '',
       issueDate: new Date().toISOString().slice(0, 10),
       clientFacilityName: order.customer.invoiceName || order.customer.facilityName,
       tvaRate: taxAmounts.tvaRate,
@@ -309,7 +310,9 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       invoices: [...(order.invoices || []), newDoc]
     };
 
-    if (!await saveUpdatedOrder(updatedOrder)) return;
+    const savedOrder = await saveUpdatedOrder(updatedOrder);
+    if (!savedOrder) return;
+    const savedInvoice = savedOrder.invoices?.find((invoice) => invoice.id === newDoc.id) || newDoc;
     setIncludeStampOnInvoice(false);
 
     logAuditEvent(
@@ -317,7 +320,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       'export_donnees',
       'Facturation B2B',
       order.reference,
-      `Émission de ${invoiceType === 'facture' ? 'Facture' : 'Avoir'} ${num} (${taxAmounts.totalTTC.toLocaleString('fr-FR')} FCFA TTC)`
+      `Émission de ${invoiceType === 'facture' ? 'Facture' : 'Avoir'} ${savedInvoice.number} (${taxAmounts.totalTTC.toLocaleString('fr-FR')} FCFA TTC)`
     );
     } finally {
       invoiceSubmitLockRef.current = false;
@@ -328,6 +331,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     if (!canManageInvoiceCorrections || invoice.type !== 'facture' || !invoice.lineItems?.length || invoice.correctedByInvoiceId) return;
     setSaveError('');
     setCorrectionReason('');
+    setCorrectionProductQueries({});
     setCorrectionLines(invoice.lineItems.map((line) => ({ ...line })));
     setEditingInvoiceId(invoice.id);
   };
@@ -397,6 +401,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       setEditingInvoiceId(null);
       setCorrectionLines([]);
       setCorrectionReason('');
+      setCorrectionProductQueries({});
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'La facture n’a pas pu être corrigée. Réessayez.');
     } finally {
@@ -835,13 +840,28 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                     {correctionLines.map((line, index) => {
                       const selectedProduct = products.find((product) => product.id === line.productId);
                       const variants = selectedProduct?.variants || [];
+                      const productQuery = normalizeText(correctionProductQueries[index] || '');
+                      const matchingProducts = products
+                        .filter((product) => !productQuery || normalizeText([
+                          product.name,
+                          product.reference || '',
+                          product.brand || '',
+                          product.category,
+                          product.variants.map((variant) => variant.label).join(' '),
+                        ].join(' ')).includes(productQuery))
+                        .slice(0, 100);
+                      const correctionProductOptions = selectedProduct && !matchingProducts.some((product) => product.id === selectedProduct.id)
+                        ? [selectedProduct, ...matchingProducts]
+                        : matchingProducts;
                       return (
                         <div key={`${line.itemIndex}-${index}`} className="space-y-2 rounded-lg border border-emerald-100 bg-white p-2.5">
                           <div className="text-[10px] font-bold text-slate-500">Quantité livrée conservée : {line.quantity}</div>
-                          <label className="block text-[10px] font-bold text-slate-600">Produit
-                            <select value={line.productId} onChange={(event) => changeCorrectionProduct(index, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs">
+                          <label className="block text-[10px] font-bold text-slate-600">Rechercher le produit de remplacement
+                            <input type="search" value={correctionProductQueries[index] || ''} onChange={(event) => setCorrectionProductQueries((previous) => ({ ...previous, [index]: event.target.value }))} placeholder="Nom, référence, marque ou conditionnement…" autoComplete="off" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs" />
+                            <span className="mt-1 block font-normal text-slate-500">{matchingProducts.length} résultat(s). Choisissez ensuite le produit ci-dessous.</span>
+                            <select value={line.productId} onChange={(event) => { changeCorrectionProduct(index, event.target.value); setCorrectionProductQueries((previous) => ({ ...previous, [index]: '' })); }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs">
                               {!selectedProduct && <option value={line.productId}>{line.productName} · ancien produit</option>}
-                              {products.map((product) => <option key={product.id} value={product.id}>{product.reference ? `${product.reference} · ` : ''}{product.name}</option>)}
+                              {correctionProductOptions.map((product) => <option key={product.id} value={product.id}>{product.reference ? `${product.reference} · ` : ''}{product.name}</option>)}
                             </select>
                           </label>
                           <div className="grid grid-cols-2 gap-2">
@@ -871,7 +891,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                     return <div className="rounded-lg bg-white p-2 text-right text-[11px] text-slate-600">TVA 0 % : 0 FCFA · CSS 1 % : {taxes.cssAmount.toLocaleString('fr-FR')} FCFA <strong className="ml-2 text-sm text-emerald-900">Total : {taxes.totalTTC.toLocaleString('fr-FR')} FCFA</strong></div>;
                   })()}
                   <div className="flex gap-2">
-                    <button type="button" onClick={() => { setEditingInvoiceId(null); setCorrectionLines([]); setCorrectionReason(''); }} disabled={isSaving} className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">Annuler</button>
+                    <button type="button" onClick={() => { setEditingInvoiceId(null); setCorrectionLines([]); setCorrectionReason(''); setCorrectionProductQueries({}); }} disabled={isSaving} className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">Annuler</button>
                     <button type="submit" disabled={isSaving || !correctionReason.trim() || correctionLines.some((line) => !Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0)} className="flex-1 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50">{isSaving ? 'Enregistrement…' : 'Créer l’avoir et la facture corrigée'}</button>
                   </div>
                 </form>
@@ -911,7 +931,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                       onChange={(event) => setIncludeStampOnInvoice(event.target.checked)}
                       className="mt-0.5 accent-blue-700"
                     />
-                    <span><strong className="block">Inclure le cachet Gloryday sur le PDF</strong><span className="text-slate-500">Ce choix sera conservé pour cette facture.</span></span>
+                    <span><strong className="block">Inclure le cachet Gloryday sur le PDF</strong><span className="text-slate-500">Décoché : aucun cachet ni cadre de cachet ne sera imprimé.</span></span>
                   </label>
                 )}
 

@@ -1220,32 +1220,16 @@ export class SupabaseStorePersistence {
     return orders.find((order) => order.id === normalizedId) || null;
   }
 
-  async loadInvoiceNumbers(): Promise<string[]> {
-    const operation = this.queue.then(async () => {
-      const invoiceNumbers: string[] = [];
-      const pageSize = 500;
-      for (let offset = 0; ; offset += pageSize) {
-        const { data, error } = await this.client
-          .from('orders')
-          .select('id, app_data')
-          .order('id', { ascending: true })
-          .range(offset, offset + pageSize - 1);
-        assertNoError('lecture des numéros de documents existants', error);
-        const page = rows(data);
-        for (const row of page) {
-          const invoices = dataObject(row.app_data).invoices;
-          if (!Array.isArray(invoices)) continue;
-          for (const invoice of invoices) {
-            const number = String(dataObject(invoice).number || '').trim();
-            if (number) invoiceNumbers.push(number);
-          }
-        }
-        if (page.length < pageSize) break;
-      }
-      return invoiceNumbers;
+  async allocateInvoiceNumber(documentType: 'facture' | 'avoir', issueDate: string): Promise<string> {
+    const { data, error } = await this.client.rpc('app_allocate_invoice_number', {
+      p_document_type: documentType,
+      p_issue_date: issueDate,
     });
-    this.queue = operation.then(() => undefined, () => undefined);
-    return operation;
+    assertNoError('attribution du numéro de facture', error);
+    if (typeof data !== 'string' || !data.trim()) {
+      throw new Error('Supabase n’a pas renvoyé de numéro de facture.');
+    }
+    return data;
   }
 
   async upsertPushSubscription(userId: string, subscription: {
@@ -1612,14 +1596,14 @@ export class SupabaseStorePersistence {
     notifications: AppNotification[];
     staffLog?: StaffActivityLog;
     couriers?: Courier[];
-  }): Promise<void> {
+  }): Promise<Order> {
     const order = clone(input.order);
     const notifications = clone(input.notifications);
     const staffLog = input.staffLog ? clone(input.staffLog) : undefined;
     const couriers = input.couriers ? clone(input.couriers) : undefined;
     const operation = this.queue.then(async () => {
       if (!this.baseline) throw new Error('Supabase must be initialized before order finance can be saved.');
-      const { error } = await this.client.from('orders').update({
+      const { data, error } = await this.client.from('orders').update({
         estimated_total: Math.max(0, Math.trunc(numberOr(order.estimatedTotal))),
         delivery_fee: Math.max(0, Math.trunc(numberOr(order.deliveryFee ?? order.customer.deliveryFee))),
         delivery_estimated: order.deliveryEstimated || null,
@@ -1636,12 +1620,19 @@ export class SupabaseStorePersistence {
         courier_current_zone: order.courier?.currentZone || null,
         app_data: orderForDatabase(order),
         updated_at: new Date().toISOString(),
-      }).eq('id', order.id);
+      }).eq('id', order.id).select('app_data').single();
       assertNoError(`finance order save ${order.reference}`, error);
+      const persistedAppData = dataObject(data?.app_data);
+      const persistedOrder: Order = {
+        ...order,
+        invoices: Array.isArray(persistedAppData.invoices)
+          ? persistedAppData.invoices as Order['invoices']
+          : order.invoices,
+      };
 
       const sideEffectsStore: PersistentServerStore = {
         ...this.baseline,
-        orders: [order],
+        orders: [persistedOrder],
         notifications,
         staffLogs: staffLog ? [staffLog] : [],
         ...(couriers ? { couriers } : {}),
@@ -1653,16 +1644,17 @@ export class SupabaseStorePersistence {
       ]);
 
       const nextBaseline = clone(this.baseline);
-      nextBaseline.orders = mergeById(nextBaseline.orders || [], [order], (item) => item.id);
+      nextBaseline.orders = mergeById(nextBaseline.orders || [], [persistedOrder], (item) => item.id);
       if (notifications.length > 0) {
         nextBaseline.notifications = mergeById(nextBaseline.notifications || [], notifications, (item) => item.id);
       }
       if (staffLog) nextBaseline.staffLogs = mergeById(nextBaseline.staffLogs || [], [staffLog], (item) => item.id).slice(0, 500);
       if (couriers) nextBaseline.couriers = mergeCourierDirectories(couriers);
       this.baseline = nextBaseline;
+      return persistedOrder;
     });
-    this.queue = operation.catch(() => undefined);
-    await operation;
+    this.queue = operation.then(() => undefined, () => undefined);
+    return operation;
   }
 
   private async createOrderAtomicallyInQueue(

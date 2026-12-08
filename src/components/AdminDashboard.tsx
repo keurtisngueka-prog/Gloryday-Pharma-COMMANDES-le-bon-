@@ -225,6 +225,7 @@ interface AdminDashboardProps {
   currentUser: User;
   notifications?: AppNotification[];
   onOpenNotifications?: () => void;
+  onOpenHelpCenter?: () => void;
   onOpenAccountMenu?: () => void;
   onToggleTheme?: () => void;
   isDarkTheme?: boolean;
@@ -258,6 +259,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   currentUser,
   notifications = [],
   onOpenNotifications,
+  onOpenHelpCenter,
   onOpenAccountMenu,
   onToggleTheme,
   isDarkTheme = false,
@@ -728,6 +730,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onSearchChange={setSearchQuery}
         onSearchSubmit={submitWorkspaceSearch}
         onOpenNotifications={onOpenNotifications || (() => {})}
+        onOpenHelp={onOpenHelpCenter || (() => {})}
         onOpenQuickEntry={() => openCreateOrderModal('bon')}
         canCreateQuickEntry={hasPerm('orders_create_for_client')}
         onOpenAccountMenu={onOpenAccountMenu || (() => {})}
@@ -1994,16 +1997,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* Products & Real-Time Stock Sync Table */}
           <div className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-2xs">
             <div className="space-y-4 border-b border-slate-100 p-4 sm:p-5">
-              <div className="min-w-0">
-                <h3 className="font-black text-slate-900 text-sm sm:text-base">
-                  Produits & stock · {displayedProducts.length} produit(s)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Une fiche par produit ; les conditionnements, références et quantités restent regroupés. Le stock zéro n’empêche pas le client d’envoyer sa demande : l’équipe confirme la disponibilité.
-                </p>
-                <p className="mt-1 text-[10px] font-semibold text-emerald-800">
-                  Réception + ajoute les unités reçues au stock. Correction applique le solde compté et crée une trace.
-                </p>
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <h3 className="font-black text-slate-900 text-sm sm:text-base">
+                    Produits & stock · {displayedProducts.length} produit(s)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Une fiche par produit ; les conditionnements, références et quantités restent regroupés. Le stock zéro n’empêche pas le client d’envoyer sa demande : l’équipe confirme la disponibilité.
+                  </p>
+                  <p className="mt-1 text-[10px] font-semibold text-emerald-800">
+                    Réception + ajoute les unités reçues au stock. Correction applique le solde compté et crée une trace.
+                  </p>
+                </div>
+                {canManageCatalog && <button type="button" onClick={() => { setEditingProduct(null); setIsProductModalOpen(true); }} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2">
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Nouveau produit
+                </button>}
               </div>
               <div className="flex min-w-0 flex-col gap-2.5 xl:flex-row xl:items-center">
                 <div className="relative min-w-0 flex-1">

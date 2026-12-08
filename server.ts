@@ -20,6 +20,7 @@ import { FREE_DELIVERY_THRESHOLD_FCFA, getOrderPaidAmount, getOrderRemainingBala
 import { getInvoiceReadyLineItems, getOrderBillingTotal, getInvoiceReadyTotal } from './src/utils/orderFulfillment.js';
 import { inferProductBrand, inferProductManufacturer } from './src/utils/productBrandMetadata.js';
 import { getEffectiveProductPrice } from './src/utils/productPromotions.js';
+import { groupInventoryPackagingProducts } from './src/utils/catalogPackaging.js';
 import { calculateInvoiceTaxAmounts, INVOICE_TVA_RATE } from './src/utils/invoiceTax.js';
 import { ALL_CONFIGURABLE_PERMISSIONS, getDefaultStaffPermissions, normalizeStaffPermissions } from './src/permissions.js';
 import {
@@ -526,12 +527,13 @@ function getEffectiveProductStatus(product: Product): Product['status'] {
 
 function enrichProductWithStockState(product: Product): Product {
   const stock = getTrackedProductStock(product) ?? 0;
+  const status = getEffectiveProductStatus(product);
   return {
     ...product,
     quantityAvailable: stock,
     stockQuantity: stock,
     hasPhysicalStock: stock > 0 && product.status !== 'rupture',
-    status: getEffectiveProductStatus(product)
+    status
   };
 }
 
@@ -1319,12 +1321,19 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const user = await readSession(_req);
     const canViewStock = hasStockPermission(user, 'stock_view');
     const canViewStockCosts = hasStockPermission(user, 'stock_costs_view') || hasStockPermission(user, 'stock_costs_manage');
-    res.json(store.products.map((product) => {
-      const enriched = enrichProductWithStockState(product);
+    const stockAwareProducts = store.products.map(enrichProductWithStockState);
+    const customerCatalog = user?.role === 'client' || !user
+      ? groupInventoryPackagingProducts(stockAwareProducts)
+      : stockAwareProducts;
+    const visibleProducts = customerCatalog.map((product) => {
+      const enriched = product;
       const visibleProduct: Product = { ...enriched };
       if (!canViewStock) {
         // Expose only the customer-facing availability decision, never a stock count.
-        visibleProduct.availabilityToConfirm = enriched.status === 'rupture' || getTrackedProductStock(enriched) === 0;
+        const isGroupedFamily = enriched.variants.some((variant) => Boolean(variant.inventoryProductId));
+        visibleProduct.availabilityToConfirm = isGroupedFamily
+          ? Boolean(enriched.availabilityToConfirm)
+          : (getTrackedProductStock(enriched) ?? 0) === 0;
         visibleProduct.status = 'disponible';
         delete visibleProduct.alertThreshold;
         delete visibleProduct.lowStockAlertThreshold;
@@ -1337,7 +1346,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         delete visibleProduct.purchasePriceVerified;
       }
       return visibleProduct;
-    }));
+    });
+    res.json(visibleProducts);
   }));
 
   app.post('/api/products/media-upload-url', asyncHandler(async (req, res) => {
@@ -6542,12 +6552,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
   app.patch('/api/orders/:id/finance', asyncHandler(async (req, res) => {
     const user = (req as AuthenticatedRequest).authenticatedUser!;
-    let persistedInvoiceNumbers: string[] | undefined;
     if (persistence) {
-      const [freshOrder, invoiceNumbers] = await Promise.all([
-        persistence.loadOrderById(req.params.id),
-        Array.isArray(req.body?.invoices) || req.body?.invoiceCorrection ? persistence.loadInvoiceNumbers() : Promise.resolve(undefined),
-      ]);
+      const freshOrder = await persistence.loadOrderById(req.params.id);
       if (!freshOrder) {
         res.status(404).json({ error: 'Commande introuvable.' });
         return;
@@ -6555,7 +6561,6 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       const existingOrderIndex = store.orders.findIndex((item) => item.id === freshOrder.id);
       if (existingOrderIndex >= 0) store.orders[existingOrderIndex] = freshOrder;
       else store.orders.unshift(freshOrder);
-      persistedInvoiceNumbers = invoiceNumbers;
     }
 
     const idx = store.orders.findIndex(order => order.id === req.params.id || order.reference === req.params.id);
@@ -6566,6 +6571,26 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
     const order = store.orders[idx];
     const body = req.body || {};
+    const locallyAllocatedInvoiceNumbers = new Set<string>();
+    const allocateDocumentNumber = async (type: 'facture' | 'avoir', issueDate: string): Promise<string> => {
+      if (persistence) return persistence.allocateInvoiceNumber(type, issueDate);
+      const prefix = type === 'facture' ? 'F' : 'A';
+      const shortYear = issueDate.slice(2, 4);
+      const matcher = new RegExp(`^${prefix}${shortYear}-([0-9]{3,})$`);
+      const used = new Set(locallyAllocatedInvoiceNumbers);
+      for (const savedOrder of store.orders) {
+        for (const invoice of savedOrder.invoices || []) used.add(invoice.number);
+      }
+      const maxSequence = Array.from(used).reduce((maximum, number) => Math.max(maximum, Number(matcher.exec(number)?.[1] || 0)), 0);
+      let sequence = maxSequence + 1;
+      let number = `${prefix}${shortYear}-${String(sequence).padStart(3, '0')}`;
+      while (used.has(number)) {
+        sequence += 1;
+        number = `${prefix}${shortYear}-${String(sequence).padStart(3, '0')}`;
+      }
+      locallyAllocatedInvoiceNumbers.add(number);
+      return number;
+    };
     const hasPermission = (permission: StaffPermission) => user.role === 'Super-Admin' || user.permissions?.includes(permission) === true;
     const previousCollectionDueDate = order.collectionDueDate;
     const previousCourier = order.courier;
@@ -6697,25 +6722,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         res.status(409).json({ error: 'La limite de documents de cette commande est atteinte.' });
         return;
       }
-      const documentYear = String(new Date().getFullYear()).slice(-2);
-      const invoiceNumbers = new Set(persistedInvoiceNumbers || store.orders.flatMap((saved) => (saved.invoices || []).map((invoice) => invoice.number)));
-      let creditNumber = '';
-      let replacementNumber = '';
-      let numberAttempts = 0;
-      do {
-        const token = BigInt(`0x${randomUUID().replace(/-/g, '')}`).toString(36).slice(0, 8).toUpperCase();
-        creditNumber = `AV-${documentYear}-${token}`;
-        replacementNumber = `FAC-${documentYear}-${token}`;
-        numberAttempts += 1;
-      } while ((invoiceNumbers.has(creditNumber) || invoiceNumbers.has(replacementNumber)) && numberAttempts < 10);
-      if (invoiceNumbers.has(creditNumber) || invoiceNumbers.has(replacementNumber)) {
-        res.status(409).json({ error: 'Aucun numéro de facture disponible pour enregistrer cette correction.' });
-        return;
-      }
-
       const now = new Date();
       const timestamp = now.toISOString();
       const issueDate = timestamp.slice(0, 10);
+      const creditNumber = await allocateDocumentNumber('avoir', issueDate);
+      const replacementNumber = await allocateDocumentNumber('facture', issueDate);
       const correctionGroupId = correctionId;
       const creditId = `DOC-${randomUUID()}`;
       const replacementId = `DOC-${randomUUID()}`;
@@ -6791,7 +6802,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       });
       try {
         if (persistence) {
-          await persistence.persistOrderFinance({ order, notifications: [clientNotification], staffLog });
+          const savedOrder = await persistence.persistOrderFinance({ order, notifications: [clientNotification], staffLog });
+          order.invoices = savedOrder.invoices;
           if (!process.env.VERCEL) saveStoreLocal(store);
         } else {
           saveStoreLocal(store);
@@ -6845,7 +6857,6 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     }
 
     const invoiceIds = new Set<string>();
-    const invoiceNumbers = new Set(persistedInvoiceNumbers || store.orders.flatMap(item => (item.invoices || []).map(invoice => invoice.number)));
     const newInvoices: InvoiceRecord[] = [];
     for (const raw of invoices) {
       if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id.trim() || invoiceIds.has(raw.id)) {
@@ -6856,7 +6867,6 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       if (currentInvoices.some(invoice => invoice.id === raw.id)) continue;
 
       const type = raw.type === 'facture' || raw.type === 'avoir' ? raw.type : null;
-      const number = typeof raw.number === 'string' ? raw.number.trim().slice(0, 100) : '';
       const issueDate = typeof raw.issueDate === 'string' ? raw.issueDate : '';
       const requestedTvaRate = Number(raw.tvaRate);
       const reason = typeof raw.reason === 'string' ? raw.reason.trim().slice(0, 500) : undefined;
@@ -6864,16 +6874,12 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         res.status(400).json({ error: 'Le choix du cachet sur le document est invalide.' });
         return;
       }
-      const numberMatchesType = type === 'facture'
-        ? /^(?:FAC-\d{4}-[A-Z0-9-]+|FAC-\d{2}-(?:[A-Z0-9]{8}|[A-Z0-9]{12}))$/.test(number)
-        : /^(?:AVOIR-\d{4}-[A-Z0-9-]+|AV-\d{2}-(?:[A-Z0-9]{8}|[A-Z0-9]{12}))$/.test(number);
-      if (!type || !numberMatchesType || invoiceNumbers.has(number) ||
+      if (!type ||
           !/^\d{4}-\d{2}-\d{2}$/.test(issueDate) || !Number.isFinite(Date.parse(issueDate)) ||
           !Number.isFinite(requestedTvaRate) || requestedTvaRate !== INVOICE_TVA_RATE || (type === 'avoir' && !reason)) {
         res.status(400).json({ error: 'Les informations de la facture ou de l’avoir sont invalides.' });
         return;
       }
-      invoiceNumbers.add(number);
       const deliveryTracked = (order.deliveryFulfillments || []).length > 0;
       const startsDeliveryTracking = submittedFulfillments.some((fulfillment: any) =>
         typeof fulfillment?.id === 'string' && !(order.deliveryFulfillments || []).some((saved) => saved.id === fulfillment.id)
@@ -6909,6 +6915,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       const invoiceTaxes = type === 'facture'
         ? calculateInvoiceTaxAmounts(baseAmount)
         : { totalHT: baseAmount, tvaRate: 0, tvaAmount: 0, cssRate: 0, cssAmount: 0, totalTTC: baseAmount };
+      const number = await allocateDocumentNumber(type, issueDate);
       newInvoices.push({
         id: raw.id.slice(0, 120),
         orderId: order.id,
@@ -7307,12 +7314,13 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       store.notifications.unshift(clientFinanceNotification);
     }
     if (persistence) {
-      await persistence.persistOrderFinance({
+      const savedOrder = await persistence.persistOrderFinance({
         order,
         notifications: clientFinanceNotification ? [clientFinanceNotification] : [],
         staffLog: financeLog,
         couriers: body.courier !== undefined ? store.couriers : undefined,
       });
+      order.invoices = savedOrder.invoices;
       if (!process.env.VERCEL) saveStoreLocal(store);
     } else {
       saveStoreLocal(store);

@@ -38,6 +38,8 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
   // Selected variant per product: productId -> variantLabel
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
 
+  const getVariantKey = (variant: ProductVariant) => variant.inventoryProductId || variant.label;
+
 
   // Quick category filters targeted to hospital departments
   const quickFilters = [
@@ -51,18 +53,18 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
 
   // Helper to get chosen variant for a product
   const getProductVariant = (product: Product): ProductVariant => {
-    const chosenLabel = selectedVariants[product.id];
-    if (chosenLabel) {
-      const found = product.variants.find(v => v.label === chosenLabel);
+    const chosenKey = selectedVariants[product.id];
+    if (chosenKey) {
+      const found = product.variants.find(v => getVariantKey(v) === chosenKey);
       if (found) return found;
     }
-    return product.variants[0];
+    return product.variants.find(variant => !variant.availabilityToConfirm) || product.variants[0];
   };
 
-  const getItemKey = (productId: string, variantLabel: string) => `${productId}___${variantLabel}`;
+  const getItemKey = (productId: string, variant: ProductVariant) => `${productId}___${getVariantKey(variant)}`;
 
   const setItemQuantity = (product: Product, variant: ProductVariant, qty: number) => {
-    const key = getItemKey(product.id, variant.label);
+    const key = getItemKey(product.id, variant);
     const validQty = Math.max(0, Math.min(9999, isNaN(qty) ? 0 : qty));
     setQuantities(prev => ({
       ...prev,
@@ -89,7 +91,9 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
         const matchesCat = product.category.toLowerCase().includes(q);
         const matchesSubcat = (product.subcategory || '').toLowerCase().includes(q);
         const matchesRef = (product.id || '').toLowerCase().includes(q);
-        const matchesVariants = product.variants.some(v => v.label.toLowerCase().includes(q));
+        const matchesVariants = product.variants.some(v =>
+          `${v.label} ${v.inventoryProductName || ''} ${v.inventoryProductReference || ''}`.toLowerCase().includes(q)
+        );
         if (!matchesName && !matchesBrand && !matchesReference && !matchesCat && !matchesSubcat && !matchesRef && !matchesVariants) {
           return false;
         }
@@ -115,7 +119,7 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
     
     products.forEach(p => {
       p.variants.forEach(v => {
-        const key = getItemKey(p.id, v.label);
+        const key = getItemKey(p.id, v);
         const qty = quantities[key] || 0;
         if (qty > 0) {
           entries.push({
@@ -143,39 +147,39 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
       products.forEach(p => {
         const name = p.name.toLowerCase();
         if (name.includes('gant') && name.includes('chirurgicaux')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 20;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 20;
         } else if (name.includes('compresse') && name.includes('stérile')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 30;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 30;
         } else if (name.includes('bétadine') || name.includes('antiseptique') || name.includes('povidone')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 5;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 5;
         } else if (name.includes('blouse') || name.includes('charlotte') || name.includes('masque')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 15;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 15;
         }
       });
     } else if (presetType === 'perfusion') {
       products.forEach(p => {
         const name = p.name.toLowerCase();
         if (name.includes('perfuseur')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 40;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 40;
         } else if (name.includes('cathéter') || name.includes('cathlon')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 30;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 30;
         } else if (name.includes('robinet') || name.includes('3 voies')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 20;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 20;
         } else if (name.includes('sparadrap') || name.includes('pansement')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 10;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 10;
         }
       });
     } else if (presetType === 'urgence') {
       products.forEach(p => {
         const name = p.name.toLowerCase();
         if (name.includes('seringue')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 50;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 50;
         } else if (name.includes('gant') && name.includes('latex')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 25;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 25;
         } else if (name.includes('tdr') || name.includes('paludisme')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 10;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 10;
         } else if (name.includes('aiguille')) {
-          newQty[getItemKey(p.id, p.variants[0]?.label || '')] = 30;
+          if (p.variants[0]) newQty[getItemKey(p.id, p.variants[0])] = 30;
         }
       });
     }
@@ -328,10 +332,10 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
       <div className="space-y-2.5 px-1 py-1 lg:hidden">
         {filteredProducts.map((product) => {
           const currentVariant = getProductVariant(product);
-          const key = getItemKey(product.id, currentVariant.label);
+          const key = getItemKey(product.id, currentVariant);
           const qty = quantities[key] || 0;
           const subtotal = currentVariant.price * qty;
-          const otherSelections = product.variants.filter(variant => variant.label !== currentVariant.label && (quantities[getItemKey(product.id, variant.label)] || 0) > 0);
+          const otherSelections = product.variants.filter(variant => getVariantKey(variant) !== getVariantKey(currentVariant) && (quantities[getItemKey(product.id, variant)] || 0) > 0);
           return (
             <article key={product.id} className={`min-w-0 overflow-hidden rounded-2xl border bg-white p-3 shadow-xs ${qty > 0 ? 'border-emerald-300 ring-1 ring-emerald-100' : 'border-slate-200'}`}>
               <div className="flex min-w-0 items-center gap-2.5">
@@ -351,10 +355,10 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
 
               <div className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-slate-100 pt-2.5">
                 <label className="min-w-0 text-[10px] font-bold text-slate-600">Conditionnement
-                  {product.variants.length > 1 ? <select value={currentVariant.label} onChange={event => handleVariantChange(product, event.target.value)} className="mt-1 block min-h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-800 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-100">
+                  {product.variants.length > 1 ? <select value={getVariantKey(currentVariant)} onChange={event => handleVariantChange(product, event.target.value)} className="mt-1 block min-h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-800 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-100">
                     {product.variants.map(variant => {
-                      const selectedQty = quantities[getItemKey(product.id, variant.label)] || 0;
-                      return <option key={variant.label} value={variant.label}>{variant.label}{selectedQty ? ` · ${selectedQty} au panier` : ''}</option>;
+                      const selectedQty = quantities[getItemKey(product.id, variant)] || 0;
+                      return <option key={getVariantKey(variant)} value={getVariantKey(variant)}>{variant.label}{variant.otherPackagingAvailable ? ' · autre format en stock' : variant.availabilityToConfirm ? ' · à confirmer' : ''}{selectedQty ? ` · ${selectedQty} au panier` : ''}</option>;
                     })}
                   </select> : <span className="mt-1 block min-h-10 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-[11px] font-semibold text-slate-800">{currentVariant.label || 'Standard'}</span>}
                 </label>
@@ -373,7 +377,7 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
                   <strong className="ml-1 min-w-0 truncate text-right text-[10px] tabular-nums text-emerald-800">{currentVariant.price > 0 ? `${subtotal.toLocaleString('fr-FR')} F` : qty > 0 ? 'Sur devis' : '—'}</strong>
                 </div>
               </div>
-              {otherSelections.length > 0 && <div className="mt-2 border-t border-slate-100 pt-2 text-[9px] leading-relaxed text-slate-500">Autres conditionnements déjà sélectionnés : {otherSelections.map(variant => `${variant.label} ×${quantities[getItemKey(product.id, variant.label)]}`).join(' · ')}. Choisissez-les dans le menu pour ajuster leurs quantités.</div>}
+              {otherSelections.length > 0 && <div className="mt-2 border-t border-slate-100 pt-2 text-[9px] leading-relaxed text-slate-500">Autres conditionnements déjà sélectionnés : {otherSelections.map(variant => `${variant.label} ×${quantities[getItemKey(product.id, variant)]}`).join(' · ')}. Choisissez-les dans le menu pour ajuster leurs quantités.</div>}
             </article>
           );
         })}
@@ -411,7 +415,7 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
               ) : (
                 filteredProducts.map((product) => {
                   const currentVariant = getProductVariant(product);
-                  const key = getItemKey(product.id, currentVariant.label);
+                  const key = getItemKey(product.id, currentVariant);
                   const qty = quantities[key] || 0;
                   const rowSubtotal = currentVariant.price * qty;
                   const isSelected = qty > 0;

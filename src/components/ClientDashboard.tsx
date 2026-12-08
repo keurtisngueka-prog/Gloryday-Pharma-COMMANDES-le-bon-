@@ -61,6 +61,7 @@ interface ClientDashboardProps {
   onTrackDelivery?: (order: Order) => void;
   onProfileUpdated?: (user: User) => void;
   onOpenNotifications?: () => void;
+  onOpenHelp?: () => void;
   onOpenClientMenu?: () => void;
   profileModalOpen?: boolean;
   onProfileModalOpenChange?: (isOpen: boolean) => void;
@@ -285,6 +286,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   onTrackDelivery,
   onProfileUpdated,
   onOpenNotifications,
+  onOpenHelp,
   onOpenClientMenu,
   profileModalOpen,
   onProfileModalOpenChange,
@@ -870,15 +872,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 <button type="button" onClick={openProfileModal} className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20">
                   <UserRound className="h-4 w-4" /> Mon profil
                 </button>
-                <a
-                  href="https://wa.me/24177003004"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-shine px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0"
+                <button
+                  type="button"
+                  onClick={onOpenHelp}
+                  className="btn-shine border-0 px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4 text-white" />
-                  <span>Support Gloryday 24/24</span>
-                </a>
+                  <span>Aide &amp; contact</span>
+                </button>
               </>
             )}
             {currentUser?.role === 'client' && (

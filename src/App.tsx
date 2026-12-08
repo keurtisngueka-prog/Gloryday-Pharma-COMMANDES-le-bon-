@@ -54,6 +54,7 @@ import { AppSidebar } from './components/AppSidebar';
 import { ProductCard } from './components/ProductCard';
 import { PWAInstallBanner, OfflineIndicator } from './components/PWAInstallBanner';
 import { RestrictedAccessView } from './components/RestrictedAccessView';
+import { HelpCenterModal } from './components/HelpCenterModal';
 
 const AuthModal = React.lazy(() => import('./components/AuthModal').then(module => ({ default: module.AuthModal })));
 const DeliveryTrackingModal = React.lazy(() => import('./components/DeliveryTrackingModal').then(module => ({ default: module.DeliveryTrackingModal })));
@@ -225,6 +226,7 @@ const getTabFromHash = (): AppTab => {
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>(() => getTabFromHash());
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isHelpCenterOpen, setIsHelpCenterOpen] = useState(false);
 
   // Core Data
   const [products, setProducts] = useState<Product[]>([]);
@@ -840,9 +842,10 @@ export default function App() {
 
   // Cart Operations
   const handleAddToCart = (product: Product, variant: ProductVariant, quantity: number) => {
+    const inventoryProductId = variant.inventoryProductId || product.id;
     setCartItems(prev => {
       const existingIndex = prev.findIndex(
-        it => it.productId === product.id && it.variant === variant.label
+        it => it.productId === inventoryProductId && it.variant === variant.label
       );
       if (existingIndex > -1) {
         const copy = [...prev];
@@ -851,14 +854,16 @@ export default function App() {
       } else {
         const cleanQty = Math.min(9999, Math.max(1, quantity));
         const newItem: CartItem = {
-          productId: product.id,
+          productId: inventoryProductId,
+          productReference: variant.inventoryProductReference || product.reference,
           productName: product.name,
           category: product.category,
           variant: variant.label,
           price: variant.price,
           quantity: cleanQty,
-          isQuote: variant.price === 0 || Boolean(product.isQuote),
-          availabilityToConfirm: product.availabilityToConfirm
+          isQuote: variant.price === 0 || Boolean(product.isQuote && product.variants.length === 1),
+          availabilityToConfirm: variant.availabilityToConfirm ?? product.availabilityToConfirm,
+          otherPackagingAvailable: variant.otherPackagingAvailable
         };
         return [...prev, newItem];
       }
@@ -868,12 +873,16 @@ export default function App() {
   const handleAddPackToCart = (pack: Pack) => {
     const resolvedItems = pack.items.map(item => {
       const foundProduct = products.find(product => item.productId && product.id === item.productId)
-        || products.find(product => product.name === item.productName);
-      const foundVariant = item.variant
+        || products.find(product => item.productId && product.variants.some(variant => variant.inventoryProductId === item.productId))
+        || products.find(product => product.name === item.productName || product.variants.some(variant => variant.inventoryProductName === item.productName));
+      const foundVariant = item.productId
+        ? foundProduct?.variants.find(variant => variant.inventoryProductId === item.productId)
+        : undefined;
+      const selectedVariant = foundVariant || (item.variant
         ? foundProduct?.variants.find(variant => variant.label === item.variant)
-        : foundProduct?.variants[0];
-      return foundProduct && foundVariant && Number.isSafeInteger(item.quantity) && item.quantity > 0
-        ? { product: foundProduct, variant: foundVariant, quantity: item.quantity }
+        : foundProduct?.variants[0]);
+      return foundProduct && selectedVariant && Number.isSafeInteger(item.quantity) && item.quantity > 0
+        ? { product: foundProduct, variant: selectedVariant, quantity: item.quantity }
         : null;
     });
 
@@ -920,22 +929,25 @@ export default function App() {
     setCartItems(prev => {
       let copy = [...prev];
       itemsToAdd.forEach(({ product, variant, quantity }) => {
+        const inventoryProductId = variant.inventoryProductId || product.id;
         const existingIndex = copy.findIndex(
-          it => it.productId === product.id && it.variant === variant.label
+          it => it.productId === inventoryProductId && it.variant === variant.label
         );
         if (existingIndex > -1) {
           copy[existingIndex].quantity = Math.min(9999, copy[existingIndex].quantity + quantity);
         } else {
           const cleanQty = Math.min(9999, Math.max(1, quantity));
           copy.push({
-            productId: product.id,
+            productId: inventoryProductId,
+            productReference: variant.inventoryProductReference || product.reference,
             productName: product.name,
             category: product.category,
             variant: variant.label,
             price: variant.price,
             quantity: cleanQty,
-            isQuote: variant.price === 0 || Boolean(product.isQuote),
-            availabilityToConfirm: product.availabilityToConfirm
+            isQuote: variant.price === 0 || Boolean(product.isQuote && product.variants.length === 1),
+            availabilityToConfirm: variant.availabilityToConfirm ?? product.availabilityToConfirm,
+            otherPackagingAvailable: variant.otherPackagingAvailable
           });
         }
       });
@@ -958,18 +970,23 @@ export default function App() {
   const handleReorder = (order: Order) => {
     const newCartItems: CartItem[] = [];
     order.items.forEach(it => {
-      const currentProd = products.find(p => p.id === it.productId || p.name === it.productName);
+      const currentProd = products.find(p => p.id === it.productId || p.variants.some(variant => variant.inventoryProductId === it.productId))
+        || products.find(p => p.name === it.productName || p.variants.some(variant => variant.inventoryProductName === it.productName));
       if (currentProd) {
-        const currentVariant = currentProd.variants.find(v => v.label === it.variant) || currentProd.variants[0];
+        const currentVariant = currentProd.variants.find(v => v.inventoryProductId === it.productId)
+          || currentProd.variants.find(v => v.label === it.variant)
+          || currentProd.variants[0];
         newCartItems.push({
-          productId: currentProd.id,
+          productId: currentVariant?.inventoryProductId || currentProd.id,
+          productReference: currentVariant?.inventoryProductReference || currentProd.reference,
           productName: currentProd.name,
           category: currentProd.category,
           variant: currentVariant ? currentVariant.label : it.variant,
           price: currentVariant ? currentVariant.price : it.price,
           quantity: it.quantity,
           isQuote: currentVariant ? currentVariant.price === 0 : it.isQuote,
-          availabilityToConfirm: currentProd.availabilityToConfirm
+          availabilityToConfirm: currentVariant?.availabilityToConfirm ?? currentProd.availabilityToConfirm,
+          otherPackagingAvailable: currentVariant?.otherPackagingAvailable
         });
       }
     });
@@ -1182,10 +1199,11 @@ export default function App() {
     if (!previousOrder || !sameValue(previousOrder.partialDeliveryNotes, updatedOrder.partialDeliveryNotes)) patch.partialDeliveryNotes = updatedOrder.partialDeliveryNotes || '';
     if (!previousOrder || !sameValue(previousOrder.deliveryFulfillments || [], updatedOrder.deliveryFulfillments || [])) patch.deliveryFulfillments = updatedOrder.deliveryFulfillments || [];
     if (!previousOrder || !sameValue(previousOrder.clientRemainderRequests || [], updatedOrder.clientRemainderRequests || [])) patch.clientRemainderRequests = updatedOrder.clientRemainderRequests || [];
-    if (Object.keys(patch).length === 0) return;
+    if (Object.keys(patch).length === 0) return updatedOrder;
     const savedOrder = await api.updateOrderFinance(updatedOrder.id, patch);
     setOrders(prev => prev.map(order => order.id === savedOrder.id ? savedOrder : order));
     setActiveFinanceOrder(current => current?.id === savedOrder.id ? savedOrder : current);
+    return savedOrder;
   };
 
   const handleAdminCreatePack = async (packData: Omit<Pack, 'id'>) => {
@@ -1234,21 +1252,23 @@ export default function App() {
 
   // Cart counts
   const currentCartItems = useMemo(() => cartItems.map(item => {
-    const product = products.find(candidate => candidate.id === item.productId)
-      || products.find(candidate => candidate.name === item.productName);
-    const variant = product?.variants.find(candidate => candidate.label === item.variant)
+    const product = products.find(candidate => candidate.id === item.productId || candidate.variants.some(variant => variant.inventoryProductId === item.productId))
+      || products.find(candidate => candidate.name === item.productName || candidate.variants.some(variant => variant.inventoryProductName === item.productName));
+    const variant = product?.variants.find(candidate => candidate.inventoryProductId === item.productId)
+      || product?.variants.find(candidate => candidate.label === item.variant)
       || product?.variants[0];
     if (!product || !variant) return item;
 
     const price = getEffectiveProductPrice(product, variant);
     return {
       ...item,
-      productReference: product.reference || item.productReference,
+      productReference: variant.inventoryProductReference || product.reference || item.productReference,
       productName: product.name,
       category: product.category,
       price,
-      isQuote: price === 0 || Boolean(product.isQuote),
-      availabilityToConfirm: product.availabilityToConfirm
+      isQuote: price === 0 || Boolean(product.isQuote && product.variants.length === 1),
+      availabilityToConfirm: variant.availabilityToConfirm ?? product.availabilityToConfirm,
+      otherPackagingAvailable: variant.otherPackagingAvailable
     };
   }), [cartItems, products]);
 
@@ -1279,7 +1299,7 @@ export default function App() {
     }
     if (onlySelected) {
       const selectedIds = new Set(cartItems.map(it => it.productId));
-      result = result.filter(p => selectedIds.has(p.id));
+      result = result.filter(p => selectedIds.has(p.id) || p.variants.some(variant => variant.inventoryProductId && selectedIds.has(variant.inventoryProductId)));
     }
     if (onlyPromotions || priceRange === 'promotions') {
       result = result.filter(isProductPromoted);
@@ -1336,6 +1356,7 @@ export default function App() {
         cartCount={cartCount}
         onLogout={handleLogout}
         onOpenAuth={() => setIsAuthModalOpen(true)}
+        onOpenHelpCenter={() => setIsHelpCenterOpen(true)}
         onOpenCreateProduct={() => setIsGlobalProductModalOpen(true)}
         onOpenDraftsModal={() => setIsDraftsModalOpen(true)}
         onOpenClientProfile={(section = 'overview') => {
@@ -1462,6 +1483,7 @@ export default function App() {
               <ClientDashboard
                 orders={orders}
                 currentUser={currentUser}
+                onOpenHelp={() => setIsHelpCenterOpen(true)}
                 onOpenNotifications={() => setIsNotificationModalOpen(true)}
                 onOpenClientMenu={() => setIsSidebarOpen(true)}
                 profileModalOpen={isClientProfileModalOpen}
@@ -1505,6 +1527,7 @@ export default function App() {
                     onVerifyMobilePayment={handleAdminVerifyMobilePayment}
                     onOrderCreated={handleAdminOrderCreated}
                     onOpenNotifications={() => setIsNotificationModalOpen(true)}
+                    onOpenHelpCenter={() => setIsHelpCenterOpen(true)}
                     onOpenAccountMenu={() => setIsSidebarOpen(true)}
                     onToggleTheme={() => setIsDarkTheme(theme => !theme)}
                     isDarkTheme={isDarkTheme}
@@ -1814,7 +1837,8 @@ export default function App() {
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5 sm:gap-4">
                     {filteredProducts.map((prod) => {
-                      const cartItem = cartItems.find(it => it.productId === prod.id);
+                      const cartItemsForProduct = cartItems.filter(it => it.productId === prod.id || prod.variants.some(variant => variant.inventoryProductId === it.productId));
+                      const cartQuantityForProduct = cartItemsForProduct.reduce((total, item) => total + item.quantity, 0);
                       const promoted = !prod.isQuote
                         && prod.variants.some(variant => variant.price > 0)
                         && isProductPromoted(prod);
@@ -1828,8 +1852,8 @@ export default function App() {
                           <ProductCard
                             product={prod}
                             onAddToCart={handleAddToCart}
-                            isInCart={Boolean(cartItem)}
-                            cartQuantity={cartItem?.quantity || 0}
+                            isInCart={cartItemsForProduct.length > 0}
+                            cartQuantity={cartQuantityForProduct}
                           />
                         </div>
                       );
@@ -2015,6 +2039,12 @@ export default function App() {
         />
       )}
       </React.Suspense>
+
+      <HelpCenterModal
+        isOpen={isHelpCenterOpen}
+        role={currentUser?.role ?? 'client'}
+        onClose={() => setIsHelpCenterOpen(false)}
+      />
 
       {/* Toast Notification Banner */}
       {notificationToast && (

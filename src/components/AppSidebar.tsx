@@ -44,6 +44,7 @@ interface AppSidebarProps {
   onOpenDraftsModal?: () => void;
   onOpenClientProfile?: (section?: 'overview' | 'facility' | 'contacts' | 'address' | 'security') => void;
   onOpenNotifications?: () => void;
+  onOpenHelpCenter?: () => void;
   onToggleTheme?: () => void;
   isDarkTheme?: boolean;
   draftsCount?: number;
@@ -62,6 +63,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   onLogoClick,
   onOpenClientProfile,
   onOpenNotifications,
+  onOpenHelpCenter,
   onToggleTheme,
   isDarkTheme = false
 }) => {
@@ -215,21 +217,22 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   <button type="button" onClick={() => { onClose(); onOpenClientProfile?.('security'); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
                     <span className="flex items-center gap-2.5"><ShieldCheck className="w-4 h-4 text-emerald-800" />Sécurité du compte</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                   </button>
-                  <a
-                    href="https://wa.me/24177003004"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-                  >
+                  <button type="button" onClick={() => { onClose(); onOpenHelpCenter?.(); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
                     <span className="flex items-center gap-2.5"><MessageCircle className="w-4 h-4 text-emerald-600" />Aide et contact</span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                  </a>
+                  </button>
                 </>
               ) : (
-                <button type="button" onClick={() => { onOpenAuth(); onClose(); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
-                  <span className="flex items-center gap-2.5"><UserCheck className="w-4 h-4 text-[#0d44e8]" />Se connecter pour ouvrir Mon espace</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                </button>
+                <>
+                  <button type="button" onClick={() => { onOpenAuth(); onClose(); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
+                    <span className="flex items-center gap-2.5"><UserCheck className="w-4 h-4 text-[#0d44e8]" />Se connecter pour ouvrir Mon espace</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                  <button type="button" onClick={() => { onClose(); onOpenHelpCenter?.(); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
+                    <span className="flex items-center gap-2.5"><MessageCircle className="w-4 h-4 text-emerald-600" />Aide et contact</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                </>
               )}
             </div>
           )}

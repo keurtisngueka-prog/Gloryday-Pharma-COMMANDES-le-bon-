@@ -426,7 +426,7 @@ export const CartView: React.FC<CartViewProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden shadow-2xs">
             {items.map((item, index) => {
               const calc = calculateItemVolumePrice(item.price, item.quantity, item.isQuote);
-              const product = products.find(candidate => candidate.id === item.productId);
+              const product = products.find(candidate => candidate.id === item.productId || candidate.variants.some(variant => variant.inventoryProductId === item.productId));
               return (
                 <div key={`${item.productId}-${item.variant}-${index}`} className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-3 p-3.5 sm:grid-cols-[52px_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:p-4">
                   <ProductImage
@@ -454,7 +454,7 @@ export const CartView: React.FC<CartViewProps> = ({
                     {item.availabilityToConfirm && (
                       <p className="mt-1 inline-flex items-start gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[10px] font-semibold leading-snug text-amber-900">
                         <span aria-hidden="true">!</span>
-                        Disponibilité à confirmer; votre demande reste possible.
+                        {item.otherPackagingAvailable ? 'Un autre conditionnement est en stock; l’équipe confirmera le format demandé. Votre demande reste possible.' : 'Disponibilité à confirmer; votre demande reste possible.'}
                       </p>
                     )}
                     <div className="mt-1 text-xs">

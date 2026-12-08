@@ -5,7 +5,8 @@ import { api } from '../api';
 import { NeighborhoodPicker } from './NeighborhoodPicker';
 import { downloadInvoiceProjectPdf } from '../utils/pdfGenerator';
 import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
-import { createShortInvoiceNumber } from '../utils/orderFinance';
+import { groupInventoryPackagingProducts } from '../utils/catalogPackaging';
+import { normalizeText } from '../utils/search';
 import { ProductImage } from './ProductImage';
 
 interface AdminCreateOrderModalProps {
@@ -49,6 +50,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
     .filter(client => client?.id && (client.hasAccount !== false || client.hasDirectoryRecord === true))
     .sort((a, b) => String(a.facilityName || '').localeCompare(String(b.facilityName || ''), 'fr')),
   [clients]);
+  const orderProducts = useMemo(() => groupInventoryPackagingProducts(products), [products]);
   const [clientId, setClientId] = useState('');
   const [clientSearch, setClientSearch] = useState('');
   const [productSearch, setProductSearch] = useState('');
@@ -71,14 +73,37 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const requestKey = useRef(createIdempotencyKey());
 
   const client = eligibleClients.find(candidate => candidate.id === clientId);
-  const product = products.find(candidate => candidate.id === selectedProductId);
-  const variant = product?.variants?.find(candidate => candidate.label === selectedVariant);
+  const product = orderProducts.find(candidate => candidate.id === selectedProductId);
+  const variant = product?.variants?.find(candidate => (candidate.inventoryProductId || candidate.label) === selectedVariant);
   const matchingClients = eligibleClients.filter(candidate =>
     [candidate.facilityName, candidate.contactName, candidate.phone, candidate.companyPhone, candidate.loginPhone, candidate.secondaryPhone]
       .some(value => String(value || '').toLocaleLowerCase('fr').includes(clientSearch.trim().toLocaleLowerCase('fr'))));
-  const productQuery = productSearch.trim().toLocaleLowerCase('fr');
-  const matchingProducts = productQuery.length < 2 ? [] : products.filter(candidate =>
-    `${candidate.name} ${candidate.category} ${candidate.reference || ''} ${candidate.id}`.toLocaleLowerCase('fr').includes(productQuery));
+  const productQuery = productSearch.trim();
+  const normalizedProductQuery = normalizeText(productQuery);
+  const indexedOrderProducts = useMemo(() => orderProducts.map(candidate => ({
+    candidate,
+    searchText: normalizeText([
+      candidate.name,
+      candidate.category,
+      candidate.reference || '',
+      candidate.id,
+      ...candidate.variants.flatMap(item => [item.label, item.inventoryProductName || '', item.inventoryProductReference || '']),
+    ].join(' ')),
+  })), [orderProducts]);
+  const matchingProducts = useMemo(() => {
+    if (normalizedProductQuery.length < 2) return [];
+    const queryParts = normalizedProductQuery.split(/\s+/).filter(Boolean);
+    return indexedOrderProducts
+      .map(row => ({
+        candidate: row.candidate,
+        score: queryParts.every(part => row.searchText.includes(part))
+          ? (row.searchText.startsWith(normalizedProductQuery) ? 2 : 1)
+          : 0,
+      }))
+      .filter(result => result.score > 0)
+      .sort((left, right) => right.score - left.score || left.candidate.name.localeCompare(right.candidate.name, 'fr'))
+      .map(result => result.candidate);
+  }, [indexedOrderProducts, normalizedProductQuery]);
   const previewSubtotal = lines.reduce((sum, line) => sum + (line.isQuote ? 0 : (Number(line.price) || 0) * line.quantity), 0);
   const previewCommercialDiscount = lines.reduce((sum, line) => sum + (line.isQuote ? 0 : Math.round((Number(line.price) || 0) * line.quantity * (Number(line.discountPercent) || 0) / 100)), 0);
   const hasUnknownPrice = lines.some(line => line.isQuote || line.price <= 0);
@@ -104,16 +129,16 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       return;
     }
     const nextLine: DraftLine = {
-      key: `${product.id}:${variant.label}`,
-      productId: product.id,
-      productReference: product.reference,
+      key: `${variant.inventoryProductId || product.id}:${variant.label}`,
+      productId: variant.inventoryProductId || product.id,
+      productReference: variant.inventoryProductReference || product.reference,
       productName: product.name,
       category: product.category,
       variant: variant.label,
       price: Number(variant.price) || 0,
       quantity: requestedQuantity,
       discountPercent: 0,
-      isQuote: Number(variant.price) <= 0 || Boolean(product.isQuote),
+      isQuote: Number(variant.price) <= 0 || Boolean(product.isQuote && product.variants.length === 1),
     };
     setLines(previous => {
       const existing = previous.findIndex(line => line.key === nextLine.key);
@@ -135,7 +160,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       orderId: order.id,
       orderReference: order.reference,
       type: 'facture',
-      number: createShortInvoiceNumber('facture'),
+      number: '',
       issueDate: todayInLibreville(),
       clientFacilityName: order.customer.invoiceName || order.customer.facilityName,
       tvaRate: taxAmounts.tvaRate,
@@ -147,11 +172,12 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       includeStamp: includeStampOnInvoice,
     };
     const saved = await api.updateOrderFinance(order.id, { invoices: [...(order.invoices || []), invoice] });
+    const savedInvoice = saved.invoices?.find((record) => record.id === invoice.id) || invoice;
     onOrderCreated(saved);
     setSuccessOrder(saved);
-    setSuccessInvoice(invoice);
+    setSuccessInvoice(savedInvoice);
     try {
-      await downloadInvoiceProjectPdf(saved, invoice);
+      await downloadInvoiceProjectPdf(saved, savedInvoice);
     } catch {
       setError('La facture est enregistrée, mais son téléchargement automatique a échoué. Utilisez le bouton de téléchargement ci-dessous.');
     }
@@ -292,7 +318,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                       />
                     </div>
                     {productPickerOpen && <div id="admin-create-order-product-results" role="listbox" className="absolute inset-x-0 top-full z-[120] mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
-                      {productQuery.length < 2 ? <p className="px-3 py-2 text-xs font-normal text-slate-500">Saisissez au moins 2 caractères pour rechercher.</p> : matchingProducts.length === 0 ? <p className="px-3 py-2 text-xs font-normal text-slate-500">Aucun produit correspondant.</p> : matchingProducts.slice(0, 30).map(item => <button key={item.id} type="button" role="option" aria-selected={item.id === selectedProductId} onClick={() => { setSelectedProductId(item.id); setProductSearch(item.name); setSelectedVariant(''); setProductPickerOpen(false); }} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-blue-50 focus:bg-blue-50 focus:outline-none">
+                      {normalizedProductQuery.length < 2 ? <p className="px-3 py-2 text-xs font-normal text-slate-500">Saisissez au moins 2 caractères pour rechercher.</p> : matchingProducts.length === 0 ? <p className="px-3 py-2 text-xs font-normal text-slate-500">Aucun produit correspondant.</p> : matchingProducts.slice(0, 30).map(item => <button key={item.id} type="button" role="option" aria-selected={item.id === selectedProductId} onClick={() => { setSelectedProductId(item.id); setProductSearch(item.name); setSelectedVariant(''); setProductPickerOpen(false); }} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-blue-50 focus:bg-blue-50 focus:outline-none">
                         <span className="block truncate text-xs font-semibold text-slate-800">{item.name}</span>
                         <span className="mt-0.5 block truncate text-[10px] font-normal text-slate-500">{item.reference ? `${item.reference} · ` : ''}{item.category} · {item.variants?.length || 0} conditionnement(s)</span>
                       </button>)}
@@ -303,7 +329,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                 <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_76px] gap-2 sm:grid-cols-[minmax(0,1fr)_110px_auto] sm:items-end">
                   <label className="min-w-0 text-[11px] font-bold text-slate-600">Conditionnement
                     <select disabled={!product} value={selectedVariant} onChange={event => setSelectedVariant(event.target.value)} className="mt-1 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-100">
-                      <option value="">Choisir</option>{(product?.variants || []).map(item => <option key={item.label} value={item.label}>{item.label} · {item.price > 0 ? formatMoney(item.price) : 'Sur devis'}</option>)}
+                      <option value="">Choisir</option>{(product?.variants || []).map(item => <option key={`${item.inventoryProductId || item.label}-${item.label}`} value={item.inventoryProductId || item.label}>{item.label} · {item.price > 0 ? formatMoney(item.price) : 'Sur devis'}{item.otherPackagingAvailable ? ' · autre format en stock' : item.availabilityToConfirm ? ' · à confirmer' : ''}</option>)}
                     </select>
                   </label>
                   <label className="text-[11px] font-bold text-slate-600">Qté<input type="number" min={1} max={10000} step={1} required value={quantity} onChange={event => setQuantity(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-2 text-sm" /></label>
@@ -360,7 +386,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
               </div>}
               {documentChoice === 'facture' && canManageInvoices && <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 text-[11px] text-slate-700">
                 <input type="checkbox" checked={includeStampOnInvoice} onChange={event => setIncludeStampOnInvoice(event.target.checked)} className="mt-0.5 accent-blue-700" />
-                <span><strong className="block">Inclure le cachet Gloryday sur le PDF</strong><span className="text-slate-500">Ce choix sera conservé pour cette facture.</span></span>
+                <span><strong className="block">Inclure le cachet Gloryday sur le PDF</strong><span className="text-slate-500">Décoché : aucun cachet ni cadre de cachet ne sera imprimé.</span></span>
               </label>}
             </fieldset>
 

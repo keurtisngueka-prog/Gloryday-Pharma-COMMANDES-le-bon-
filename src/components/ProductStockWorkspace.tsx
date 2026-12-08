@@ -70,12 +70,12 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
   ];
 
   return (
-    <div className="grid min-h-[34rem] grid-cols-1 2xl:grid-cols-[minmax(0,1.3fr)_minmax(22rem,0.8fr)]">
-      <div className={`${mobileDetailOpen ? 'hidden' : 'block'} min-w-0 border-b border-slate-100 2xl:block 2xl:border-b-0 2xl:border-r`}>
+    <div className="grid min-h-[34rem] grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(22rem,0.8fr)]">
+      <div className={`${mobileDetailOpen ? 'hidden' : 'block'} min-w-0 border-b border-slate-100 xl:block xl:border-b-0 xl:border-r`}>
         <div className="flex gap-2 overflow-x-auto border-b border-slate-100 px-3 py-3 sm:px-4" role="group" aria-label="Filtrer les produits">
           {filters.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={`min-h-10 shrink-0 rounded-full px-3 text-[11px] font-bold transition ${filter === item.id ? 'bg-emerald-800 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-emerald-50'}`}>{item.label}</button>)}
         </div>
-        <div className="hidden grid-cols-[minmax(12rem,1.2fr)_minmax(10rem,1fr)_5rem_7rem_6.25rem] gap-3 bg-slate-50 px-4 py-2.5 text-[9px] font-black uppercase tracking-wide text-slate-500 2xl:grid">
+        <div className="hidden grid-cols-[minmax(12rem,1.2fr)_minmax(10rem,1fr)_5rem_7rem_6.25rem] gap-3 bg-slate-50 px-4 py-2.5 text-[9px] font-black uppercase tracking-wide text-slate-500 xl:grid">
           <span>Produit · référence</span><span>Conditionnements</span><span>Stock</span><span>Prix</span><span>Disponibilité</span>
         </div>
         {filteredProducts.length ? (
@@ -92,7 +92,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                   type="button"
                   onClick={() => { setSelectedId(product.id); setMobileDetailOpen(true); }}
                   aria-pressed={isSelected}
-                  className={`grid w-full grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_auto] gap-x-3 gap-y-2 px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-700 sm:px-4 2xl:grid-cols-[minmax(12rem,1.2fr)_minmax(10rem,1fr)_5rem_7rem_6.25rem] 2xl:grid-rows-1 2xl:items-center 2xl:gap-3 ${isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'}`}
+                  className={`grid w-full grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_auto] gap-x-3 gap-y-2 px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-700 sm:px-4 xl:grid-cols-[minmax(12rem,1.2fr)_minmax(10rem,1fr)_5rem_7rem_6.25rem] xl:grid-rows-1 xl:items-center xl:gap-3 ${isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'}`}
                 >
                   <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5">
                     <ProductImage product={product} src={product.thumbnailUrl || product.image} className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 bg-white" />
@@ -101,7 +101,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                       <small className="block truncate text-[9px] text-slate-500">{product.brand || getProductBrand(product) || product.category} · {product.reference || 'Réf. à créer'}</small>
                     </span>
                   </span>
-                  <span className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 2xl:col-span-1 2xl:col-start-2 2xl:row-start-1">
+                  <span className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1">
                     {visibleVariants.map((variant, index) => (
                       <span key={`${variant.label}-${index}`} className={`max-w-full rounded-md border px-2 py-1 text-[9px] font-semibold leading-tight ${index === 0 ? 'border-emerald-100 bg-emerald-50 text-emerald-950' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
                         {variant.label}
@@ -109,9 +109,9 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                     ))}
                     {hiddenVariantCount > 0 && <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[9px] font-bold text-slate-600">+{hiddenVariantCount}</span>}
                   </span>
-                  <span className="col-start-1 row-start-3 text-[10px] font-black tabular-nums text-slate-900 2xl:col-start-3 2xl:row-start-1">{quantity} u.</span>
-                  <span className="col-start-2 row-start-3 justify-self-end text-[10px] font-black tabular-nums text-slate-900 2xl:col-start-4 2xl:row-start-1 2xl:justify-self-start">{firstPrice ? money(firstPrice) : 'Sur devis'}</span>
-                  <span className={`col-start-2 row-start-1 w-fit justify-self-end rounded-full px-2.5 py-1 text-[9px] font-black 2xl:col-start-5 2xl:row-start-1 2xl:justify-self-start ${quantity > 0 && product.status === 'disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
+                  <span className="col-start-1 row-start-3 text-[10px] font-black tabular-nums text-slate-900 xl:col-start-3 xl:row-start-1">{quantity} u.</span>
+                  <span className="col-start-2 row-start-3 justify-self-end text-[10px] font-black tabular-nums text-slate-900 xl:col-start-4 xl:row-start-1 xl:justify-self-start">{firstPrice ? money(firstPrice) : 'Sur devis'}</span>
+                  <span className={`col-start-2 row-start-1 w-fit justify-self-end rounded-full px-2.5 py-1 text-[9px] font-black xl:col-start-5 xl:row-start-1 xl:justify-self-start ${quantity > 0 && product.status === 'disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
                     {product.status === 'rupture' ? 'À vérifier' : quantity > 0 ? 'Disponible' : 'Stock zéro'}
                   </span>
                 </button>
@@ -126,7 +126,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
         <p className="px-4 py-3 text-[10px] text-slate-500">{filteredProducts.length} produit(s) affiché(s) · Le stock reste global au produit tant que le suivi par conditionnement n’est pas activé.</p>
       </div>
 
-      <aside className={`${mobileDetailOpen ? 'block' : 'hidden'} min-w-0 bg-slate-50/60 p-4 sm:p-5 2xl:block`} aria-label="Fiche produit sélectionnée">
+      <aside className={`${mobileDetailOpen ? 'block' : 'hidden'} min-w-0 bg-slate-50/60 p-4 sm:p-5 xl:block`} aria-label="Fiche produit sélectionnée">
         {!selected ? (
           <div className="grid min-h-64 place-items-center text-center text-xs text-slate-500">Choisissez un produit pour ouvrir sa fiche.</div>
         ) : (() => {
@@ -136,7 +136,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
             <div className="space-y-4">
               <header className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wide text-emerald-800"><button type="button" onClick={() => setMobileDetailOpen(false)} className="mr-1 inline-flex items-center gap-1 rounded-md py-1 pr-2 text-slate-600 2xl:hidden"><ArrowLeft className="h-3.5 w-3.5" />Liste</button>Fiche produit</p>
+                  <p className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wide text-emerald-800"><button type="button" onClick={() => setMobileDetailOpen(false)} className="mr-1 inline-flex items-center gap-1 rounded-md py-1 pr-2 text-slate-600 xl:hidden"><ArrowLeft className="h-3.5 w-3.5" />Liste</button>Fiche produit</p>
                   <h3 className="mt-1 text-sm font-black leading-snug text-slate-900">{selected.name}</h3>
                 </div>
                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-[9px] font-black ${selected.status === 'disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>{selected.status === 'disponible' ? 'En ligne' : 'À vérifier'}</span>

@@ -144,7 +144,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
                         )}
                         {item.availabilityToConfirm && (
                           <span className="mt-1 block rounded-md bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900">
-                            Disponibilité à confirmer par Gloryday avant préparation.
+                            {item.otherPackagingAvailable ? 'Un autre conditionnement est en stock; Gloryday confirmera le format demandé avant préparation.' : 'Disponibilité à confirmer par Gloryday avant préparation.'}
                           </span>
                         )}
                       </td>

@@ -27,6 +27,12 @@ export interface ProductVariant {
   price: number; // 0 means "Sur devis"
   originalPrice?: number;
   discountPercentage?: number;
+  /** Underlying inventory row when multiple package rows are grouped in the customer catalogue. */
+  inventoryProductId?: string;
+  inventoryProductName?: string;
+  inventoryProductReference?: string;
+  availabilityToConfirm?: boolean;
+  otherPackagingAvailable?: boolean;
 }
 
 export interface InventoryStockEntry {
@@ -121,6 +127,7 @@ export interface CartItem {
   quantity: number;
   isQuote: boolean;
   availabilityToConfirm?: boolean;
+  otherPackagingAvailable?: boolean;
   isDeferredStock?: boolean;
   discountPercent?: number;
   savings?: number;

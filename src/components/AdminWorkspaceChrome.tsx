@@ -5,6 +5,7 @@ import {
   Bell,
   CalendarDays,
   CheckCircle2,
+  CircleHelp,
   Megaphone,
   Menu,
   Moon,
@@ -25,6 +26,7 @@ interface AdminWorkspaceTopbarProps {
   onSearchChange: (value: string) => void;
   onSearchSubmit: () => void;
   onOpenNotifications: () => void;
+  onOpenHelp: () => void;
   onOpenNavigation?: () => void;
   navigationExpanded?: boolean;
   onOpenQuickEntry?: () => void;
@@ -45,6 +47,7 @@ export const AdminWorkspaceTopbar: React.FC<AdminWorkspaceTopbarProps> = ({
   onSearchChange,
   onSearchSubmit,
   onOpenNotifications,
+  onOpenHelp,
   onOpenNavigation,
   navigationExpanded = false,
   onOpenQuickEntry,
@@ -76,7 +79,7 @@ export const AdminWorkspaceTopbar: React.FC<AdminWorkspaceTopbarProps> = ({
     </form>
 
     <div className="admin-workspace-topbar-actions">
-      <a className="admin-workspace-help" href="https://wa.me/24177003004" target="_blank" rel="noreferrer">Aide</a>
+      <button type="button" className="admin-workspace-help" onClick={onOpenHelp} aria-label="Ouvrir le centre d’aide"><CircleHelp aria-hidden="true" className="h-4 w-4" /><span>Aide</span></button>
       {canCreateQuickEntry && onOpenQuickEntry && <button type="button" onClick={onOpenQuickEntry} className="admin-workspace-topbar-quick-entry"><Plus aria-hidden="true" className="h-4 w-4" /><span>Saisie rapide</span></button>}
       {canCreateCampaign && onCreateCampaign && <button type="button" onClick={onCreateCampaign} className="admin-workspace-topbar-campaign"><Megaphone aria-hidden="true" className="h-4 w-4" /><span>Campagne</span></button>}
       <button type="button" onClick={onRefresh} disabled={refreshing} aria-label="Actualiser les données" className="admin-workspace-icon-button">

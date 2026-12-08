@@ -65,7 +65,7 @@ export function scoreProductSearch(product: Product, query: string): number {
     { text: normalizeText(product.reference || ''), weight: 18 },
     { text: normalizeText(product.category), weight: 7 },
     { text: normalizeText(product.subcategory || ''), weight: 7 },
-    { text: normalizeText(product.variants.map(v => v.label).join(' ')), weight: 8 },
+    { text: normalizeText(product.variants.map(v => `${v.label} ${v.inventoryProductName || ''} ${v.inventoryProductReference || ''}`).join(' ')), weight: 12 },
     { text: normalizeText(product.description || ''), weight: 2 }
   ].map(field => ({ ...field, tokens: field.text.split(/\s+/).filter(Boolean) }));
 

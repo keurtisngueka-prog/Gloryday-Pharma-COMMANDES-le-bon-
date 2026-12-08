@@ -1,19 +1,6 @@
 import type { Order } from '../types';
 import { getOrderBillingTotal } from './orderFulfillment.js';
 
-export function createShortInvoiceNumber(type: 'facture' | 'avoir', date = new Date()): string {
-  const prefix = type === 'facture' ? 'FAC' : 'AV';
-  const year = String(date.getFullYear()).slice(-2);
-  const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const randomValues = new Uint8Array(8);
-  const hasSecureRandom = typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function';
-  if (hasSecureRandom) crypto.getRandomValues(randomValues);
-  const token = hasSecureRandom
-    ? Array.from(randomValues, (value) => alphabet[value % alphabet.length]).join('')
-    : Math.random().toString(36).slice(2, 10).padEnd(8, '0').toUpperCase();
-  return `${prefix}-${year}-${token}`;
-}
-
 export const FREE_DELIVERY_THRESHOLD_FCFA = 30_000;
 
 type FinanceOrder = Pick<Order, 'estimatedTotal' | 'isPaid' | 'amountPaid' | 'installments' | 'status'> &
