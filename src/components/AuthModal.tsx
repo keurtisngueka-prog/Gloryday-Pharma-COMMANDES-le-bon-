@@ -384,8 +384,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!adminIdentifier || !adminPassword) {
+    if (!adminIdentifier.trim() || !adminPassword) {
       setError('Veuillez renseigner votre identifiant et mot de passe administrateur.');
+      return;
+    }
+    if (!/^\d{4}$/.test(staffAccessCode)) {
+      setError('Saisissez le code équipe à 4 chiffres communiqué par la direction.');
       return;
     }
     try {
@@ -1269,10 +1273,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   placeholder="Code communiqué à l’équipe"
                   value={staffAccessCode}
                   onChange={(event) => setStaffAccessCode(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                  required
                   className="min-h-[3.25rem] w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 font-mono text-sm tracking-[0.4em] outline-none transition focus:border-[#176645] focus:ring-4 focus:ring-emerald-50"
                 />
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-                  Le code complète votre connexion ; il ne remplace pas vos droits et ne donne pas accès au Super-Admin.
+                  Pour un compte secrétaire ou employé, il faut l’identifiant attribué, le mot de passe et ce code. Le code ne remplace pas les droits du compte.
                 </p>
               </div>
 
