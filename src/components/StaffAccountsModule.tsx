@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useState } from 'react';
-import { ArrowLeft, Check, ChevronRight, Edit, LoaderCircle, Plus, Search, ShieldCheck, UserRoundX, Users, Activity, Clock } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Edit, Eye, EyeOff, LoaderCircle, Plus, Search, ShieldCheck, UserRoundX, Users, Activity, Clock } from 'lucide-react';
 import { api, type StaffAccountSummary, type StaffRole } from '../api';
 import { StaffPermission } from '../types';
 import { STAFF_PERMISSION_GROUPS, getDefaultStaffPermissions, normalizeStaffPermissions } from '../permissions';
@@ -81,6 +81,8 @@ export const StaffAccountsModule: React.FC = () => {
   const [form, setForm] = useState(EMPTY_FORM);
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordConfirmation, setShowPasswordConfirmation] = useState(false);
   const [editing, setEditing] = useState<StaffAccountSummary | null>(null);
   const [staffSearch, setStaffSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | StaffRole>('all');
@@ -115,6 +117,8 @@ export const StaffAccountsModule: React.FC = () => {
     setForm(EMPTY_FORM);
     setPassword('');
     setPasswordConfirmation('');
+    setShowPassword(false);
+    setShowPasswordConfirmation(false);
     setEditing(null);
   };
 
@@ -128,6 +132,8 @@ export const StaffAccountsModule: React.FC = () => {
     });
     setPassword('');
     setPasswordConfirmation('');
+    setShowPassword(false);
+    setShowPasswordConfirmation(false);
     setError('');
     setSuccess('');
   };
@@ -409,31 +415,41 @@ export const StaffAccountsModule: React.FC = () => {
 
           <label className="text-xs font-bold text-slate-700">
             {editing ? 'Nouveau mot de passe (facultatif)' : 'Mot de passe'}
-            <input
-              required={!editing}
-              minLength={8}
-              maxLength={85}
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="new-password"
-              placeholder={editing ? 'Laisser vide pour ne pas le changer' : '8 à 85 caractères'}
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-            />
+            <span className="relative mt-1.5 block">
+              <input
+                required={!editing}
+                minLength={8}
+                maxLength={85}
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="new-password"
+                placeholder={editing ? 'Laisser vide pour ne pas le changer' : '8 à 85 caractères'}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 pr-11 text-sm font-medium outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+              />
+              <button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'} aria-pressed={showPassword} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+              </button>
+            </span>
           </label>
           <label className="text-xs font-bold text-slate-700">
             Confirmer le mot de passe
-            <input
-              required={!editing || Boolean(password)}
-              minLength={8}
-              maxLength={85}
-              type="password"
-              value={passwordConfirmation}
-              onChange={(event) => setPasswordConfirmation(event.target.value)}
-              autoComplete="new-password"
-              placeholder={editing ? 'À remplir avec un nouveau mot de passe' : 'Saisir le même mot de passe'}
-              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-            />
+            <span className="relative mt-1.5 block">
+              <input
+                required={!editing || Boolean(password)}
+                minLength={8}
+                maxLength={85}
+                type={showPasswordConfirmation ? 'text' : 'password'}
+                value={passwordConfirmation}
+                onChange={(event) => setPasswordConfirmation(event.target.value)}
+                autoComplete="new-password"
+                placeholder={editing ? 'À remplir avec un nouveau mot de passe' : 'Saisir le même mot de passe'}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 pr-11 text-sm font-medium outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+              />
+              <button type="button" onClick={() => setShowPasswordConfirmation((visible) => !visible)} aria-label={showPasswordConfirmation ? 'Masquer la confirmation du mot de passe' : 'Afficher la confirmation du mot de passe'} aria-pressed={showPasswordConfirmation} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                {showPasswordConfirmation ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+              </button>
+            </span>
           </label>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <button disabled={saving} type="submit" className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer">

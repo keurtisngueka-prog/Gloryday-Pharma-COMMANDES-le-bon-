@@ -7,6 +7,7 @@ import {
   triggerPdfBlobDownload
 } from '../utils/pdfGenerator';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
+import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
 
 interface OrderPdfDocumentModalProps {
   order: Order;
@@ -29,6 +30,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
   onClose
 }) => {
   const [docMode, setDocMode] = useState<'order' | 'visa'>('order');
+  const [applyCss, setApplyCss] = useState(order.proformaCssApplied === true);
   const [downloadingOrder, setDownloadingOrder] = useState(false);
   const [downloadingVisa, setDownloadingVisa] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -47,14 +49,15 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
     0
   );
   const deliveryFee = Number(order.deliveryFee ?? order.customer.deliveryFee) || 0;
-  const orderTotal = Number(order.estimatedTotal) || itemsSubtotal + deliveryFee;
+  const cssAmount = applyCss ? calculateInvoiceTaxAmounts(itemsSubtotal).cssAmount : 0;
+  const orderTotal = (Number(order.estimatedTotal) || itemsSubtotal + deliveryFee) + cssAmount;
   const mobilePayment = order.mobilePayment || order.customer.mobilePayment;
 
   const handleDownloadOrderPdf = async () => {
     setPdfError(null);
     setDownloadingOrder(true);
     try {
-      await downloadOrderPdf(order, pdfDataUrl || order.pdfUrl);
+      await downloadOrderPdf(order, undefined, { applyCss });
     } catch (error) {
       console.error('Échec du téléchargement de la proforma PDF.', error);
       setPdfError('Le téléchargement du bon PDF a échoué. Réessayez dans un instant.');
@@ -120,6 +123,13 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                 Fiche Visas A4
               </button>
             </div>
+
+            {docMode === 'order' && (
+              <label className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] font-semibold text-emerald-900">
+                <input type="checkbox" checked={applyCss} onChange={(event) => setApplyCss(event.target.checked)} className="accent-emerald-700" />
+                CSS 1 % sur proforma
+              </label>
+            )}
 
             <button
               type="button"
@@ -264,9 +274,9 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                     <tr>
                       <th className="py-2.5 px-3">Article et variante</th>
                       <th className="py-2.5 px-3 text-center">Qté</th>
-                      <th className="py-2.5 px-3 text-right">Prix unit. (FCFA)</th>
-                      <th className="py-2.5 px-3 text-right">Remise (FCFA)</th>
-                      <th className="py-2.5 px-3 text-right">Total (FCFA)</th>
+                      <th className="py-2.5 px-3 text-right">Prix unit. (F CFA)</th>
+                      <th className="py-2.5 px-3 text-right">Remise (F CFA)</th>
+                      <th className="py-2.5 px-3 text-right">Total (F CFA)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -324,24 +334,25 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                 <div className="w-full sm:w-72 bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1.5 text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>Sous-total articles</span>
-                    <span className="font-semibold tabular-nums">{itemsSubtotal.toLocaleString('fr-FR')} FCFA</span>
+                    <span className="font-semibold tabular-nums">{itemsSubtotal.toLocaleString('fr-FR')} F CFA</span>
                   </div>
+                  {cssAmount > 0 && <div className="flex justify-between text-slate-600"><span>CSS 1 %</span><span className="font-semibold tabular-nums">{cssAmount.toLocaleString('fr-FR')} F CFA</span></div>}
                   {deliveryFee > 0 && (
                     <div className="flex justify-between text-slate-600">
                       <span>Livraison</span>
-                      <span className="font-semibold tabular-nums">{deliveryFee.toLocaleString('fr-FR')} FCFA</span>
+                      <span className="font-semibold tabular-nums">{deliveryFee.toLocaleString('fr-FR')} F CFA</span>
                     </div>
                   )}
                   {totalSavings > 0 && (
                     <>
                       <div className="flex justify-between text-emerald-700 font-bold">
                         <span>Remises incluses</span>
-                        <span className="tabular-nums">-{totalSavings.toLocaleString('fr-FR')} FCFA</span>
+                        <span className="tabular-nums">-{totalSavings.toLocaleString('fr-FR')} F CFA</span>
                       </div>
                       {Number(order.orderDiscountAmount) > 0 && (
                         <div className="flex justify-between pl-2 text-[10px] font-semibold text-emerald-700">
                           <span>Dont remise de commande</span>
-                          <span className="tabular-nums">-{Math.min(totalSavings, Number(order.orderDiscountAmount)).toLocaleString('fr-FR')} FCFA</span>
+                          <span className="tabular-nums">-{Math.min(totalSavings, Number(order.orderDiscountAmount)).toLocaleString('fr-FR')} F CFA</span>
                         </div>
                       )}
                     </>
@@ -349,7 +360,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                   <div className="pt-2 border-t border-slate-200 flex justify-between items-baseline">
                     <span className="font-black text-[#0d44e8] uppercase text-xs">Total Estimé</span>
                     <span className="text-base font-black text-slate-900 tabular-nums">
-                      {orderTotal.toLocaleString('fr-FR')} FCFA
+                      {orderTotal.toLocaleString('fr-FR')} F CFA
                     </span>
                   </div>
                 </div>

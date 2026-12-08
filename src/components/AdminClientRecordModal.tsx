@@ -3,6 +3,7 @@ import { Building2, LoaderCircle, X } from 'lucide-react';
 import type { ClientRecord, FacilityType } from '../types';
 import { api } from '../api';
 import { GabonLocationPicker } from './GabonLocationPicker';
+import { PhoneNumberInput } from './PhoneNumberInput';
 import { buildGabonDeliveryAddress, isGrandLibrevilleLocality } from '../data/gabonLocations';
 import { getNeighborhoodById } from '../data/librevilleZones';
 
@@ -13,7 +14,7 @@ interface AdminClientRecordModalProps {
   onSaved: () => void;
 }
 
-const facilityTypes: FacilityType[] = ['Clinique', 'Polyclinique', 'Hôpital', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
+const facilityTypes: FacilityType[] = ['CHU', 'Clinique', 'Clinique médicale', 'Polyclinique', 'Hôpital', 'Centre de santé', 'PMI', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
 
 export const AdminClientRecordModal: React.FC<AdminClientRecordModalProps> = ({ record, clients, onClose, onSaved }) => {
   const accountOptions = useMemo(() => clients
@@ -112,10 +113,10 @@ export const AdminClientRecordModal: React.FC<AdminClientRecordModalProps> = ({ 
               <input maxLength={120} value={directorName} onChange={(event) => setDirectorName(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium" />
             </label>
             <label className="text-xs font-bold text-slate-700">Téléphone de l’entreprise *
-              <input required maxLength={32} type="tel" value={companyPhone} onChange={(event) => setCompanyPhone(event.target.value)} placeholder="+241…" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium" />
+              <PhoneNumberInput id="client-record-company-phone" required value={companyPhone} onChange={setCompanyPhone} placeholder="77 00 30 04" className="mt-1 text-sm" />
             </label>
             <label className="text-xs font-bold text-slate-700">Téléphone secondaire
-              <input maxLength={32} type="tel" value={secondaryPhone} onChange={(event) => setSecondaryPhone(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium" />
+              <PhoneNumberInput id="client-record-secondary-phone" value={secondaryPhone} onChange={setSecondaryPhone} placeholder="Numéro secondaire" className="mt-1 text-sm" />
             </label>
             <div className="sm:col-span-2">
               <GabonLocationPicker

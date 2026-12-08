@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Edit3, Image as ImageIcon, Plus, SearchCheck, Truck } from 'lucide-react';
 import type { Product } from '../types';
 import { getProductBrand } from '../utils/productBrandMetadata';
+import { formatProductReference } from '../utils/productDisplay';
 import { ProductImage, hasKnownProductBrand } from './ProductImage';
 
 interface ProductStockWorkspaceProps {
@@ -98,7 +99,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                     <ProductImage product={product} src={product.thumbnailUrl || product.image} className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 bg-white" />
                     <span className="min-w-0">
                       <strong title={product.name} className="block whitespace-normal break-words text-[11px] font-black leading-snug text-slate-900">{product.name}</strong>
-                      <small className="block truncate text-[9px] text-slate-500">{product.brand || getProductBrand(product) || product.category} · {product.reference || 'Réf. à créer'}</small>
+                      <small className="block truncate text-[9px] text-slate-500">{product.brand || getProductBrand(product) || product.category} · {formatProductReference(product.reference) || 'Réf. à créer'}</small>
                     </span>
                   </span>
                   <span className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1">

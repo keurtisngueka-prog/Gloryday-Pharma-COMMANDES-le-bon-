@@ -19,9 +19,13 @@ interface ClientProfileModalProps {
 }
 
 const FACILITY_TYPES: FacilityType[] = [
+  'CHU',
   'Clinique',
+  'Clinique médicale',
   'Polyclinique',
   'Hôpital',
+  'Centre de santé',
+  'PMI',
   'Laboratoire',
   'Pharmacie',
   'Cabinet médical',

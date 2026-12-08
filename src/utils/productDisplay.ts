@@ -55,6 +55,13 @@ export function formatProductNameWithVariant(productName: unknown, variant: unkn
   return `${name} · ${selectedVariant}`;
 }
 
+/** Display Gloryday product references consistently without rewriting stored catalog data. */
+export function formatProductReference(reference: unknown): string {
+  const value = String(reference ?? '').trim();
+  const glorydayReference = /^GP[\s-]*(\d+)$/i.exec(value);
+  return glorydayReference ? `GP-${glorydayReference[1]}` : value;
+}
+
 function isStandardVariant(value: string): boolean {
   return value.toLocaleLowerCase('fr').replace(/[.!?]/g, '') === 'standard';
 }

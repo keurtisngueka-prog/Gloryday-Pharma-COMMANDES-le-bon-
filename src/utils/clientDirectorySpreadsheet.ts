@@ -27,7 +27,7 @@ export interface ClientDirectoryImportPreview {
 }
 
 const FACILITY_TYPES: FacilityType[] = [
-  'Clinique', 'Polyclinique', 'Hôpital', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'
+  'CHU', 'Clinique', 'Clinique médicale', 'Polyclinique', 'Hôpital', 'Centre de santé', 'PMI', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'
 ];
 
 const FIELD_ALIASES: Record<keyof ClientDirectoryImportRecord, string[]> = {
@@ -298,7 +298,7 @@ export async function downloadClientDirectoryTemplateXlsx(): Promise<void> {
     ['3. Garder les téléphones au format texte pour conserver le +241 et les zéros initiaux.'],
     ['4. Enregistrer en .xlsx, .xls ou .csv puis importer dans l’application.'],
     ['5. Limite : 500 clients par import. Les doublons sont signalés et ignorés; les lignes invalides doivent être corrigées.'],
-    ['Types acceptés : Clinique, Polyclinique, Hôpital, Laboratoire, Pharmacie, Cabinet médical, Autre.'],
+    ['Types acceptés : CHU, Clinique, Clinique médicale, Polyclinique, Hôpital, Centre de santé, PMI, Laboratoire, Pharmacie, Cabinet médical, Autre.'],
   ]);
   instructions['!cols'] = [{ wch: 115 }];
 

@@ -1017,7 +1017,7 @@ export default function App() {
     }
   };
 
-  const handleConfirmAndSubmitOrder = async () => {
+  const handleConfirmAndSubmitOrder = async (proformaCssApplied = false) => {
     if (!pendingCustomerInfo || cartItems.length === 0) return;
     if (!currentUser || currentUser.role !== 'client') {
       setIsAuthModalOpen(true);
@@ -1029,7 +1029,7 @@ export default function App() {
       setIsSubmittingOrder(true);
       // createOrder resolves only after the API has returned its saved order; PDF work starts after that confirmation.
       const idempotencyKey = await getOrderSubmissionKey(currentCartItems);
-      const newOrder = await api.createOrder(pendingCustomerInfo, currentCartItems, idempotencyKey);
+      const newOrder = await api.createOrder(pendingCustomerInfo, currentCartItems, idempotencyKey, proformaCssApplied);
       try {
         localStorage.setItem(getCartStorageKey(currentUser), JSON.stringify([]));
       } catch {
@@ -1900,7 +1900,7 @@ export default function App() {
         <OrderPreviewModal
           items={currentCartItems}
           customer={pendingCustomerInfo}
-          onConfirm={handleConfirmAndSubmitOrder}
+          onConfirm={(proformaCssApplied) => void handleConfirmAndSubmitOrder(proformaCssApplied)}
           onBackToEdit={() => setIsPreviewModalOpen(false)}
           isSubmitting={isSubmittingOrder}
         />

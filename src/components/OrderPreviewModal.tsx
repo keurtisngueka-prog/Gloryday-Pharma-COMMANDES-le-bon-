@@ -1,13 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { FileText, ArrowLeft, CheckCircle2, Building2, MapPin, Phone } from 'lucide-react';
 import { CartItem, CustomerInfo } from '../types';
 import { calculateCartVolumeSummary, calculateItemVolumePrice } from '../utils/volumeDiscount';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
+import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
 
 interface OrderPreviewModalProps {
   items: CartItem[];
   customer: CustomerInfo;
-  onConfirm: () => void;
+  onConfirm: (applyCss: boolean) => void;
   onBackToEdit: () => void;
   isSubmitting: boolean;
 }
@@ -19,10 +20,12 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
   onBackToEdit,
   isSubmitting
 }) => {
+  const [applyCss, setApplyCss] = useState(false);
   const quoteItems = items.filter(it => it.isQuote);
   const volumeSummary = calculateCartVolumeSummary(items);
   const deliveryFee = customer.deliveryFee || 0;
-  const grandTotal = volumeSummary.netTotal + deliveryFee;
+  const cssAmount = applyCss ? calculateInvoiceTaxAmounts(volumeSummary.netTotal).cssAmount : 0;
+  const grandTotal = volumeSummary.netTotal + cssAmount + deliveryFee;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
@@ -169,9 +172,13 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
             <div className="text-xs text-slate-500 space-y-0.5">
               <p>• Prix en FCFA hors taxes — Non soumis à la TVA (Sans TVA)</p>
               <p>• Validité de l'offre : 15 jours</p>
+              <label className="mt-2 flex max-w-md cursor-pointer items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-[11px] text-emerald-950">
+                <input type="checkbox" checked={applyCss} onChange={(event) => setApplyCss(event.target.checked)} className="mt-0.5 accent-emerald-700" />
+                <span><strong className="block">Appliquer la CSS de 1 % sur la proforma</strong><span className="font-normal text-emerald-800">Optionnelle; calculée sur les articles, hors frais de livraison. TVA : 0 % non appliquée.</span></span>
+              </label>
               {volumeSummary.totalSavings > 0 && (
                 <p className="text-emerald-700 font-bold">
-                  ✨ Remise volume appliquée : -{volumeSummary.totalSavings.toLocaleString('fr-FR')} FCFA
+                  ✨ Remise volume appliquée : -{volumeSummary.totalSavings.toLocaleString('fr-FR')} F CFA
                 </p>
               )}
             </div>
@@ -179,11 +186,12 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
               <span className="text-[10px] font-bold uppercase text-slate-400 block">{customer.deliveryFeePending ? 'Total provisoire · hors livraison' : 'Total net estimé'}</span>
               {customer.deliveryMode === 'livraison' && (
                 <span className="mb-0.5 block text-[10px] text-slate-500">
-                  Livraison : {customer.deliveryFeePending ? 'à confirmer' : `${deliveryFee.toLocaleString('fr-FR')} FCFA`}
+                  Livraison : {customer.deliveryFeePending ? 'à confirmer' : `${deliveryFee.toLocaleString('fr-FR')} F CFA`}
                 </span>
               )}
+              {applyCss && <span className="mb-0.5 block text-[10px] text-slate-600">CSS 1 % : {cssAmount.toLocaleString('fr-FR')} F CFA</span>}
               <span className="text-xl font-black text-slate-900 tabular-nums">
-                {grandTotal.toLocaleString('fr-FR')} FCFA
+                {grandTotal.toLocaleString('fr-FR')} F CFA
               </span>
             </div>
           </div>
@@ -207,7 +215,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={onConfirm}
+                onClick={() => onConfirm(applyCss)}
                 className="w-full sm:w-auto h-11 px-6 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer"
                 style={{
                   boxShadow: 'rgba(4, 24, 85, 0.28) 0px 2px 6px -1px, rgba(66, 174, 247, 0.48) 0px 6px 14px 0px inset'

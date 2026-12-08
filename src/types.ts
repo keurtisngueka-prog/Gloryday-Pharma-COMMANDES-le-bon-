@@ -1,9 +1,13 @@
 export type AppRole = 'client' | 'Super-Admin' | 'Admin simple' | 'Commercial' | 'Gestionnaire Catalogue' | 'Logistique' | 'Secrétaire';
 
 export type FacilityType = 
+  | 'CHU'
   | 'Clinique' 
+  | 'Clinique médicale'
   | 'Polyclinique' 
   | 'Hôpital' 
+  | 'Centre de santé'
+  | 'PMI'
   | 'Laboratoire' 
   | 'Pharmacie' 
   | 'Cabinet médical' 
@@ -129,6 +133,10 @@ export interface CartItem {
   availabilityToConfirm?: boolean;
   otherPackagingAvailable?: boolean;
   isDeferredStock?: boolean;
+  /** Stock count and shortage snapshot captured when an order could not be fully reserved. */
+  stockAvailableAtOrder?: number;
+  stockRequestedAtOrder?: number;
+  stockShortfallAtOrder?: number;
   discountPercent?: number;
   savings?: number;
 }
@@ -197,6 +205,10 @@ export interface OrderItem {
   isDeferredStock?: boolean;
   /** Quantity removed from available stock when the order was created. */
   stockReservedQuantity?: number;
+  /** Stock count and shortage snapshot captured when an order could not be fully reserved. */
+  stockAvailableAtOrder?: number;
+  stockRequestedAtOrder?: number;
+  stockShortfallAtOrder?: number;
   discountPercent?: number;
   savings?: number;
   /** Share of an order-wide discount distributed across this line. */
@@ -280,6 +292,8 @@ export interface InvoiceLineItem {
   savings?: number;
   discountPercent?: number;
   isQuote?: boolean;
+  /** Product added as part of a traceable invoice correction; it does not alter order stock. */
+  isAddedToInvoice?: boolean;
 }
 
 export type DeliveryStage = 'preparation' | 'picked_up' | 'in_transit' | 'delivered';
@@ -357,6 +371,7 @@ export interface InvoiceRecord {
   number: string;
   issueDate: string;
   clientFacilityName: string;
+  customerOrderNumber?: string;
   tvaRate: number;
   tvaAmount: number;
   /** CSS rate and amount are stored separately from TVA. */
@@ -449,6 +464,8 @@ export interface Order {
   customer: CustomerInfo;
   items: OrderItem[];
   estimatedTotal: number;
+  /** Optional 1% CSS line shown on the proforma; final invoices calculate tax independently. */
+  proformaCssApplied?: boolean;
   orderDiscountAmount?: number;
   orderDiscountType?: 'percent' | 'amount';
   orderDiscountValue?: number;

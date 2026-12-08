@@ -2084,7 +2084,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                     : deliveredQuantity > 0
                                       ? 'Remise partielle'
                                       : item.isDeferredStock
-                                        ? 'Réapprovisionnement à confirmer'
+                                        ? 'Confirmation en cours'
                                         : 'En préparation';
                                 return (
                                   <div key={`${order.id}-line-${itemIndex}`} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -2104,7 +2104,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                         {nextPendingDelivery
                                           ? <>Prochaine remise prévue : <strong>{nextPendingDelivery}</strong></>
                                           : item.isDeferredStock
-                                            ? 'Date de réapprovisionnement à confirmer par Gloryday Pharma.'
+                                            ? 'Gloryday Pharma confirme les modalités et vous informera ici de la suite de votre commande.'
                                             : 'La date de remise du reliquat sera affichée dès qu’elle sera confirmée.'}
                                       </p>
                                     )}

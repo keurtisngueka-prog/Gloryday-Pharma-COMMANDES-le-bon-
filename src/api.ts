@@ -665,11 +665,11 @@ export const api = {
     return result.updatedIds;
   },
 
-  async createOrder(customer: Order['customer'], items: CartItem[], idempotencyKey: string): Promise<Order> {
+  async createOrder(customer: Order['customer'], items: CartItem[], idempotencyKey: string, proformaCssApplied = false): Promise<Order> {
     try {
       return await request<Order>('/api/orders', {
         method: 'POST',
-        body: JSON.stringify({ customer, items, idempotencyKey })
+        body: JSON.stringify({ customer, items, idempotencyKey, proformaCssApplied })
       });
     } catch (error) {
       const requestStatus = (error as Error & { status?: number }).status;
@@ -828,6 +828,8 @@ export const api = {
     correctionId: string;
     invoiceId: string;
     reason: string;
+    issueDate: string;
+    customerOrderNumber?: string;
     lineItems: InvoiceLineItem[];
   }): Promise<Order> {
     return request<Order>(`/api/orders/${encodeURIComponent(orderId)}/finance`, {

@@ -693,9 +693,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onChange={(e: any) => setFacilityType(e.target.value)}
                     className="w-full p-2 rounded-xl border border-slate-300 font-semibold bg-white text-xs"
                   >
+                    <option value="CHU">CHU</option>
                     <option value="Clinique">Clinique</option>
+                    <option value="Clinique médicale">Clinique médicale</option>
                     <option value="Polyclinique">Polyclinique</option>
                     <option value="Hôpital">Hôpital</option>
+                    <option value="Centre de santé">Centre de santé</option>
+                    <option value="PMI">PMI</option>
                     <option value="Laboratoire">Laboratoire</option>
                     <option value="Pharmacie">Pharmacie</option>
                     <option value="Cabinet médical">Cabinet médical</option>
@@ -991,9 +995,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   onChange={(e: any) => setFacilityType(e.target.value)}
                   className="w-full p-2 rounded-xl border border-slate-300 font-semibold"
                 >
+                  <option value="CHU">CHU</option>
                   <option value="Clinique">Clinique</option>
+                  <option value="Clinique médicale">Clinique médicale</option>
                   <option value="Polyclinique">Polyclinique</option>
                   <option value="Hôpital">Hôpital</option>
+                  <option value="Centre de santé">Centre de santé</option>
+                  <option value="PMI">PMI</option>
                   <option value="Laboratoire">Laboratoire d'analyses</option>
                   <option value="Pharmacie">Pharmacie</option>
                   <option value="Cabinet médical">Cabinet médical</option>

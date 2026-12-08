@@ -2950,7 +2950,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       updatedUser.secondaryPhone = secondaryPhone || undefined;
     }
     if (has('facilityType')) {
-      const allowedFacilityTypes: FacilityType[] = ['Clinique', 'Polyclinique', 'Hôpital', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
+      const allowedFacilityTypes: FacilityType[] = ['CHU', 'Clinique', 'Clinique médicale', 'Polyclinique', 'Hôpital', 'Centre de santé', 'PMI', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
       if (!allowedFacilityTypes.includes(body.facilityType as FacilityType)) {
         res.status(400).json({ error: 'Le type d’établissement sélectionné est invalide.' });
         return;
@@ -3523,6 +3523,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const hasInvoiceAccess = user.role === 'Super-Admin' || Boolean(user.permissions?.some(permission => [
       'orders_finance_view', 'orders_finance_manage', 'orders_invoice_correct',
     ].includes(permission)));
+    const hasStockDetailsAccess = hasStockPermission(user, 'stock_view');
     return {
       ...order,
       estimatedTotal: canViewOrderFinancials(user) || hasCollectionAccess ? order.estimatedTotal : undefined,
@@ -3538,16 +3539,36 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       orderDiscountUpdatedAt: hasLineAmountAccess ? order.orderDiscountUpdatedAt : undefined,
       orderDiscountUpdatedBy: hasLineAmountAccess ? order.orderDiscountUpdatedBy : undefined,
       collectionDueDate: hasCollectionAccess ? order.collectionDueDate : undefined,
-      items: order.items.map(({ price, total, discountPercent, savings, orderDiscountShare, ...item }) => ({
+      items: order.items.map(({ price, total, discountPercent, savings, orderDiscountShare, stockAvailableAtOrder, stockRequestedAtOrder, stockShortfallAtOrder, stockReservedQuantity, ...item }) => ({
         ...item,
         price: hasLineAmountAccess ? price : 0,
         total: hasLineAmountAccess ? total : 0,
         ...(hasLineAmountAccess && discountPercent !== undefined ? { discountPercent } : {}),
         ...(hasLineAmountAccess && savings !== undefined ? { savings } : {}),
         ...(hasLineAmountAccess && orderDiscountShare !== undefined ? { orderDiscountShare } : {}),
+        ...(hasStockDetailsAccess ? {
+          ...(stockAvailableAtOrder !== undefined ? { stockAvailableAtOrder } : {}),
+          ...(stockRequestedAtOrder !== undefined ? { stockRequestedAtOrder } : {}),
+          ...(stockShortfallAtOrder !== undefined ? { stockShortfallAtOrder } : {}),
+          ...(stockReservedQuantity !== undefined ? { stockReservedQuantity } : {}),
+        } : {}),
       })),
     } as Order;
   };
+
+  // Inventory snapshots are internal fulfillment data. Never expose them in
+  // client order responses, even when the client can see their own quantities.
+  const redactOrderForClient = (order: Order): Order => ({
+    ...order,
+    items: order.items.map((item) => {
+      const safeItem = { ...item };
+      delete safeItem.stockAvailableAtOrder;
+      delete safeItem.stockRequestedAtOrder;
+      delete safeItem.stockShortfallAtOrder;
+      delete safeItem.stockReservedQuantity;
+      return safeItem;
+    }),
+  });
 
   app.get('/api/prospects', asyncHandler(async (_req, res) => {
     const prospects = [...(store.prospects || [])].sort((left, right) => {
@@ -3816,7 +3837,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
     const clean = (value: unknown, maxLength: number) =>
       typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, maxLength) : '';
-    const allowedFacilityTypes: FacilityType[] = ['Clinique', 'Polyclinique', 'Hôpital', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
+    const allowedFacilityTypes: FacilityType[] = ['CHU', 'Clinique', 'Clinique médicale', 'Polyclinique', 'Hôpital', 'Centre de santé', 'PMI', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
     const prepared: Array<Omit<ClientRecord, 'id' | 'createdAt' | 'updatedAt' | 'linkedUserId'>> = [];
 
     for (let index = 0; index < rawRecords.length; index++) {
@@ -3906,7 +3927,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const facilityName = clean(body.facilityName, 120);
     const companyPhone = clean(body.companyPhone, 32);
     const normalizedCompanyPhone = normalizePhone(companyPhone);
-    const allowedFacilityTypes: FacilityType[] = ['Clinique', 'Polyclinique', 'Hôpital', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
+    const allowedFacilityTypes: FacilityType[] = ['CHU', 'Clinique', 'Clinique médicale', 'Polyclinique', 'Hôpital', 'Centre de santé', 'PMI', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
     const facilityType = allowedFacilityTypes.includes(body.facilityType as FacilityType)
       ? body.facilityType as FacilityType
       : 'Clinique';
@@ -3965,7 +3986,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const clean = (value: unknown, maxLength: number) =>
       typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, maxLength) : '';
-    const allowedFacilityTypes: FacilityType[] = ['Clinique', 'Polyclinique', 'Hôpital', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
+    const allowedFacilityTypes: FacilityType[] = ['CHU', 'Clinique', 'Clinique médicale', 'Polyclinique', 'Hôpital', 'Centre de santé', 'PMI', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
     if (Object.prototype.hasOwnProperty.call(body, 'facilityName')) {
       const facilityName = clean(body.facilityName, 120);
       if (!facilityName) {
@@ -4665,7 +4686,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     if (user.role !== 'Super-Admin' && user.role !== 'client') {
       visibleOrders = visibleOrders.map(order => redactOrderFinancialFields(order, user));
     }
-    res.json(visibleOrders);
+    res.json(user.role === 'client' ? visibleOrders.map(redactOrderForClient) : visibleOrders);
   }));
 
   app.post('/api/orders/:id/remainder-choice', asyncHandler(async (req, res) => {
@@ -4769,7 +4790,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       sendPushNotifications(adminUserIds, clientChoiceNotification.title || 'Choix client', clientChoiceNotification.message, '/#admin'),
       `choix client pour la commande ${order.reference}`
     );
-    res.json(order);
+    res.json(redactOrderForClient(order));
   }));
 
   app.post('/api/orders/:id/change-requests', asyncHandler(async (req, res) => {
@@ -4880,7 +4901,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     if (persistence) await persistence.persistOrderFinance({ order, notifications: staffNotifications, staffLog });
     else saveStoreLocal(store);
     scheduleBackgroundTask(sendPushNotifications(staffUserIds, title, staffMessage, '/#admin'), `demande client ${order.reference}`);
-    res.json(order);
+    res.json(redactOrderForClient(order));
   }));
 
   app.patch('/api/orders/:id/change-requests/:requestId', asyncHandler(async (req, res) => {
@@ -5055,7 +5076,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     if (persistence) await persistence.persistOrderFinance({ order, notifications: staffNotifications, staffLog });
     else saveStoreLocal(store);
     scheduleBackgroundTask(sendPushNotifications(staffUserIds, title, staffMessage, '/#admin'), `réponse client ${order.reference}`);
-    res.json(order);
+    res.json(redactOrderForClient(order));
   }));
 
   app.post('/api/orders', asyncHandler(async (req, res) => {
@@ -5105,6 +5126,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     } : undefined);
     const clientRecordId = clientRecord?.id || clientProfile?.structureId || account?.user.id;
     const customerInput = req.body?.customer || {};
+    if (req.body?.proformaCssApplied !== undefined && typeof req.body.proformaCssApplied !== 'boolean') {
+      res.status(400).json({ error: 'Le choix d’application de la CSS sur la proforma est invalide.' });
+      return;
+    }
+    const proformaCssApplied = req.body?.proformaCssApplied === true;
     const requestedItems = req.body?.items;
     if (!clientProfile || (isStaffOrderCreation && !clientRecordId) || !Array.isArray(requestedItems) || requestedItems.length === 0 || requestedItems.length > 100) {
       res.status(400).json({ error: 'Informations client et articles requis.' });
@@ -5122,7 +5148,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         (order.clientRecordId === clientRecordId || order.userId === clientProfile.id) && order.idempotencyKey === idempotencyKey
       );
       if (existingOrder) {
-        res.status(200).json(existingOrder);
+        res.status(200).json(user.role === 'client' ? redactOrderForClient(existingOrder) : existingOrder);
         return;
       }
     }
@@ -5193,8 +5219,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       if (availableQuantity < requestedQuantity) {
         // Automatic conversion to quote / proforma request when stock is 0 or insufficient
         for (const item of items) {
-          if (item.productId === productId) {
+          if (item.productId === productId && !item.isQuote && item.price > 0) {
             item.isDeferredStock = true;
+            item.stockAvailableAtOrder = availableQuantity;
+            item.stockRequestedAtOrder = requestedQuantity;
+            item.stockShortfallAtOrder = requestedQuantity - availableQuantity;
           }
         }
         // A deferred line never reserves physical stock, even if the product
@@ -5305,7 +5334,12 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         total: finalLineTotal,
         isQuote: item.isQuote,
         isDeferredStock: Boolean(item.isDeferredStock),
-        stockReservedQuantity: isDemoOrder || item.isDeferredStock ? 0 : item.quantity,
+        stockReservedQuantity: isDemoOrder || item.isQuote || item.isDeferredStock ? 0 : item.quantity,
+        ...(item.isDeferredStock ? {
+          stockAvailableAtOrder: item.stockAvailableAtOrder ?? 0,
+          stockRequestedAtOrder: item.stockRequestedAtOrder ?? item.quantity,
+          stockShortfallAtOrder: item.stockShortfallAtOrder ?? item.quantity,
+        } : {}),
         discountPercent: volumePrice.totalWithoutDiscount > 0
           ? Math.round(totalSavings / volumePrice.totalWithoutDiscount * 10000) / 100
           : 0,
@@ -5422,6 +5456,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       customer,
       items: pricedItems,
       estimatedTotal: finalTotal,
+        ...(proformaCssApplied ? { proformaCssApplied: true } : {}),
       collectionDueDate,
       hasQuoteItems: hasQuoteOrDeferred,
       status: 'À confirmer',
@@ -5438,15 +5473,48 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     };
 
     let orderToSave = newOrder;
+    let stockSnapshotNeedsPersist = false;
     if (persistence) {
       const atomicSaveStartedAt = Date.now();
       const atomicResult = await persistence.createOrderAtomically(newOrder, store);
       atomicSaveDurationMs = Date.now() - atomicSaveStartedAt;
       if (!atomicResult.created) {
-        res.status(200).json(atomicResult.order);
+        res.status(200).json(user.role === 'client' ? redactOrderForClient(atomicResult.order) : atomicResult.order);
         return;
       }
       orderToSave = atomicResult.order;
+      const lockedStocksByProduct = new Map(atomicResult.stocks.map((stock) => [stock.productId, stock.quantity]));
+      const requestedQuantitiesByProduct = new Map<string, number>();
+      for (const item of orderToSave.items) {
+        if (item.isQuote || Number(item.price) <= 0 || !item.productId) continue;
+        requestedQuantitiesByProduct.set(item.productId, (requestedQuantitiesByProduct.get(item.productId) || 0) + item.quantity);
+      }
+      for (const item of orderToSave.items) {
+        const expectedReservedQuantity = orderToSave.isDemoOrder || item.isQuote || item.isDeferredStock ? 0 : item.quantity;
+        if (item.stockReservedQuantity !== expectedReservedQuantity) {
+          item.stockReservedQuantity = expectedReservedQuantity;
+          stockSnapshotNeedsPersist = true;
+        }
+        if (!item.isDeferredStock) {
+          if (item.stockAvailableAtOrder !== undefined || item.stockRequestedAtOrder !== undefined || item.stockShortfallAtOrder !== undefined) {
+            delete item.stockAvailableAtOrder;
+            delete item.stockRequestedAtOrder;
+            delete item.stockShortfallAtOrder;
+            stockSnapshotNeedsPersist = true;
+          }
+          continue;
+        }
+        const available = lockedStocksByProduct.get(item.productId);
+        const requestedQuantity = requestedQuantitiesByProduct.get(item.productId);
+        if (available === undefined || requestedQuantity === undefined) continue;
+        const shortfall = Math.max(0, requestedQuantity - available);
+        if (item.stockAvailableAtOrder !== available || item.stockRequestedAtOrder !== requestedQuantity || item.stockShortfallAtOrder !== shortfall) {
+          item.stockAvailableAtOrder = available;
+          item.stockRequestedAtOrder = requestedQuantity;
+          item.stockShortfallAtOrder = shortfall;
+          stockSnapshotNeedsPersist = true;
+        }
+      }
       for (const update of atomicResult.stocks) {
         const product = store.products.find((candidate) => candidate.id === update.productId);
         if (product) {
@@ -5520,23 +5588,98 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       type: 'order_created',
       orderId: orderToSave.id,
       orderReference: orderToSave.reference,
-      message: `Nouvelle commande ${orderToSave.reference} reçue de ${customer.facilityName} (${finalTotal.toLocaleString('fr-FR')} FCFA).`,
+      message: `Nouvelle commande ${orderToSave.reference} reçue de ${customer.facilityName} (${finalTotal.toLocaleString('fr-FR')} FCFA).${hasDeferredStockItems ? ' Une vérification interne des articles est requise.' : ''}`,
       targetRole,
       read: false
     }));
+    const deferredItemsByProduct = new Map<string, OrderItem[]>();
+    for (const item of orderToSave.items.filter((entry) => entry.isDeferredStock)) {
+      const key = item.productId || item.productName;
+      const group = deferredItemsByProduct.get(key) || [];
+      group.push(item);
+      deferredItemsByProduct.set(key, group);
+    }
+    const internalStockDetails = Array.from(deferredItemsByProduct.values()).map((group) => {
+      const first = group[0];
+      const available = first.stockAvailableAtOrder;
+      const requested = group.reduce((sum, item) => sum + item.quantity, 0);
+      const missing = Math.max(0, requested - (available ?? 0));
+      const variants = group.map((item) => `${item.quantity} × ${item.variant}`).join(', ');
+      if (available === undefined) {
+        return `${first.productName} (${variants}) : quantité demandée ${requested} ; stock actuel à vérifier avant décision.`;
+      }
+      return available === 0
+        ? `RUPTURE TOTALE — ${first.productName} (${variants}) : demandé ${requested}, stock constaté 0, à réapprovisionner ${missing}.`
+        : `STOCK INSUFFISANT — ${first.productName} (${variants}) : demandé ${requested}, stock constaté ${available}, manque ${missing}.`;
+    });
+    const stockAlertAccounts = hasDeferredStockItems
+      ? store.accounts.filter((account) => account.user.role === 'Super-Admin' || normalizeStaffPermissions(account.user.permissions, account.user.role as StaffRole)
+        .some((permission) => ['stock_view', 'stock_receive', 'stock_adjust', 'catalog_stock', 'catalog_manage'].includes(permission)))
+      : [];
+    const stockAlertNotifications: AppNotification[] = stockAlertAccounts.length > 0
+      ? stockAlertAccounts.map((account) => ({
+        id: `notif-${randomUUID()}`,
+        timestamp: createdNow.toISOString(),
+        type: 'order_created',
+        title: `Stock à traiter · ${orderToSave.reference}`,
+        orderId: orderToSave.id,
+        orderReference: orderToSave.reference,
+        message: `${customer.facilityName} · ${internalStockDetails.join(' ')} Vérifiez à nouveau le stock avant de confirmer une remise ou un délai.`,
+        targetRole: 'all',
+        userId: account.user.id,
+        read: false,
+        actionUrl: '/#admin',
+      }))
+      : hasDeferredStockItems ? [{
+        id: `notif-${randomUUID()}`,
+        timestamp: createdNow.toISOString(),
+        type: 'order_created',
+        title: `Stock à traiter · ${orderToSave.reference}`,
+        orderId: orderToSave.id,
+        orderReference: orderToSave.reference,
+        message: `${customer.facilityName} · ${internalStockDetails.join(' ')} Vérifiez à nouveau le stock avant de confirmer une remise ou un délai.`,
+        targetRole: 'Super-Admin',
+        read: false,
+        actionUrl: '/#admin',
+      }] : [];
     const clientOrderNotification: AppNotification | undefined = account ? {
       id: `notif-${randomUUID()}`,
       timestamp: new Date().toISOString(),
-      type: 'order_created',
+      type: hasDeferredStockItems ? 'admin_message' : 'order_created',
       orderId: orderToSave.id,
       orderReference: orderToSave.reference,
-      message: `Votre commande ${orderToSave.reference} a été reçue. Elle est en attente de confirmation par Gloryday Pharma.`,
+      title: hasDeferredStockItems ? `Suivi de votre commande · ${orderToSave.reference}` : undefined,
+      message: hasDeferredStockItems
+        ? `Votre commande ${orderToSave.reference} a été reçue. L’équipe vérifie les articles et vous communiquera ici toute adaptation nécessaire à votre commande ou à la livraison. Vous n’avez rien à faire pour le moment.`
+        : `Votre commande ${orderToSave.reference} a été reçue. Elle est en attente de confirmation par Gloryday Pharma.`,
       targetRole: 'client',
       userId: account.user.id,
-      read: false
+      read: false,
+      actionUrl: '/#dashboard',
     } : undefined;
-    const orderNotifications = [...staffOrderNotifications, ...(clientOrderNotification ? [clientOrderNotification] : [])];
+    const orderNotifications = [...staffOrderNotifications, ...stockAlertNotifications, ...(clientOrderNotification ? [clientOrderNotification] : [])];
     store.notifications.unshift(...orderNotifications);
+    const messageSenderAccount = isStaffOrderCreation
+      ? store.accounts.find((candidate) => candidate.user.id === user.id)
+      : store.accounts.find((candidate) => candidate.user.role === 'Super-Admin');
+    const automaticClientMessage: DirectMessage | undefined = hasDeferredStockItems && account && messageSenderAccount
+      ? {
+        id: `msg-${randomUUID()}`,
+        senderId: messageSenderAccount.user.id,
+        senderName: 'Équipe Gloryday Pharma',
+        senderRole: messageSenderAccount.user.role,
+        recipientId: account.user.id,
+        recipientFacilityName: customer.facilityName,
+        recipientPhone: customer.phone,
+        orderId: orderToSave.id,
+        orderReference: orderToSave.reference,
+        subject: `Suivi de votre commande ${orderToSave.reference}`,
+        content: `Votre commande ${orderToSave.reference} a été reçue. L’équipe vérifie les articles et vous communiquera ici toute adaptation nécessaire à votre commande ou à la livraison. Vous n’avez rien à faire pour le moment.`,
+        channel: 'in_app',
+        createdAt: createdNow.toISOString(),
+      }
+      : undefined;
+    if (automaticClientMessage) store.messages.unshift(automaticClientMessage);
     let orderCreationLog: StaffActivityLog | undefined;
     if (isStaffOrderCreation) {
       orderCreationLog = appendStaffLog(user, {
@@ -5550,13 +5693,24 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       });
     }
     const sideEffectsPromise = persistence
-      ? persistence.persistOrderCreationSideEffects({
-          quote: autoQuote,
-          notifications: orderNotifications,
-          staffLog: orderCreationLog,
-        })
+      ? (async () => {
+          if (stockSnapshotNeedsPersist) {
+            await persistence.persistOrderFinance({ order: orderToSave, notifications: [] });
+          }
+          await persistence.persistOrderCreationSideEffects({
+            quote: autoQuote,
+            notifications: orderNotifications,
+            staffLog: orderCreationLog,
+          });
+          if (automaticClientMessage) await persistence.persistDirectMessage(automaticClientMessage, null, store);
+        })()
       : saveStore(store, persistence);
-    const pushPromise = clientOrderNotification ? sendPushForNotification(clientOrderNotification) : Promise.resolve();
+    const pushPromise = Promise.all([
+      ...(clientOrderNotification ? [sendPushForNotification(clientOrderNotification)] : []),
+      ...(stockAlertNotifications.length > 0
+        ? [sendPushNotifications(stockAlertAccounts.map((entry) => entry.user.id), `Stock à traiter · ${orderToSave.reference}`, internalStockDetails.join(' '), '/#admin')]
+        : []),
+    ]).then(() => undefined);
     if (persistence && process.env.VERCEL) {
       scheduleBackgroundTask(
         Promise.all([sideEffectsPromise, pushPromise]),
@@ -5572,7 +5726,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       responseReadyMs: Date.now() - orderRequestStartedAt,
       sideEffectsDeferred: Boolean(persistence && process.env.VERCEL),
     });
-    res.status(201).json(orderToSave);
+    res.status(201).json(user.role === 'client' ? redactOrderForClient(orderToSave) : orderToSave);
   }));
 
   app.post('/api/orders/upload-pdf', asyncHandler(async (req, res) => {
@@ -5928,7 +6082,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         order = cancellation.order;
         store.orders[idx] = order;
         if (!cancellation.cancelled) {
-          res.json(order);
+          res.json(user.role === 'client' ? redactOrderForClient(order) : redactOrderFinancialFields(order, user));
           return;
         }
       } catch (error) {
@@ -6055,7 +6209,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     if (customerStatusNotification) {
       scheduleBackgroundTask(sendPushForNotification(customerStatusNotification), `notification de statut ${store.orders[idx].reference}`);
     }
-    res.json(store.orders[idx]);
+    res.json(user.role === 'client' ? redactOrderForClient(store.orders[idx]) : redactOrderFinancialFields(store.orders[idx], user));
   }));
 
   app.patch('/api/orders/:id/delivery-stage', asyncHandler(async (req, res) => {
@@ -6256,7 +6410,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     if (customerDeliveryNotification) {
       scheduleBackgroundTask(sendPushForNotification(customerDeliveryNotification), `notification de livraison ${order.reference}`);
     }
-    res.json(order);
+    res.json(redactOrderFinancialFields(order, actorUser!));
   }));
 
   const loadDiscountOrder = async (orderId: string): Promise<Order | undefined> => {
@@ -6638,10 +6792,23 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       const correctionId = typeof correction?.correctionId === 'string' ? correction.correctionId.trim() : '';
       const invoiceId = typeof correction?.invoiceId === 'string' ? correction.invoiceId.trim() : '';
       const reason = typeof correction?.reason === 'string' ? correction.reason.trim().slice(0, 500) : '';
+      const replacementIssueDate = typeof correction?.issueDate === 'string' ? correction.issueDate.trim() : '';
+      const parsedReplacementIssueDate = new Date(`${replacementIssueDate}T00:00:00.000Z`);
+      const validReplacementIssueDate = /^\d{4}-\d{2}-\d{2}$/.test(replacementIssueDate) &&
+        Number.isFinite(parsedReplacementIssueDate.getTime()) &&
+        parsedReplacementIssueDate.toISOString().slice(0, 10) === replacementIssueDate;
+      const correctionCustomerOrderNumber = typeof correction?.customerOrderNumber === 'string'
+        ? correction.customerOrderNumber.trim().slice(0, 100) || undefined
+        : undefined;
       const rawLines = Array.isArray(correction?.lineItems) ? correction.lineItems : null;
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(correctionId) ||
-          !invoiceId || !reason || !rawLines || rawLines.length === 0 || rawLines.length > 200) {
-        res.status(400).json({ error: 'Indiquez la facture, le motif et ses lignes corrigées.' });
+          !invoiceId || !reason || !validReplacementIssueDate ||
+          !rawLines || rawLines.length === 0 || rawLines.length > 200) {
+        res.status(400).json({ error: 'Indiquez la facture, une date valide, le motif et ses lignes corrigées.' });
+        return;
+      }
+      if (correction.customerOrderNumber !== undefined && typeof correction.customerOrderNumber !== 'string') {
+        res.status(400).json({ error: 'Le numéro de bon de commande client est invalide.' });
         return;
       }
       if (currentInvoices.some((invoice) => invoice.correctionGroupId === correctionId)) {
@@ -6659,14 +6826,24 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         return;
       }
       const originalLines = originalInvoice.lineItems || [];
-      if (originalLines.length === 0 || rawLines.length !== originalLines.length) {
+      if (originalLines.length === 0 || rawLines.length < originalLines.length) {
         res.status(409).json({ error: 'Cette ancienne facture ne contient pas le détail par article nécessaire à une correction.' });
         return;
       }
 
+      const submittedIndexes = rawLines.map((line: any) => Number(line?.itemIndex));
+      if (submittedIndexes.some((itemIndex: number) => !Number.isSafeInteger(itemIndex) || itemIndex < 0) ||
+          new Set(submittedIndexes).size !== submittedIndexes.length) {
+        res.status(400).json({ error: 'Les références des lignes de facture sont invalides ou en double.' });
+        return;
+      }
       const originalLineKeys = originalLines.map((line) => `${line.itemIndex}:${line.quantity}`).sort();
-      const submittedLineKeys = rawLines.map((line: any) => `${Number(line?.itemIndex)}:${Number(line?.quantity)}`).sort();
-      if (JSON.stringify(originalLineKeys) !== JSON.stringify(submittedLineKeys)) {
+      const submittedExistingLineKeys = rawLines
+        .filter((line: any) => originalLines.some((saved) => saved.itemIndex === Number(line?.itemIndex)))
+        .map((line: any) => `${Number(line?.itemIndex)}:${Number(line?.quantity)}`)
+        .sort();
+      if (JSON.stringify(originalLineKeys) !== JSON.stringify(submittedExistingLineKeys) ||
+          rawLines.some((line: any) => !originalLines.some((saved) => saved.itemIndex === Number(line?.itemIndex)) && line?.isAddedToInvoice !== true)) {
         res.status(400).json({ error: 'La correction peut changer la désignation, le conditionnement et les prix; les quantités livrées restent inchangées.' });
         return;
       }
@@ -6679,6 +6856,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         const productId = typeof raw.productId === 'string' ? raw.productId.trim().slice(0, 120) : '';
         const product = store.products.find((candidate) => candidate.id === productId);
         const sameOriginalProduct = previousLine && productId === previousLine.productId;
+        const isAddedToInvoice = !previousLine && raw.isAddedToInvoice === true;
         const productName = product?.name || (sameOriginalProduct ? previousLine.productName : '');
         const variant = typeof raw.variant === 'string' ? raw.variant.trim().slice(0, 120) : '';
         const currentVariant = product?.variants.find((candidate) => candidate.label === variant);
@@ -6686,7 +6864,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         const unitPrice = Number(raw.unitPrice);
         const lineTotal = Number(raw.lineTotal);
         const savings = raw.savings === undefined ? 0 : Number(raw.savings);
-        if (!previousLine || !productName || !variant || (!currentVariant && !unchangedLegacyVariant) ||
+        if ((!previousLine && !isAddedToInvoice) || !productName || !variant || (!currentVariant && !unchangedLegacyVariant) ||
+            !Number.isSafeInteger(quantity) || quantity <= 0 ||
             !Number.isSafeInteger(unitPrice) || unitPrice < 0 || unitPrice > 1_000_000_000 ||
             !Number.isSafeInteger(lineTotal) || lineTotal < 0 || lineTotal > 1_000_000_000 ||
             !Number.isSafeInteger(savings) || savings < 0 || savings > unitPrice * quantity || lineTotal !== unitPrice * quantity - savings) {
@@ -6695,8 +6874,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         }
         correctedLines.push({
           itemIndex,
-          productId: product?.id || previousLine.productId,
-          productReference: product?.reference || (sameOriginalProduct ? previousLine.productReference : undefined),
+          productId: product?.id || previousLine?.productId || '',
+          productReference: product?.reference || (sameOriginalProduct ? previousLine?.productReference : undefined),
           productName,
           variant,
           quantity,
@@ -6706,12 +6885,12 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
           ...(Number.isFinite(Number(raw.discountPercent)) && Number(raw.discountPercent) > 0
             ? { discountPercent: Math.min(100, Math.max(0, Number(raw.discountPercent))) }
             : {}),
+          ...((isAddedToInvoice || previousLine?.isAddedToInvoice) ? { isAddedToInvoice: true } : {}),
           isQuote: false,
         });
       }
 
-      const deliveryFee = Math.max(0, Math.trunc(Number(originalInvoice.deliveryFee) || 0));
-      const correctedBaseAmount = correctedLines.reduce((sum, line) => sum + line.lineTotal, 0) + deliveryFee;
+      const correctedBaseAmount = correctedLines.reduce((sum, line) => sum + line.lineTotal, 0);
       const correctionTaxes = calculateInvoiceTaxAmounts(correctedBaseAmount);
       if (!Number.isSafeInteger(correctionTaxes.totalTTC) || correctionTaxes.totalTTC <= 0 || correctionTaxes.totalTTC > 1_000_000_000) {
         res.status(400).json({ error: 'Le total corrigé doit être supérieur à 0 FCFA et rester dans la limite autorisée.' });
@@ -6724,9 +6903,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       }
       const now = new Date();
       const timestamp = now.toISOString();
-      const issueDate = timestamp.slice(0, 10);
-      const creditNumber = await allocateDocumentNumber('avoir', issueDate);
-      const replacementNumber = await allocateDocumentNumber('facture', issueDate);
+      const creditIssueDate = timestamp.slice(0, 10);
+      const creditNumber = await allocateDocumentNumber('avoir', creditIssueDate);
+      const replacementNumber = await allocateDocumentNumber('facture', replacementIssueDate);
       const correctionGroupId = correctionId;
       const creditId = `DOC-${randomUUID()}`;
       const replacementId = `DOC-${randomUUID()}`;
@@ -6740,7 +6919,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         id: creditId,
         type: 'avoir',
         number: creditNumber,
-        issueDate,
+        issueDate: creditIssueDate,
         reason: `Annulation de ${oldInvoice.number} : ${reason}`,
         correctionGroupId,
         correctionOfInvoiceId: oldInvoice.id,
@@ -6752,8 +6931,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         orderReference: order.reference,
         type: 'facture',
         number: replacementNumber,
-        issueDate,
+        issueDate: replacementIssueDate,
         clientFacilityName: oldInvoice.clientFacilityName || order.customer.invoiceName || order.customer.facilityName,
+        customerOrderNumber: correctionCustomerOrderNumber || oldInvoice.customerOrderNumber || order.customerOrderNumber,
         tvaRate: correctionTaxes.tvaRate,
         tvaAmount: correctionTaxes.tvaAmount,
         cssRate: correctionTaxes.cssRate,
@@ -6761,7 +6941,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         totalHT: correctionTaxes.totalHT,
         totalTTC: correctionTaxes.totalTTC,
         lineItems: correctedLines,
-        deliveryFee,
+        deliveryFee: 0,
         includeStamp: oldInvoice.includeStamp === true,
         reason: `Facture corrigée après ${oldInvoice.number} : ${reason}`,
         correctionGroupId,
@@ -6868,6 +7048,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
       const type = raw.type === 'facture' || raw.type === 'avoir' ? raw.type : null;
       const issueDate = typeof raw.issueDate === 'string' ? raw.issueDate : '';
+      const customerOrderNumber = raw.customerOrderNumber === undefined
+        ? order.customerOrderNumber
+        : typeof raw.customerOrderNumber === 'string'
+          ? raw.customerOrderNumber.trim().slice(0, 100) || undefined
+          : null;
       const requestedTvaRate = Number(raw.tvaRate);
       const reason = typeof raw.reason === 'string' ? raw.reason.trim().slice(0, 500) : undefined;
       if (raw.includeStamp !== undefined && typeof raw.includeStamp !== 'boolean') {
@@ -6876,6 +7061,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       }
       if (!type ||
           !/^\d{4}-\d{2}-\d{2}$/.test(issueDate) || !Number.isFinite(Date.parse(issueDate)) ||
+          customerOrderNumber === null ||
           !Number.isFinite(requestedTvaRate) || requestedTvaRate !== INVOICE_TVA_RATE || (type === 'avoir' && !reason)) {
         res.status(400).json({ error: 'Les informations de la facture ou de l’avoir sont invalides.' });
         return;
@@ -6889,6 +7075,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         return;
       }
       const lineItems = type === 'facture' ? getInvoiceReadyLineItems(order) : [];
+      const lineItemsTotal = lineItems.reduce((sum, item) => sum + item.lineTotal, 0);
       if (type === 'facture' && !deliveryTracked && currentInvoices.some((invoice) => invoice.type === 'facture')) {
         res.status(409).json({ error: 'Une facture existe déjà pour cette commande. Évitez de la facturer une seconde fois ; utilisez un avoir si une correction est nécessaire.' });
         return;
@@ -6897,21 +7084,13 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         res.status(409).json({ error: 'Une ancienne facture sans détail par article existe déjà. Cette commande doit être vérifiée avant toute nouvelle facture partielle.' });
         return;
       }
-      const baseAmount = type === 'avoir'
-        ? getOrderBillingTotal(order)
-        : deliveryTracked
-          ? getInvoiceReadyTotal(order)
-          : Math.max(0, Math.trunc(order.estimatedTotal));
+      const baseAmount = type === 'avoir' ? getOrderBillingTotal(order) : lineItemsTotal;
       if (type === 'facture' && baseAmount <= 0) {
         res.status(409).json({ error: deliveryTracked
           ? 'Aucune quantité livrée et non facturée. Enregistrez d’abord une livraison réelle avant d’émettre la facture.'
           : 'Le total de cette commande ne permet pas d’émettre une facture.' });
         return;
       }
-      const lineItemsTotal = lineItems.reduce((sum, item) => sum + item.lineTotal, 0);
-      const deliveryFee = type === 'facture' && (deliveryTracked || order.deliveryFee)
-        ? Math.max(0, baseAmount - lineItemsTotal)
-        : 0;
       const invoiceTaxes = type === 'facture'
         ? calculateInvoiceTaxAmounts(baseAmount)
         : { totalHT: baseAmount, tvaRate: 0, tvaAmount: 0, cssRate: 0, cssAmount: 0, totalTTC: baseAmount };
@@ -6924,6 +7103,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         number,
         issueDate,
         clientFacilityName: order.customer.facilityName,
+        customerOrderNumber: customerOrderNumber || undefined,
         tvaRate: invoiceTaxes.tvaRate,
         tvaAmount: invoiceTaxes.tvaAmount,
         cssRate: invoiceTaxes.cssRate,
@@ -6931,7 +7111,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         totalHT: invoiceTaxes.totalHT,
         totalTTC: invoiceTaxes.totalTTC,
         lineItems: type === 'facture' ? lineItems : undefined,
-        deliveryFee,
+        deliveryFee: 0,
         includeStamp: raw.includeStamp === true,
         reason: type === 'avoir' ? reason : undefined,
       });
@@ -7519,7 +7699,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     if (customerMobilePaymentNotification) {
       scheduleBackgroundTask(sendPushForNotification(customerMobilePaymentNotification), `notification de preuve de paiement ${store.orders[idx].reference}`);
     }
-    res.json(store.orders[idx]);
+    res.json(user.role === 'client' ? redactOrderForClient(store.orders[idx]) : redactOrderFinancialFields(store.orders[idx], user));
   }));
 
   app.patch('/api/orders/:id/mobile-payment/verification', asyncHandler(async (req, res) => {
@@ -7641,7 +7821,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     if (clientNotification) store.notifications.unshift(clientNotification);
     await saveStore(store, persistence);
     if (clientNotification) scheduleBackgroundTask(sendPushForNotification(clientNotification), `validation du paiement ${order.reference}`);
-    res.json(order);
+    res.json(redactOrderFinancialFields(order, user));
   }));
 
   app.patch('/api/orders/:id/expected-delivery', asyncHandler(async (req, res) => {
@@ -7672,7 +7852,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       store.orders[idx].expectedDeliverySlot = cleanSlot;
     }
     await saveStore(store, persistence);
-    res.json(store.orders[idx]);
+    res.json(user.role === 'client' ? redactOrderForClient(store.orders[idx]) : redactOrderFinancialFields(store.orders[idx], user));
   }));
 
   // ==========================================
