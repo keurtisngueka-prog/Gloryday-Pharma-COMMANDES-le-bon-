@@ -128,6 +128,7 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
   const deliveryMode = order.customer.deliveryMode === 'livraison' ? 'Livraison sur site' : 'Retrait en agence';
   const createdAt = new Date(order.createdAt);
   const orderDate = Number.isNaN(createdAt.getTime()) ? 'Date non précisée' : text(createdAt.toLocaleDateString('fr-FR'));
+  const customerOrderNumber = order.customerOrderNumber?.trim();
 
   const drawHeader = () => {
     doc.setFillColor(green[0], green[1], green[2]);
@@ -183,9 +184,16 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
   const proformaPhoneY = proformaContactY + 5;
   const proformaSecondaryPhoneY = proformaPhoneY + 5;
   const proformaDirectorY = (order.customer.secondaryPhone ? proformaSecondaryPhoneY : proformaPhoneY) + 5;
-  const leftClientBottom = order.customer.directorName
+  const previousClientDetailY = order.customer.directorName
     ? proformaDirectorY
     : order.customer.secondaryPhone ? proformaSecondaryPhoneY : proformaPhoneY;
+  const customerOrderNumberLines = customerOrderNumber
+    ? doc.splitTextToSize(text(`NB commande client : ${customerOrderNumber}`), 88)
+    : [];
+  const customerOrderNumberY = previousClientDetailY + 5;
+  const leftClientBottom = customerOrderNumberLines.length
+    ? customerOrderNumberY + (customerOrderNumberLines.length - 1) * 4
+    : previousClientDetailY;
   const clientBoxBottom = Math.max(91, leftClientBottom, notesLines.length ? notesY + notesLines.length * 4 : paymentY + 5) + 4;
 
   doc.setFillColor(pale[0], pale[1], pale[2]);
@@ -203,6 +211,7 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
   doc.text(text(`Téléphone : ${order.customer.phone}`), leftColumnX, proformaPhoneY);
   if (order.customer.secondaryPhone) doc.text(text(`2e téléphone : ${order.customer.secondaryPhone}`), leftColumnX, proformaSecondaryPhoneY);
   if (order.customer.directorName) doc.text(text(`Direction : ${order.customer.directorName}`), leftColumnX, proformaDirectorY);
+  if (customerOrderNumberLines.length) doc.text(customerOrderNumberLines, leftColumnX, customerOrderNumberY, { lineHeightFactor: 1.0 });
   doc.setFont('helvetica', 'bold');
   doc.text(text(`Réception : ${deliveryMode}`), rightColumnX, 68);
   doc.setFont('helvetica', 'normal');

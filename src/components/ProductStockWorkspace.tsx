@@ -97,7 +97,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                   <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5">
                     <ProductImage product={product} src={product.thumbnailUrl || product.image} className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 bg-white" />
                     <span className="min-w-0">
-                      <strong className="block truncate text-[11px] font-black text-slate-900">{product.name}</strong>
+                      <strong title={product.name} className="block whitespace-normal break-words text-[11px] font-black leading-snug text-slate-900">{product.name}</strong>
                       <small className="block truncate text-[9px] text-slate-500">{product.brand || getProductBrand(product) || product.category} · {product.reference || 'Réf. à créer'}</small>
                     </span>
                   </span>

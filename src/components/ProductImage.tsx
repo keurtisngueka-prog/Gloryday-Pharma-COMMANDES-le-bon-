@@ -11,7 +11,7 @@ type IllustrationKind = 'test' | 'reagent' | 'suture' | 'paper' | 'microscope' |
 function getIllustrationKind(product: Product): IllustrationKind {
   const text = `${product.name} ${product.category} ${product.subcategory || ''}`.toLocaleLowerCase('fr');
   if (/cassette|test rapide|\btdr\b|hiv|hbs|hepat|hépat|malaria|palud|rub[eé]ole|toxoplas|sickle|syphilis|hcg|chlamyd|pylori/.test(text)) return 'test';
-  if (/r[eé]actif|latex|calibr|contr[oô]le|colorant|solution|diluant|lyse|g[eé]lose|milieu de culture|flacon/.test(text)) return 'reagent';
+  if (/r[eé]actif|latex|calibr|contr[oô]le|colorant|solution|diluant|lyse|g[eé]lose|milieu de culture|flacon|javel|d[eé]sinfect|antisept/.test(text)) return 'reagent';
   if (/vicryl|suture|catgut|polyglactin|fil de/.test(text)) return 'suture';
   if (/papier thermique|film [eé]chograph|upp-110|rouleau thermique/.test(text)) return 'paper';
   if (/seringue|aiguille|canule|cath[eé]ter|perfusion|inject/.test(text)) return 'syringe';
