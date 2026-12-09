@@ -19,6 +19,18 @@ type MapInstance = import('maplibre-gl').Map;
 type MarkerInstance = import('maplibre-gl').Marker;
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const OPENSTREETMAP_RASTER_FALLBACK_STYLE: import('maplibre-gl').StyleSpecification = {
+  version: 8,
+  sources: {
+    'osm-raster': {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      attribution: '© OpenStreetMap contributors',
+    },
+  },
+  layers: [{ id: 'osm-raster', type: 'raster', source: 'osm-raster' }],
+};
 const ROUTING_BASE_URL = (import.meta.env.VITE_ROUTING_API_BASE_URL || 'https://router.project-osrm.org').replace(/\/$/, '');
 const LIBREVILLE_CENTER: [number, number] = [9.4536, 0.3924];
 const EMPTY_LINE: GeoJsonLine = {
@@ -86,6 +98,7 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
   const [mapLoaded, setMapLoaded] = useState(false);
   const [mapError, setMapError] = useState('');
   const [mapAttempt, setMapAttempt] = useState(0);
+  const [useRasterFallback, setUseRasterFallback] = useState(false);
   const [routeLine, setRouteLine] = useState<GeoJsonLine>(EMPTY_LINE);
   const [routeSummary, setRouteSummary] = useState<{ distance: number; duration: number } | null>(null);
   const [routeState, setRouteState] = useState<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
@@ -142,7 +155,9 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
       if (!disposed) setMapError(message);
     };
     const loadTimeout = window.setTimeout(() => {
-      if (!disposed && !styleReady) showMapFallback('Le fond de carte ne répond pas. Vérifie la connexion puis ouvre la carte externe.');
+      if (disposed || styleReady) return;
+      if (!useRasterFallback) setUseRasterFallback(true);
+      else showMapFallback('Aucun fond de carte ne répond. Vérifie la connexion puis ouvre la carte externe.');
     }, 8_000);
     setMapError('');
 
@@ -156,7 +171,7 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
           : LIBREVILLE_CENTER;
       instance = new Map({
         container: mapContainer,
-        style: OPENFREEMAP_STYLE,
+        style: useRasterFallback ? OPENSTREETMAP_RASTER_FALLBACK_STYLE : OPENFREEMAP_STYLE,
         center,
         zoom: 12,
         minZoom: 3,
@@ -189,11 +204,15 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
         const message = event.error.message.toLowerCase();
         const looksLikeResourceFailure = /fetch|network|timeout|timed out|failed to load|tile|source|style|webgl|context/.test(message);
         if (!styleReady || looksLikeResourceFailure) {
-          showMapFallback('Le fond de carte ou ses tuiles ne répondent pas. Réessaie ou ouvre l’itinéraire dans Google Maps.');
+          if (!useRasterFallback) setUseRasterFallback(true);
+          else showMapFallback('Les fonds de carte ne répondent pas. Réessaie ou ouvre l’itinéraire dans Google Maps.');
         }
       });
       instance.addControl(new NavigationControl({ showCompass: false }), 'top-right');
-      instance.addControl(new AttributionControl({ compact: true, customAttribution: '© OpenFreeMap' }), 'bottom-right');
+      instance.addControl(new AttributionControl({
+        compact: true,
+        ...(!useRasterFallback ? { customAttribution: '© OpenFreeMap' } : {}),
+      }), 'bottom-right');
       instance.on('dragstart', () => { userMovedMapRef.current = true; });
       instance.on('zoomstart', (event) => {
         if ((event as { originalEvent?: unknown }).originalEvent) userMovedMapRef.current = true;
@@ -253,7 +272,7 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
       mapRef.current = null;
       instance = null;
     };
-  }, [mapAttempt]);
+  }, [mapAttempt, useRasterFallback]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -358,11 +377,12 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
         </svg>
         <div className="absolute inset-x-3 top-3 flex flex-wrap items-start justify-between gap-2">
           <div className="max-w-[min(100%,24rem)] rounded-xl border border-amber-200 bg-white/95 px-3 py-2 text-[10px] font-semibold leading-relaxed text-slate-700 shadow-md backdrop-blur">
-            <strong className="block text-amber-900">{mapError ? 'Le fond de carte ne répond pas' : 'Carte en cours de chargement'}</strong>
+            <strong className="block text-amber-900">{mapError ? 'Le fond de carte ne répond pas' : useRasterFallback ? 'Chargement du fond OpenStreetMap de secours' : 'Carte en cours de chargement'}</strong>
             <span>{mapError ? 'Les positions et le trajet restent visibles en aperçu. Les rues détaillées ne sont pas disponibles ici.' : 'Les positions et le trajet restent visibles pendant le chargement des rues détaillées.'}</span>
           </div>
           <div className="flex flex-wrap gap-2">
             {mapError && <button type="button" onClick={() => { setMapLoaded(false); setMapError(''); setMapAttempt((attempt) => attempt + 1); }} className="rounded-xl border border-emerald-800 bg-white px-3 py-2 text-[10px] font-bold text-emerald-900 shadow-md hover:bg-emerald-50">Réessayer</button>}
+            {mapError && useRasterFallback && <button type="button" onClick={() => { setMapLoaded(false); setMapError(''); setUseRasterFallback(false); setMapAttempt((attempt) => attempt + 1); }} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[10px] font-bold text-slate-800 shadow-md hover:bg-slate-50">Réessayer OpenFreeMap</button>}
             {googleMapsUrl && <a href={googleMapsUrl} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-emerald-800 px-3 py-2 text-[10px] font-bold text-white shadow-md hover:bg-emerald-900">Ouvrir dans Google Maps ↗</a>}
           </div>
         </div>
@@ -382,7 +402,7 @@ export function LiveDeliveryMap({ points, destination, destinationLabel }: LiveD
         {routeState === 'idle' && latest && !destination && 'Position GPS réelle du coursier.'}
         {routeState === 'idle' && !latest && destination && `${destinationIsApproximate ? 'Quartier indicatif' : 'Point GPS relevé'}${destinationLabel ? ` · ${destinationLabel}` : ''} · en attente du coursier`}
         {latest && <span className="mt-0.5 block text-[9px] text-slate-500">Dernière position {new Date(latest.recordedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}{typeof latest.accuracy === 'number' ? ` · précision ±${Math.round(latest.accuracy)} m` : ''} · estimation sans trafic en direct</span>}
-        <span className="mt-0.5 block text-[9px] text-slate-500">Fond : OpenFreeMap · données OpenStreetMap</span>
+        <span className="mt-0.5 block text-[9px] text-slate-500">Fond : {useRasterFallback ? 'OpenStreetMap (secours)' : 'OpenFreeMap'} · données OpenStreetMap</span>
         {destinationIsApproximate && <span className="block text-[9px] font-semibold text-amber-800">Le repère correspond au quartier, pas à l’entrée exacte. Le GPS du téléphone peut préciser l’adresse.</span>}
         {destination?.source === 'checkout' && <span className="block text-[9px] font-semibold text-emerald-800">Point GPS relevé sur le téléphone à la commande; vérifiez qu’il se trouvait bien à l’adresse de livraison.</span>}
         {googleMapsUrl && <a href={googleMapsUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex font-bold text-emerald-800 underline underline-offset-2">Ouvrir l’itinéraire dans Google Maps ↗</a>}
