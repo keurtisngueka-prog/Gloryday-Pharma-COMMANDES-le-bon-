@@ -317,10 +317,11 @@ export class SupabaseStorePersistence {
     product: Product;
     movement: StockMovement;
     batch: StockBatch;
-  }): Promise<{ movement: StockMovement; batch: StockBatch; quantity: number; status: 'disponible' | 'rupture' }> {
+    order?: Order;
+  }): Promise<{ movement: StockMovement; batch: StockBatch; allocationMovement?: StockMovement | null; quantity: number; status: 'disponible' | 'rupture'; order?: Order; allocatedQuantity?: number; remainingQuantity?: number; alreadyApplied?: boolean }> {
     const operation = this.queue.then(async () => {
       if (!this.baseline) throw new Error('Supabase doit être initialisé avant une réception de stock.');
-      const { data, error } = await this.client.rpc('app_receive_product_stock_with_batch', {
+      const { data, error } = await this.client.rpc(input.order ? 'app_receive_stock_for_order' : 'app_receive_product_stock_with_batch', {
         p_movement_id: input.movement.id,
         p_product_id: input.product.id,
         p_quantity: input.movement.quantity,
@@ -333,15 +334,34 @@ export class SupabaseStorePersistence {
         p_supplier_name: input.batch.supplierName || null,
         p_supplier_reference: input.batch.supplierReference || null,
         p_purchase_price: input.batch.purchasePrice ?? null,
+        ...(input.order ? { p_order_id: input.order.id } : {}),
       });
-      assertNoError('réception atomique du stock', error);
+      assertNoError(input.order ? 'réception et affectation atomiques à la commande' : 'réception atomique du stock', error);
       const payload = dataObject(data);
       const movement = stockMovementFromRow(payload.movement);
       const batch = stockBatchFromRow(payload.batch);
       const quantity = numberOr(payload.quantityAvailable, movement.newQuantity);
       const status: 'disponible' | 'rupture' = payload.status === 'rupture' ? 'rupture' : 'disponible';
       this.syncProductStockBaseline(input.product, quantity, status);
-      return { movement, batch, quantity, status };
+      const order = input.order && payload.order
+        ? { ...clone(input.order), ...clone(dataObject(payload.order)) } as Order
+        : undefined;
+      if (order) {
+        const nextBaseline = clone(this.baseline);
+        nextBaseline.orders = mergeById(nextBaseline.orders || [], [order], (item) => item.id);
+        this.baseline = nextBaseline;
+      }
+      return {
+        movement,
+        batch,
+        allocationMovement: payload.allocationMovement ? stockMovementFromRow(payload.allocationMovement) : null,
+        quantity,
+        status,
+        ...(order ? { order } : {}),
+        ...(payload.allocatedQuantity !== undefined ? { allocatedQuantity: numberOr(payload.allocatedQuantity) } : {}),
+        ...(payload.remainingQuantity !== undefined ? { remainingQuantity: numberOr(payload.remainingQuantity) } : {}),
+        ...(payload.alreadyApplied !== undefined ? { alreadyApplied: Boolean(payload.alreadyApplied) } : {}),
+      };
     });
     this.queue = operation.then(() => undefined, () => undefined);
     return operation;
@@ -1338,6 +1358,31 @@ export class SupabaseStorePersistence {
       this.baseline = clone(snapshot);
     });
     this.queue = operation.catch(() => undefined);
+    await operation;
+  }
+
+  async persistProductMutation(product: Product, staffLog?: StaffActivityLog): Promise<void> {
+    const productSnapshot = clone(product);
+    const logSnapshot = staffLog ? clone(staffLog) : undefined;
+    const operation = this.queue.then(async () => {
+      if (!this.baseline) throw new Error('Supabase doit être initialisé avant la sauvegarde du produit.');
+      const current = this.baseline;
+      const snapshot: PersistentServerStore = {
+        ...current,
+        products: mergeById(current.products || [], [productSnapshot], (item) => item.id),
+        staffLogs: logSnapshot
+          ? mergeById(current.staffLogs || [], [logSnapshot], (item) => item.id)
+          : current.staffLogs || [],
+      };
+      await this.persistProducts(snapshot);
+      if (logSnapshot) await this.persistActivityLogs(snapshot);
+
+      const nextBaseline = clone(this.baseline);
+      nextBaseline.products = mergeById(nextBaseline.products || [], [productSnapshot], (item) => item.id);
+      if (logSnapshot) nextBaseline.staffLogs = mergeById(nextBaseline.staffLogs || [], [logSnapshot], (item) => item.id).slice(0, 500);
+      this.baseline = nextBaseline;
+    });
+    this.queue = operation.then(() => undefined, () => undefined);
     await operation;
   }
 

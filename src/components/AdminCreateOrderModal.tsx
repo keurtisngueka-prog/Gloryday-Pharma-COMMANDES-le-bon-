@@ -194,12 +194,8 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       setError('Votre compte n’a pas le droit de créer une facture. Demandez au Super Admin d’activer « Gérer factures & avoirs ».');
       return;
     }
-    if (documentChoice === 'facture' && (hasUnknownPrice || lines.some(line => {
-      const current = products.find(item => item.id === line.productId);
-      const tracked = current?.quantityAvailable ?? current?.stockQuantity;
-      return tracked !== undefined && tracked < line.quantity;
-    }))) {
-      setError('La facture attend une commande entièrement chiffrée et disponible. Enregistrez d’abord la proforma ou le devis, puis facturez après validation des prix et du stock.');
+    if (documentChoice === 'facture' && hasUnknownPrice) {
+      setError('Une ligne est encore sur devis. Enregistrez d’abord la proforma, puis ajoutez le prix validé avant de facturer.');
       return;
     }
 
@@ -220,7 +216,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       if (documentChoice === 'facture') {
         if (order.hasQuoteItems || order.items.some(item => item.isQuote || item.isDeferredStock)) {
           setSuccessOrder(order);
-          setError('La commande est enregistrée, mais le stock ou le prix nécessite un devis. La proforma reste disponible ; la facture se fera après validation.');
+          setError('Commande enregistrée en proforma. Pour facturer malgré le stock manquant, ouvrez la commande, indiquez les quantités réellement remises et cochez « Vente malgré un stock insuffisant ». La facture portera sur ces quantités; le reste restera en reliquat.');
           return;
         }
         await createInvoice(order);
@@ -376,10 +372,10 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
               <legend className="px-1 text-xs font-black text-slate-800">Document à préparer</legend>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 p-3 text-xs"><input type="radio" name="admin-document-choice" checked={documentChoice === 'bon'} onChange={() => setDocumentChoice('bon')} /><span><strong className="block">Proforma</strong><span className="text-slate-500">Disponible après l’enregistrement de la commande.</span></span></label>
-                <label className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${canManageInvoices ? 'cursor-pointer border-slate-200' : 'cursor-not-allowed border-slate-100 bg-slate-50 text-slate-400'}`}><input type="radio" name="admin-document-choice" disabled={!canManageInvoices || hasUnknownPrice} checked={documentChoice === 'facture'} onChange={() => setDocumentChoice('facture')} /><span><strong className="block">Facture</strong><span className="text-slate-500">Droit de facturation requis ; prix et stock confirmés.</span></span></label>
+                <label className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${canManageInvoices ? 'cursor-pointer border-slate-200' : 'cursor-not-allowed border-slate-100 bg-slate-50 text-slate-400'}`}><input type="radio" name="admin-document-choice" disabled={!canManageInvoices || hasUnknownPrice} checked={documentChoice === 'facture'} onChange={() => setDocumentChoice('facture')} /><span><strong className="block">Facture</strong><span className="text-slate-500">Droit requis; les articles facturés doivent avoir été remis.</span></span></label>
               </div>
               {!canManageInvoices && <p className="mt-2 text-[11px] text-amber-800">La secrétaire peut préparer une proforma. Le Super Admin doit lui attribuer « Gérer factures & avoirs » pour créer une facture.</p>}
-              {canManageInvoices && hasUnknownPrice && <p className="mt-2 text-[11px] text-amber-800">Une ligne nécessite un devis : la facture sera disponible après validation du prix et du stock.</p>}
+              {canManageInvoices && hasUnknownPrice && <p className="mt-2 text-[11px] text-amber-800">Une ligne nécessite un devis : enregistrez la proforma, puis facturez après validation du prix.</p>}
               {documentChoice === 'facture' && canManageInvoices && <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-950">
                 <strong className="block">TVA : 0 % (non appliquée)</strong>
                 <span>CSS : 1 % appliquée sur le montant hors taxe.</span>

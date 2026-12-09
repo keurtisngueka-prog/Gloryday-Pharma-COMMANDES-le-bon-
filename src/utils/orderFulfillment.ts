@@ -22,6 +22,26 @@ export function getOrderSoldWithoutStockReservationQuantity(order: Pick<Order, '
   ));
 }
 
+export function getOrderStockAllocatedDeliveredQuantity(order: Pick<Order, 'deliveryFulfillments'>, itemIndex: number): number {
+  return Math.max(0, (order.deliveryFulfillments || []).reduce(
+    (sum, fulfillment) => sum + (fulfillment.lines || []).reduce(
+      (lineSum, line) => line.itemIndex === itemIndex && line.soldWithoutStockReservation !== true
+        ? lineSum + Math.max(0, Math.trunc(Number(line.quantity) || 0))
+        : lineSum,
+      0,
+    ),
+    0,
+  ));
+}
+
+export function getOrderAllocatedStockRemaining(order: Pick<Order, 'items' | 'deliveryFulfillments'>, itemIndex: number): number {
+  const item = order.items[itemIndex];
+  const initiallyReserved = Math.max(0, Math.trunc(Number(item?.stockReservedQuantity) || 0));
+  const laterAllocated = Math.max(0, Math.trunc(Number(item?.stockAllocatedQuantity) || 0));
+  const allocated = initiallyReserved + laterAllocated;
+  return Math.max(0, allocated - getOrderStockAllocatedDeliveredQuantity(order, itemIndex));
+}
+
 export function getOrderRemainingQuantity(order: Pick<Order, 'items' | 'deliveryFulfillments'>, itemIndex: number): number {
   const ordered = Math.max(0, Math.trunc(Number(order.items[itemIndex]?.quantity) || 0));
   return Math.max(0, ordered - getOrderDeliveredQuantity(order, itemIndex));
@@ -47,9 +67,9 @@ export function getInvoiceReadyLineItems(order: Order): InvoiceLineItem[] {
 
   return order.items.flatMap((item, itemIndex) => {
     const delivered = trackedDeliveries ? getOrderDeliveredQuantity(order, itemIndex) : Math.max(0, Math.trunc(Number(item.quantity) || 0));
-    const billableDelivered = item.isDeferredStock
-      ? getOrderSoldWithoutStockReservationQuantity(order, itemIndex)
-      : delivered;
+    // A stock shortage must not block invoicing. Once delivery tracking is
+    // active, invoice only quantities actually recorded as handed over.
+    const billableDelivered = delivered;
     const quantity = Math.max(0, billableDelivered - (billedByIndex.get(itemIndex) || 0));
     if (!quantity || item.isQuote) return [];
     const unitPrice = Math.max(0, Math.trunc(Number(item.price) || 0));

@@ -124,6 +124,7 @@ export type AppTab =
   | 'admin-stats-achats'
   | 'admin-sales-evolution'
   | 'admin-receivables'
+  | 'admin-invoices'
   | 'admin-finance'
   | 'admin-logs'
   | 'admin-audit'
@@ -144,6 +145,7 @@ const ADMIN_SUBTAB_ROUTES = {
   'stats-achats': 'admin-stats-achats',
   'sales-evolution': 'admin-sales-evolution',
   receivables: 'admin-receivables',
+  invoices: 'admin-invoices',
   finance: 'admin-finance',
   logs: 'admin-logs',
   audit: 'admin-audit',

@@ -107,7 +107,6 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onClose,
   onSuccess,
   initialProduct,
-  supplierOptions = [],
   canManageStock = true,
   canManagePurchasePrice = true
 }) => {
@@ -596,26 +595,6 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
               />
             </div>
-          </div>
-
-          <div>
-            <label htmlFor="product-supplier" className="block font-bold text-slate-700 uppercase mb-1">Fournisseur</label>
-            <input
-              id="product-supplier"
-              type="text"
-              list="gloryday-product-suppliers"
-              maxLength={160}
-              value={supplier}
-              onChange={(event) => setSupplier(event.target.value)}
-              placeholder="Choisir ou saisir le fournisseur"
-              className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
-            />
-            <datalist id="gloryday-product-suppliers">
-              {Array.from(new Set(['SINIS', ...supplierOptions])).sort((a, b) => a.localeCompare(b, 'fr')).map((supplierName) => (
-                <option key={supplierName} value={supplierName} />
-              ))}
-            </datalist>
-            <p className="mt-1 text-[10px] text-slate-500">Choisissez un fournisseur déjà utilisé ou saisissez-en un nouveau; rien n’est attribué automatiquement.</p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

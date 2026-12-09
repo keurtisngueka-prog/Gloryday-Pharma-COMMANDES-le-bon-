@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle2, Clock3, PackagePlus, RefreshCw, X } from 'lucide-react';
 import type { Product, StockMovement } from '../types';
+import type { Order } from '../types';
 import { api } from '../api';
 
 interface StockReceiptModalProps {
   product: Product | null;
+  linkedOrder?: { id: string; reference: string; neededQuantity: number };
   onClose: () => void;
-  onProductUpdated: (product: Product) => void;
+  onProductUpdated: (product: Product, order?: Order) => void;
   canManagePurchasePrice?: boolean;
 }
 
@@ -33,7 +35,7 @@ const formatDate = (value: string) => {
   return Number.isNaN(date.getTime()) ? 'Date inconnue' : date.toLocaleString('fr-FR', { timeZone: 'Africa/Libreville' });
 };
 
-export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, onClose, onProductUpdated, canManagePurchasePrice = false }) => {
+export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, linkedOrder, onClose, onProductUpdated, canManagePurchasePrice = false }) => {
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState('');
   const [lotNumber, setLotNumber] = useState('');
@@ -51,8 +53,8 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, o
 
   useEffect(() => {
     if (!product) return;
-    setQuantity('');
-    setReason('');
+    setQuantity(linkedOrder ? String(Math.max(1, Math.trunc(linkedOrder.neededQuantity))) : '');
+    setReason(linkedOrder ? `Réapprovisionnement pour ${linkedOrder.reference}` : '');
     setLotNumber('');
     setExpiryDate('');
     setExpiryNotApplicable(false);
@@ -67,7 +69,7 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, o
       .then(setMovements)
       .catch((loadError: Error) => setError(loadError.message || 'Historique du stock indisponible.'))
       .finally(() => setLoadingHistory(false));
-  }, [product?.id]);
+  }, [product?.id, linkedOrder?.id, linkedOrder?.neededQuantity]);
 
   if (!product) return null;
 
@@ -93,15 +95,18 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, o
         quantity: receivedQuantity,
         reason: reason.trim(),
         movementId,
+        ...(linkedOrder ? { orderId: linkedOrder.id } : {}),
         lotNumber: lotNumber.trim() || undefined,
         expiryDate: expiryNotApplicable ? undefined : expiryDate || undefined,
         supplierName: supplierName.trim() || undefined,
         supplierReference: supplierReference.trim() || undefined,
         purchasePrice: purchasePrice === '' ? undefined : Number(purchasePrice),
       });
-      onProductUpdated(result.product);
-      setMovements(previous => [result.movement, ...previous.filter(item => item.id !== result.movement.id)].slice(0, 12));
-      setSuccess(`Réception enregistrée : ${formatQuantity(result.movement.previousQuantity)} → ${formatQuantity(result.movement.newQuantity)} unités.`);
+      onProductUpdated(result.product, result.order);
+      setMovements(previous => [result.movement, ...(result.allocationMovement ? [result.allocationMovement] : []), ...previous.filter(item => item.id !== result.movement.id && item.id !== result.allocationMovement?.id)].slice(0, 12));
+      setSuccess(linkedOrder
+        ? `Réception enregistrée pour ${linkedOrder.reference} : ${formatQuantity(result.allocatedQuantity || 0)} unité(s) affectée(s) à la commande${(result.remainingQuantity || 0) > 0 ? ` · ${formatQuantity(result.remainingQuantity || 0)} en reliquat` : ' · reliquat de ce produit couvert'}. L’excédent reste disponible en stock général.`
+        : `Réception enregistrée : ${formatQuantity(result.movement.previousQuantity)} → ${formatQuantity(result.product.quantityAvailable ?? result.product.stockQuantity ?? result.movement.newQuantity)} unités disponibles.`);
       setQuantity('');
       setReason('');
       setLotNumber('');
@@ -132,7 +137,7 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, o
               <PackagePlus className="h-5 w-5" />
             </span>
             <div className="min-w-0">
-              <h2 id="stock-receipt-title" className="text-base font-black text-slate-900">Réception de stock</h2>
+              <h2 id="stock-receipt-title" className="text-base font-black text-slate-900">{linkedOrder ? 'Réapprovisionner la commande' : 'Réception de stock'}</h2>
               <p className="truncate text-xs font-medium text-slate-500">{product.name}</p>
             </div>
           </div>
@@ -142,6 +147,7 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, o
         </header>
 
         <div className="overflow-y-auto p-5 sm:p-6">
+          {linkedOrder && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-950"><p className="font-black">Affectation directe · {linkedOrder.reference}</p><p className="mt-1 leading-relaxed">La réception couvre d’abord le reliquat de cette commande. Toute quantité reçue en plus reste dans le stock général.</p></div>}
           <div className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/70 px-4 py-3">
             <div>
               <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Stock actuel</p>
@@ -248,7 +254,7 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, o
                 maxLength={500}
                 required
                 minLength={3}
-                placeholder="Ex. Réception facture fournisseur F-2026-118"
+                placeholder={linkedOrder ? `Réapprovisionnement pour ${linkedOrder.reference}` : 'Ex. Réception facture fournisseur F-2026-118'}
                 className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
               />
             </label>

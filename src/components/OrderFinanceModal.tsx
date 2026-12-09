@@ -24,7 +24,7 @@ import { logAuditEvent } from '../utils/auditLogger';
 import { downloadDeliveryNotePdf, downloadInvoiceProjectPdf } from '../utils/pdfGenerator';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { api } from '../api';
-import { getInvoiceReadyLineItems, getOrderDeliveredQuantity, getOrderRemainingQuantity } from '../utils/orderFulfillment';
+import { getInvoiceReadyLineItems, getOrderAllocatedStockRemaining, getOrderDeliveredQuantity, getOrderRemainingQuantity } from '../utils/orderFulfillment';
 import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
 import { normalizeText } from '../utils/search';
 import { formatInvoiceDate } from '../utils/formatInvoiceDate';
@@ -651,9 +651,11 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     }
     if (lines.some((line) => {
       const item = order.items[line.itemIndex];
-      return !item || item.isQuote || Number(item.price) <= 0 || Boolean(item.isDeferredStock) !== Boolean(line.soldWithoutStockReservation);
+      return !item || item.isQuote || Number(item.price) <= 0 ||
+        (line.soldWithoutStockReservation && !item.isDeferredStock) ||
+        (item.isDeferredStock && !line.soldWithoutStockReservation && line.quantity > getOrderAllocatedStockRemaining(order, line.itemIndex));
     })) {
-      setSaveError('Un article sur devis doit d’abord être chiffré. Pour une ligne sans stock réservé, cochez « vendu sans stock enregistré » avant de saisir la remise.');
+      setSaveError('Un article sur devis doit d’abord être chiffré. Pour une ligne en reliquat, réapprovisionnez d’abord la quantité que vous souhaitez remettre.');
       return;
     }
     const fulfillmentId = globalThis.crypto?.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
@@ -981,8 +983,9 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                     <label className="block text-[10px] font-bold text-slate-700">Date de la facture corrigée
                       <input type="date" required value={correctionDate} onChange={(event) => setCorrectionDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs" />
                     </label>
-                    <label className="block text-[10px] font-bold text-slate-700">N° de commande client (BC)
+                    <label className="block text-[10px] font-bold text-slate-700">N° de commande client (BC) · facultatif
                       <input type="text" maxLength={100} value={customerOrderNumber} onChange={(event) => setCustomerOrderNumber(event.target.value)} placeholder="Ex. BC-2026-0148" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs" />
+                      <span className="mt-1 block text-[9px] font-normal text-slate-500">À renseigner seulement si le client vous a transmis son bon de commande.</span>
                     </label>
                   </div>
                   <div className="space-y-2">
@@ -1101,9 +1104,9 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
 
                 {invoiceType === 'facture' && (
                   <>
-                    <label className="block text-xs font-semibold text-slate-700">N° de commande client (BC)
+                    <label className="block text-xs font-semibold text-slate-700">N° de commande client (BC) · facultatif
                       <input type="text" maxLength={100} value={customerOrderNumber} onChange={(event) => setCustomerOrderNumber(event.target.value)} placeholder="Ex. BC-2026-0148" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
-                      <span className="mt-1 block text-[10px] font-normal text-slate-500">Ce numéro sera imprimé sur cette facture.</span>
+                      <span className="mt-1 block text-[10px] font-normal text-slate-500">À renseigner si le client vous a donné un bon de commande; il sera imprimé sur la facture.</span>
                     </label>
                     <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-700">
                       <input type="checkbox" checked={includeStampOnInvoice} onChange={(event) => setIncludeStampOnInvoice(event.target.checked)} className="mt-0.5 accent-emerald-700" />
@@ -1177,7 +1180,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 {deliveryNoteError && <p role="alert" className="mt-2 text-[11px] font-semibold text-rose-700">{deliveryNoteError}</p>}
               </div>
               <label className="block text-xs font-semibold text-slate-700">
-                N° de commande client
+                N° de commande client (facultatif)
                 <input
                   type="text"
                   maxLength={100}
@@ -1287,8 +1290,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                   const delivered = getOrderDeliveredQuantity(order, itemIndex);
                   const remaining = getOrderRemainingQuantity(order, itemIndex);
                   const isDeferred = item.isQuote || item.isDeferredStock || Number(item.price) <= 0;
-                    const canRecordZeroStockSale = Boolean(item.isDeferredStock && !item.isQuote && Number(item.price) > 0);
-                  const soldWithoutStockReservation = canRecordZeroStockSale && unreservedStockSaleItems[itemIndex] === true;
+                  const allocatedReady = item.isDeferredStock ? getOrderAllocatedStockRemaining(order, itemIndex) : remaining;
                   return (
                     <div key={`${item.productId}-${item.variant}-${itemIndex}`} className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_115px_150px] sm:items-center">
                       <div>
@@ -1297,20 +1299,11 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                         {item.isQuote || Number(item.price) <= 0 ? (
                           <span className="mt-0.5 block text-[11px] font-semibold text-amber-700">À chiffrer avant remise</span>
                         ) : item.isDeferredStock ? (
-                          <label className="mt-1 flex items-start gap-2 text-[11px] font-semibold text-amber-800">
-                            <input
-                              type="checkbox"
-                              checked={soldWithoutStockReservation}
-                              onChange={(event) => {
-                                const checked = event.target.checked;
-                                setUnreservedStockSaleItems((current) => ({ ...current, [itemIndex]: checked }));
-                                if (!checked) setDeliveryQuantities((current) => ({ ...current, [itemIndex]: '' }));
-                              }}
-                              disabled={!canRecordZeroStockSale || remaining === 0}
-                              className="mt-0.5"
-                            />
-                            <span>Vente malgré un stock insuffisant · aucun stock ne sera retiré</span>
-                          </label>
+                          <span className={`mt-1 block text-[11px] font-semibold ${allocatedReady > 0 ? 'text-emerald-800' : 'text-amber-800'}`}>
+                            {allocatedReady > 0
+                              ? `${allocatedReady} unité(s) réapprovisionnée(s), prête(s) à remettre${remaining > allocatedReady ? ` · ${remaining - allocatedReady} en reliquat` : ''}`
+                              : 'Réapprovisionnement requis avant la remise; le reste reste en reliquat.'}
+                          </span>
                         ) : null}
                       </div>
                       <label className="text-xs font-semibold text-slate-600">
@@ -1318,10 +1311,10 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                         <input
                           type="number"
                           min="0"
-                          max={remaining}
+                          max={Math.min(remaining, allocatedReady)}
                           step="1"
                           value={deliveryQuantities[itemIndex] ?? ''}
-                          disabled={remaining === 0 || (isDeferred && !soldWithoutStockReservation)}
+                          disabled={remaining === 0 || (isDeferred && allocatedReady === 0)}
                           onChange={(event) => setDeliveryQuantities((current) => ({ ...current, [itemIndex]: event.target.value }))}
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums disabled:bg-slate-100"
                           aria-label={`Quantité remise aujourd’hui pour ${item.productName}`}

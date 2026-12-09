@@ -45,7 +45,7 @@ import { isProductPromoted } from '../utils/productPromotions';
 import { getProductBrand } from '../utils/productBrandMetadata';
 import { ProductImage, hasKnownProductBrand } from './ProductImage';
 import { formatCollectionDueDate, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
-import { getOrderDeliveredQuantity } from '../utils/orderFulfillment';
+import { getOrderAllocatedStockRemaining, getOrderDeliveredQuantity } from '../utils/orderFulfillment';
 import { matchesProductSearch } from '../utils/search';
 import { ProductFormModal } from './ProductFormModal';
 import { ProductStockWorkspace } from './ProductStockWorkspace';
@@ -63,6 +63,7 @@ import { AdminWorkspaceOverview, AdminWorkspaceTopbar } from './AdminWorkspaceCh
 const DataExportModule = React.lazy(() => import('./DataExportModule').then(module => ({ default: module.DataExportModule })));
 const FinanceModule = React.lazy(() => import('./FinanceModule').then(module => ({ default: module.FinanceModule })));
 const ReceivablesModule = React.lazy(() => import('./ReceivablesModule').then(module => ({ default: module.ReceivablesModule })));
+const InvoiceArchiveModule = React.lazy(() => import('./InvoiceArchiveModule').then(module => ({ default: module.InvoiceArchiveModule })));
 const StaffMessagesModule = React.lazy(() => import('./StaffMessagesModule').then(module => ({ default: module.StaffMessagesModule })));
 const OrderPackingModule = React.lazy(() => import('./OrderPackingModule').then(module => ({ default: module.OrderPackingModule })));
 import { AuditLogModule } from './AuditLogModule';
@@ -213,7 +214,7 @@ const MobilePaymentReviewModal: React.FC<{
   );
 };
 
-export type AdminSubTab = 'kpi' | 'sales-evolution' | 'orders' | 'quotes' | 'clients' | 'prospecting' | 'packs' | 'stock' | 'packing' | 'lots' | 'movements' | 'stats-achats' | 'receivables' | 'finance' | 'messages' | 'logs' | 'audit' | 'settings' | 'staff' | 'export-deploy';
+export type AdminSubTab = 'kpi' | 'sales-evolution' | 'orders' | 'quotes' | 'clients' | 'prospecting' | 'packs' | 'stock' | 'packing' | 'lots' | 'movements' | 'stats-achats' | 'receivables' | 'invoices' | 'finance' | 'messages' | 'logs' | 'audit' | 'settings' | 'staff' | 'export-deploy';
 
 interface AdminDashboardProps {
   stats: AdminStats | null;
@@ -306,6 +307,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
   const canViewReceivables = hasPerm('receivables_view') || hasPerm('receivables_payments_manage') || hasPerm('receivables_reminders_manage');
   const canManageReceivables = canViewReceivables;
+  const canViewInvoiceArchive = hasPerm('orders_finance_view') || hasPerm('orders_finance_manage') || hasPerm('orders_invoice_correct') || hasPerm('payments_manage') || hasPerm('receivables_view') || hasPerm('receivables_payments_manage') || hasPerm('stats_view') || hasPerm('finance_view');
   const canViewFinance = hasPerm('finance_view') || hasPerm('expenses_manage');
   const canManageExpenses = hasPerm('expenses_manage');
   const canManageCatalog = hasPerm('catalog_manage') || hasPerm('catalog_stock');
@@ -394,6 +396,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [receivingStockProduct, setReceivingStockProduct] = useState<Product | null>(null);
+  const [receivingStockOrder, setReceivingStockOrder] = useState<{ id: string; reference: string; neededQuantity: number } | null>(null);
   const [isMessageModalOpen, setIsMessageModalOpen] = useState(false);
   const [targetMessageClient, setTargetMessageClient] = useState<any | null>(null);
   const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
@@ -959,6 +962,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <CreditCard className="w-3.5 h-3.5" />
             <span>Factures & paiements</span>
+          </button>
+        )}
+        {canViewInvoiceArchive && (
+          <button
+            type="button"
+            onClick={() => selectAdminTab('invoices')}
+            className={`admin-nav-invoices py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+              activeTab === 'invoices' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Toutes les factures</span>
           </button>
         )}
         {canViewFinance && (
@@ -1534,12 +1549,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   const availableAtOrder = entries.find(({ item }) => item.stockAvailableAtOrder !== undefined)?.item.stockAvailableAtOrder;
                   const requested = entries.reduce((sum, { item }) => sum + item.quantity, 0);
                   return {
+                    productId: first.productId,
                     productName: first.productName,
                     variants: entries.map(({ item }) => `${item.quantity} × ${item.variant}`).join(', '),
                     availableAtOrder,
                     requested: first.stockRequestedAtOrder ?? requested,
                     shortfall: first.stockShortfallAtOrder ?? Math.max(0, requested - (availableAtOrder ?? 0)),
                     remaining: entries.reduce((sum, entry) => sum + entry.remaining, 0),
+                    allocatedReady: entries.reduce((sum, { itemIndex }) => sum + getOrderAllocatedStockRemaining(order, itemIndex), 0),
+                    restockNeed: entries.reduce((sum, { itemIndex, remaining }) => sum + Math.max(0, remaining - getOrderAllocatedStockRemaining(order, itemIndex)), 0),
                     delivered: entries.reduce((sum, { itemIndex }) => sum + getOrderDeliveredQuantity(order, itemIndex), 0),
                     isQuote: entries.every(({ item }) => item.isQuote),
                   };
@@ -1644,7 +1662,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-amber-900">{deferredLines.length} ligne(s)</span>
                         </div>
                         <ul className="mt-2 space-y-1.5">
-                          {deferredLines.map(({ productName, variants, availableAtOrder, requested, shortfall, remaining, delivered, isQuote }, index) => (
+                          {deferredLines.map(({ productId, productName, variants, availableAtOrder, requested, shortfall, remaining, allocatedReady, restockNeed, delivered, isQuote }, index) => (
                             <li key={`${order.id}-deferred-${index}`} className="rounded-lg border border-amber-200/80 bg-white/80 p-2.5 text-[11px] text-amber-950">
                               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                                 <strong className="min-w-0">{productName}</strong>
@@ -1659,6 +1677,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 <p className="mt-1 text-[10px] leading-relaxed text-amber-900"><strong>Stock insuffisant.</strong> Demandé : {requested} · stock constaté : {availableAtOrder} · manque : {shortfall}.</p>
                               )}
                               {delivered > 0 && <span className="mt-1 block text-[10px] text-slate-600">Déjà remis : {delivered}</span>}
+                              {allocatedReady > 0 && <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">Réapprovisionné pour cette commande : {allocatedReady} prêt(s) à remettre{restockNeed > 0 ? ` · ${restockNeed} à réapprovisionner` : ''}.</p>}
+                              {canReceiveStock && restockNeed > 0 && !isQuote && products.some(product => product.id === productId) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const product = products.find(candidate => candidate.id === productId);
+                                    if (!product) return;
+                                    setReceivingStockOrder({ id: order.id, reference: order.reference, neededQuantity: restockNeed });
+                                    setReceivingStockProduct(product);
+                                  }}
+                                  className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-[10px] font-black text-white shadow-sm hover:bg-emerald-800"
+                                >
+                                  <Package className="h-3.5 w-3.5" /> Réapprovisionner pour cette commande · {restockNeed}
+                                </button>
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -1669,11 +1702,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             Gérer la remise et le reliquat →
                           </button>
                         )}
-                        {canReceiveStock && (
-                          <button type="button" onClick={() => selectAdminTab('lots')} className="mt-2 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-left text-[11px] font-bold text-amber-950 hover:bg-amber-100 sm:ml-2 sm:w-auto sm:text-center">
-                            Ouvrir les réceptions de stock →
-                          </button>
-                        )}
+                        {canReceiveStock && <button type="button" onClick={() => selectAdminTab('lots')} className="mt-2 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-left text-[11px] font-bold text-amber-950 hover:bg-amber-100 sm:ml-2 sm:w-auto sm:text-center">Voir toutes les réceptions →</button>}
                       </section>
                     )}
 
@@ -2095,7 +2124,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               lastSavedStockId={lastSavedStockId}
               stockSaveError={stockSaveError}
               onSaveStock={(product, quantity) => { void handleInlineStockSave(product, quantity); }}
-              onReceiveStock={setReceivingStockProduct}
+              onReceiveStock={(product) => { setReceivingStockOrder(null); setReceivingStockProduct(product); }}
               onToggleStock={(productId, status) => { void onToggleProductStock(productId, status); }}
               onEditProduct={(product) => { setEditingProduct(product); setIsProductModalOpen(true); }}
             />
@@ -2172,6 +2201,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             canRecordReminders={hasPerm('receivables_reminders_manage')}
             canViewPaymentHistory={hasPerm('receivables_view') || hasPerm('receivables_payments_manage') || hasPerm('payments_manage')}
             onOpenFinanceModal={onOpenFinanceModal}
+          />
+        </React.Suspense>
+      )}
+
+      {activeTab === 'invoices' && canViewInvoiceArchive && (
+        <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Ouverture du registre des factures…</div>}>
+          <InvoiceArchiveModule
+            orders={orders}
+            onOpenFinanceModal={canOpenOrderFinanceModal && onOpenFinanceModal ? (order) => onOpenFinanceModal(order, 'invoices') : undefined}
           />
         </React.Suspense>
       )}
@@ -2525,11 +2563,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {receivingStockProduct && (
         <StockReceiptModal
           product={receivingStockProduct}
-          onClose={() => setReceivingStockProduct(null)}
+          linkedOrder={receivingStockOrder || undefined}
+          onClose={() => { setReceivingStockProduct(null); setReceivingStockOrder(null); }}
           canManagePurchasePrice={canManagePurchasePrice}
-          onProductUpdated={(updatedProduct) => {
+          onProductUpdated={(updatedProduct, updatedOrder) => {
             onProductSaved(updatedProduct);
             setReceivingStockProduct(updatedProduct);
+            if (updatedOrder) onRefresh();
           }}
         />
       )}

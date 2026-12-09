@@ -17,7 +17,7 @@ import {
   setActiveVolumeDiscountSettings
 } from './src/utils/volumeDiscount.js';
 import { FREE_DELIVERY_THRESHOLD_FCFA, getOrderPaidAmount, getOrderRemainingBalance } from './src/utils/orderFinance.js';
-import { getInvoiceReadyLineItems, getOrderBillingTotal, getInvoiceReadyTotal } from './src/utils/orderFulfillment.js';
+import { getInvoiceReadyLineItems, getOrderAllocatedStockRemaining, getOrderBillingTotal, getInvoiceReadyTotal, getOrderStockAllocatedDeliveredQuantity, getOrderSoldWithoutStockReservationQuantity } from './src/utils/orderFulfillment.js';
 import { inferProductBrand, inferProductManufacturer } from './src/utils/productBrandMetadata.js';
 import { getEffectiveProductPrice } from './src/utils/productPromotions.js';
 import { groupInventoryPackagingProducts } from './src/utils/catalogPackaging.js';
@@ -1476,7 +1476,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     };
     store.products.unshift(newProduct);
     const mainPrice = newProduct.variants[0]?.price ?? 0;
-    appendStaffLog(actor, {
+    const productLog = appendStaffLog(actor, {
       category: 'stock_price',
       severity: 'info',
       actionLabel: 'Création nouveau produit',
@@ -1486,7 +1486,12 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       details: `Ajout au catalogue (${newProduct.category}) · Prix : ${mainPrice > 0 ? `${mainPrice.toLocaleString('fr-FR')} FCFA` : 'Sur devis'} · Stock initial : ${initialStock} u.`,
       newValue: `${mainPrice.toLocaleString('fr-FR')} FCFA · Stock ${initialStock} u.`
     });
-    await saveStore(store, persistence);
+    if (persistence) {
+      await persistence.persistProductMutation(newProduct, productLog);
+      if (!process.env.VERCEL) saveStoreLocal(store);
+    } else {
+      saveStoreLocal(store);
+    }
     res.status(201).json(enrichProductWithStockState(newProduct));
   }));
 
@@ -1829,7 +1834,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const newStock = getTrackedProductStock(updatedProduct) ?? 0;
     const priceChanged = prevPrice !== newPrice;
     const stockChanged = prevStock !== newStock;
-    appendStaffLog(actor, {
+    const productLog = appendStaffLog(actor, {
       category: 'stock_price',
       severity: priceChanged ? 'warning' : 'info',
       actionLabel: priceChanged ? 'Modification prix produit' : stockChanged ? 'Modification stock produit' : 'Modification fiche produit',
@@ -1841,7 +1846,12 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       newValue: `${newPrice.toLocaleString('fr-FR')} FCFA · ${newStock} u.`
     });
     try {
-      await saveStore(store, persistence);
+      if (persistence) {
+        await persistence.persistProductMutation(updatedProduct, productLog);
+        if (!process.env.VERCEL) saveStoreLocal(store);
+      } else {
+        saveStoreLocal(store);
+      }
     } catch (error) {
       store.products[idx] = previousProduct;
       store.staffLogs = previousStaffLogs;
@@ -2069,6 +2079,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
   app.post('/api/admin/stock/receive', asyncHandler(async (req, res) => {
     const productId = typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
+    const linkedOrderId = typeof req.body?.orderId === 'string' ? req.body.orderId.trim() : '';
     const movementId = typeof req.body?.movementId === 'string' ? req.body.movementId.trim() : '';
     const quantity = req.body?.quantity;
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
@@ -2090,6 +2101,24 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       return;
     }
     const actor = (req as AuthenticatedRequest).authenticatedUser!;
+    const linkedOrderIndex = linkedOrderId ? store.orders.findIndex(order => order.id === linkedOrderId) : -1;
+    if (linkedOrderId && linkedOrderIndex === -1) {
+      res.status(404).json({ error: 'La commande à réapprovisionner est introuvable. Actualisez la liste puis réessayez.' });
+      return;
+    }
+    const linkedOrder = linkedOrderIndex >= 0 ? store.orders[linkedOrderIndex] : undefined;
+    if (linkedOrder && linkedOrder.isDemoOrder) {
+      res.status(409).json({ error: 'Une commande de démonstration ne peut pas réserver le stock réel.' });
+      return;
+    }
+    if (linkedOrder && linkedOrder.status === 'Annulée') {
+      res.status(409).json({ error: 'Cette commande est annulée. Enregistrez la réception en stock général.' });
+      return;
+    }
+    if (linkedOrder && !linkedOrder.items.some(item => item.productId === productId && item.isDeferredStock && !item.isQuote && Number(item.price) > 0)) {
+      res.status(409).json({ error: 'Cette commande ne comporte plus de reliquat réapprovisionnable pour ce produit. Actualisez les commandes.' });
+      return;
+    }
     const canManageBatchCost = hasStockPermission(actor, 'stock_costs_manage');
     if (purchasePrice !== undefined && !canManageBatchCost) {
       res.status(403).json({ error: 'Vous n’avez pas le droit de saisir un coût d’achat pour ce lot.' });
@@ -2136,10 +2165,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const previousLogs = [...(store.staffLogs || [])];
     const previousMovements = [...(store.stockMovements || [])];
     const previousBatches = [...(store.stockBatches || [])];
-    let receipt: { movement: StockMovement; batch: StockBatch; quantity: number; status: 'disponible' | 'rupture' };
+    let receipt: { movement: StockMovement; batch: StockBatch; allocationMovement?: StockMovement | null; quantity: number; status: 'disponible' | 'rupture'; order?: Order; allocatedQuantity?: number; remainingQuantity?: number; alreadyApplied?: boolean };
     try {
       receipt = persistence
-        ? await persistence.receiveProductStock({ product, movement, batch })
+        ? await persistence.receiveProductStock({ product, movement, batch, ...(linkedOrder ? { order: linkedOrder } : {}) })
         : (() => {
           const priorMovement = (store.stockMovements || []).find(item => item.id === movementId);
           const priorBatch = (store.stockBatches || []).find(item => item.id === movementId);
@@ -2159,15 +2188,140 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       throw error;
     }
     const savedMovement = receipt.movement;
+    let allocationMovement = receipt.allocationMovement || null;
+    let allocatedQuantity = Math.max(0, Number(receipt.allocatedQuantity) || 0);
+    let remainingQuantity = Math.max(0, Number(receipt.remainingQuantity) || 0);
+    let finalQuantity = receipt.quantity;
+    let updatedBatch = receipt.batch;
+    let updatedOrder = receipt.order;
+    if (linkedOrder && !persistence) {
+      const alreadyLinked = (linkedOrder.stockReplenishmentReceiptIds || []).includes(movementId);
+      let availableForAllocation = alreadyLinked ? 0 : Math.min(quantity, receipt.quantity);
+      for (let itemIndex = 0; itemIndex < linkedOrder.items.length && availableForAllocation > 0; itemIndex += 1) {
+        const item = linkedOrder.items[itemIndex];
+        if (item.productId !== productId || !item.isDeferredStock || item.isQuote || Number(item.price) <= 0) continue;
+        const alreadyAllocated = Math.max(0, Math.trunc(Number(item.stockAllocatedQuantity) || 0));
+        const soldWithoutStock = (linkedOrder.deliveryFulfillments || []).reduce((sum, fulfillment) => sum + fulfillment.lines
+          .filter(line => line.itemIndex === itemIndex && line.soldWithoutStockReservation === true)
+          .reduce((lineSum, line) => lineSum + Math.max(0, Math.trunc(Number(line.quantity) || 0)), 0), 0);
+        const initiallyReserved = Math.max(0, Math.trunc(Number(item.stockReservedQuantity) || 0));
+        const capacity = Math.max(0, item.quantity - initiallyReserved - alreadyAllocated - soldWithoutStock);
+        const allocation = Math.min(availableForAllocation, capacity);
+        item.stockAllocatedQuantity = alreadyAllocated + allocation;
+        availableForAllocation -= allocation;
+        allocatedQuantity += allocation;
+        remainingQuantity += capacity - allocation;
+      }
+      finalQuantity = Math.max(0, receipt.quantity - allocatedQuantity);
+      linkedOrder.stockReplenishmentReceiptIds = [...new Set([...(linkedOrder.stockReplenishmentReceiptIds || []), movementId])].slice(-2000);
+      if (allocatedQuantity > 0) {
+        linkedOrder.stockReserved = true;
+        allocationMovement = {
+          id: randomUUID(),
+          productId,
+          productName: product.name,
+          type: 'sortie_commande',
+          quantity: allocatedQuantity,
+          previousQuantity: receipt.quantity,
+          newQuantity: finalQuantity,
+          reason: `Réapprovisionnement affecté à la commande ${linkedOrder.reference}`,
+          reference: linkedOrder.reference,
+          date: new Date().toISOString(),
+          performedBy: actor.contactName || actor.facilityName || 'Collaborateur',
+          performedById: actor.id,
+          performedByRole: actor.role,
+        };
+        const batchIndex = store.stockBatches.findIndex(item => item.id === batch.id);
+        if (batchIndex >= 0) {
+          const currentBatch = store.stockBatches[batchIndex];
+          updatedBatch = {
+            ...currentBatch,
+            quantityRemaining: Math.max(0, (currentBatch.quantityRemaining ?? currentBatch.quantity) - allocatedQuantity),
+          };
+          store.stockBatches[batchIndex] = updatedBatch;
+        }
+      }
+      updatedOrder = linkedOrder;
+    }
     const updatedProduct = enrichProductWithStockState({
       ...product,
-      quantityAvailable: receipt.quantity,
-      stockQuantity: receipt.quantity,
-      status: receipt.status,
+      quantityAvailable: finalQuantity,
+      stockQuantity: finalQuantity,
+      status: finalQuantity > 0 ? 'disponible' : 'rupture',
     });
     store.products[idx] = updatedProduct;
-    store.stockMovements = [savedMovement, ...previousMovements].slice(0, 2000);
-    store.stockBatches = [receipt.batch, ...previousBatches.filter(item => item.id !== receipt.batch.id)].slice(0, 2000);
+    const newMovementIds = new Set([savedMovement.id, ...(allocationMovement ? [allocationMovement.id] : [])]);
+    store.stockMovements = [savedMovement, ...(allocationMovement ? [allocationMovement] : []), ...previousMovements.filter(item => !newMovementIds.has(item.id))].slice(0, 2000);
+    store.stockBatches = [updatedBatch, ...previousBatches.filter(item => item.id !== updatedBatch.id)].slice(0, 2000);
+    let clientRestockNotification: AppNotification | undefined;
+    let clientRestockMessage: DirectMessage | undefined;
+    let restockLog: StaffActivityLog | undefined;
+    if (linkedOrder && updatedOrder) {
+      const eventTimestamp = new Date().toISOString();
+      const actualRemaining = updatedOrder.items.reduce((sum, item, itemIndex) => {
+        if (item.productId !== productId || !item.isDeferredStock || item.isQuote) return sum;
+        const soldWithoutStock = (updatedOrder!.deliveryFulfillments || []).reduce((lineSum, fulfillment) => lineSum + fulfillment.lines
+          .filter(line => line.itemIndex === itemIndex && line.soldWithoutStockReservation === true)
+          .reduce((quantitySum, line) => quantitySum + Math.max(0, Math.trunc(Number(line.quantity) || 0)), 0), 0);
+        const initiallyReserved = Math.max(0, Math.trunc(Number(item.stockReservedQuantity) || 0));
+        return sum + Math.max(0, item.quantity - soldWithoutStock - initiallyReserved - Math.max(0, Math.trunc(Number(item.stockAllocatedQuantity) || 0)));
+      }, 0);
+      remainingQuantity = actualRemaining;
+      appendOrderTimelineEvent(updatedOrder, {
+        id: `restock-${movementId}`,
+        type: 'status_changed',
+        label: allocatedQuantity > 0 ? 'Réapprovisionnement affecté à la commande' : 'Réception de stock liée à la commande',
+        timestamp: eventTimestamp,
+        description: allocatedQuantity > 0
+          ? `${allocatedQuantity} unité(s) de ${product.name} réservée(s) à ${updatedOrder.reference}.${remainingQuantity > 0 ? ` ${remainingQuantity} unité(s) restent en reliquat.` : ' Le reliquat de ce produit est couvert.'}`
+          : `Réception de ${quantity} unité(s) de ${product.name} enregistrée. La commande doit être actualisée avant l’affectation.`,
+      });
+      store.orders[linkedOrderIndex] = updatedOrder;
+      const clientMessageText = allocatedQuantity > 0
+        ? `Mise à jour de votre commande ${updatedOrder.reference} : ${allocatedQuantity} unité(s) de ${product.name} sont maintenant prévues pour la préparation.${remainingQuantity > 0 ? ` Il reste ${remainingQuantity} unité(s) en reliquat; nous vous informerons de la suite.` : ' Le reliquat de ce produit est couvert.'}`
+        : `Une réception a été enregistrée pour un article de votre commande ${updatedOrder.reference}. L’équipe met à jour sa préparation et vous confirmera la quantité disponible ici.`;
+      if (updatedOrder.userId) {
+        clientRestockNotification = store.notifications.find(item => item.id === `notif-restock-${movementId}`) || {
+          id: `notif-restock-${movementId}`,
+          timestamp: eventTimestamp,
+          type: 'status_changed',
+          title: `Commande mise à jour · ${updatedOrder.reference}`,
+          orderId: updatedOrder.id,
+          orderReference: updatedOrder.reference,
+          message: clientMessageText,
+          targetRole: 'client',
+          userId: updatedOrder.userId,
+          read: false,
+          actionUrl: '/#dashboard',
+        };
+        if (!store.notifications.some(item => item.id === clientRestockNotification!.id)) store.notifications.unshift(clientRestockNotification);
+        clientRestockMessage = store.messages.find(item => item.id === `msg-restock-${movementId}`) || {
+          id: `msg-restock-${movementId}`,
+          senderId: actor.id,
+          senderName: 'Équipe Gloryday Pharma',
+          senderRole: actor.role,
+          recipientId: updatedOrder.userId,
+          recipientFacilityName: updatedOrder.customer.facilityName,
+          recipientPhone: updatedOrder.customer.phone,
+          orderId: updatedOrder.id,
+          orderReference: updatedOrder.reference,
+          subject: `Mise à jour de la commande ${updatedOrder.reference}`,
+          content: clientMessageText,
+          channel: 'in_app',
+          createdAt: eventTimestamp,
+        };
+        if (!store.messages.some(item => item.id === clientRestockMessage!.id)) store.messages.unshift(clientRestockMessage);
+      }
+      restockLog = appendStaffLog(actor, {
+        category: 'orders',
+        severity: remainingQuantity > 0 ? 'warning' : 'info',
+        actionLabel: 'Réapprovisionnement affecté à une commande',
+        targetType: 'order',
+        targetId: updatedOrder.id,
+        targetLabel: `${updatedOrder.reference} · ${updatedOrder.customer.facilityName}`,
+        details: `${quantity} unité(s) reçue(s) de ${product.name}, ${allocatedQuantity} affectée(s) à la commande et ${remainingQuantity} en reliquat.`,
+      });
+    }
     const receiptLog = appendStaffLog(actor, {
       category: 'stock_price',
       severity: 'info',
@@ -2175,11 +2329,18 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       targetType: 'product',
       targetId: product.id,
       targetLabel: product.name,
-      details: `Réception de ${quantity} unité(s) : ${savedMovement.previousQuantity} -> ${savedMovement.newQuantity}. Lot ${batch.lotNumber || 'sans numéro'}${batch.expiryDate ? ` · péremption ${batch.expiryDate}` : ''}${batch.supplierName ? ` · fournisseur ${batch.supplierName}` : ''}. Motif : ${reason}.`,
+      details: `Réception de ${quantity} unité(s) : ${savedMovement.previousQuantity} -> ${savedMovement.newQuantity}.${linkedOrder ? ` Affectation à ${linkedOrder.reference} : ${allocatedQuantity} réservée(s), ${remainingQuantity} en reliquat.` : ''} Lot ${batch.lotNumber || 'sans numéro'}${batch.expiryDate ? ` · péremption ${batch.expiryDate}` : ''}${batch.supplierName ? ` · fournisseur ${batch.supplierName}` : ''}. Motif : ${reason}.`,
       previousValue: `${savedMovement.previousQuantity} u. · Lot ${batch.lotNumber || 'sans numéro'}`,
-      newValue: `${savedMovement.newQuantity} u.${batch.expiryDate ? ` · péremption ${batch.expiryDate}` : ''}`,
+      newValue: `${finalQuantity} u. disponible(s)${batch.expiryDate ? ` · péremption ${batch.expiryDate}` : ''}`,
     });
-    if (persistence) {
+    if (persistence && linkedOrder && updatedOrder) {
+      await persistence.persistOrderFinance({
+        order: updatedOrder,
+        notifications: clientRestockNotification ? [clientRestockNotification] : [],
+        staffLog: restockLog || receiptLog,
+      });
+      if (clientRestockMessage) await persistence.persistDirectMessage(clientRestockMessage, null, store);
+    } else if (persistence) {
       try {
         await persistence.persistStaffActivityLog(receiptLog);
       } catch (error) {
@@ -2196,7 +2357,15 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         throw error;
       }
     }
-    res.status(201).json({ success: true, product: updatedProduct, movement: savedMovement, batch: receipt.batch });
+    res.status(201).json({
+      success: true,
+      product: updatedProduct,
+      movement: savedMovement,
+      allocationMovement,
+      batch: receipt.batch,
+      ...(updatedOrder ? { order: updatedOrder } : {}),
+      ...(linkedOrder ? { allocatedQuantity, remainingQuantity, alreadyApplied: Boolean(receipt.alreadyApplied) } : {}),
+    });
   }));
 
   app.get('/api/admin/expenses', (_req, res) => {
@@ -2416,7 +2585,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const prevStatus = previousProduct.status;
     const actor = (req as AuthenticatedRequest).authenticatedUser!;
     const targetQuantity = quantityAvailable === undefined ? prevStock : quantityAvailable;
-    const requestedStatus: Product['status'] = status || (targetQuantity === 0 ? 'rupture' : prevStatus);
+    const requestedStatus: Product['status'] = status || (quantityAvailable !== undefined
+      ? targetQuantity === 0 ? 'rupture' : 'disponible'
+      : prevStatus);
     let movement: StockMovement | null = null;
     let stockRpcCommitted = false;
     let updatedProduct: Product;
@@ -3539,7 +3710,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       orderDiscountUpdatedAt: hasLineAmountAccess ? order.orderDiscountUpdatedAt : undefined,
       orderDiscountUpdatedBy: hasLineAmountAccess ? order.orderDiscountUpdatedBy : undefined,
       collectionDueDate: hasCollectionAccess ? order.collectionDueDate : undefined,
-      items: order.items.map(({ price, total, discountPercent, savings, orderDiscountShare, stockAvailableAtOrder, stockRequestedAtOrder, stockShortfallAtOrder, stockReservedQuantity, ...item }) => ({
+      stockReplenishmentReceiptIds: hasStockDetailsAccess ? order.stockReplenishmentReceiptIds : undefined,
+      items: order.items.map(({ price, total, discountPercent, savings, orderDiscountShare, stockAvailableAtOrder, stockRequestedAtOrder, stockShortfallAtOrder, stockReservedQuantity, stockAllocatedQuantity, ...item }) => ({
         ...item,
         price: hasLineAmountAccess ? price : 0,
         total: hasLineAmountAccess ? total : 0,
@@ -3551,6 +3723,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
           ...(stockRequestedAtOrder !== undefined ? { stockRequestedAtOrder } : {}),
           ...(stockShortfallAtOrder !== undefined ? { stockShortfallAtOrder } : {}),
           ...(stockReservedQuantity !== undefined ? { stockReservedQuantity } : {}),
+          ...(stockAllocatedQuantity !== undefined ? { stockAllocatedQuantity } : {}),
         } : {}),
       })),
     } as Order;
@@ -3560,12 +3733,19 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   // client order responses, even when the client can see their own quantities.
   const redactOrderForClient = (order: Order): Order => ({
     ...order,
+    stockReplenishmentReceiptIds: undefined,
     items: order.items.map((item) => {
       const safeItem = { ...item };
+      safeItem.quantityConfirmedForOrder = Math.min(
+        Math.max(0, Math.trunc(Number(item.quantity) || 0)),
+        Math.max(0, Math.trunc(Number(item.stockReservedQuantity) || 0))
+          + Math.max(0, Math.trunc(Number(item.stockAllocatedQuantity) || 0)),
+      );
       delete safeItem.stockAvailableAtOrder;
       delete safeItem.stockRequestedAtOrder;
       delete safeItem.stockShortfallAtOrder;
       delete safeItem.stockReservedQuantity;
+      delete safeItem.stockAllocatedQuantity;
       return safeItem;
     }),
   });
@@ -5216,21 +5396,24 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     for (const [productId, requestedQuantity] of requestedByProduct) {
       const product = store.products.find(candidate => candidate.id === productId)!;
       const availableQuantity = getTrackedProductStock(product) ?? 0;
-      if (availableQuantity < requestedQuantity) {
-        // Automatic conversion to quote / proforma request when stock is 0 or insufficient
-        for (const item of items) {
-          if (item.productId === productId && !item.isQuote && item.price > 0) {
-            item.isDeferredStock = true;
-            item.stockAvailableAtOrder = availableQuantity;
-            item.stockRequestedAtOrder = requestedQuantity;
-            item.stockShortfallAtOrder = requestedQuantity - availableQuantity;
-          }
+      let reservableRemaining = availableQuantity;
+      for (const item of items) {
+        if (item.productId !== productId || item.isQuote || item.price <= 0) continue;
+        const reserved = Math.min(item.quantity, reservableRemaining);
+        item.stockReservedQuantity = reserved;
+        item.isDeferredStock = reserved < item.quantity;
+        if (item.isDeferredStock) {
+          item.stockAvailableAtOrder = availableQuantity;
+          item.stockRequestedAtOrder = requestedQuantity;
+          item.stockShortfallAtOrder = requestedQuantity - availableQuantity;
+        } else {
+          delete item.stockAvailableAtOrder;
+          delete item.stockRequestedAtOrder;
+          delete item.stockShortfallAtOrder;
         }
-        // A deferred line never reserves physical stock, even if the product
-        // has a smaller quantity than the customer requested.
-      } else {
-        stockUpdates.push({ product, remaining: availableQuantity - requestedQuantity });
+        reservableRemaining -= reserved;
       }
+      if (reservableRemaining !== availableQuantity) stockUpdates.push({ product, remaining: reservableRemaining });
     }
 
     const deliveryMode: 'retrait' | 'livraison' = customerInput.deliveryMode === 'retrait' ? 'retrait' : 'livraison';
@@ -5334,7 +5517,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         total: finalLineTotal,
         isQuote: item.isQuote,
         isDeferredStock: Boolean(item.isDeferredStock),
-        stockReservedQuantity: isDemoOrder || item.isQuote || item.isDeferredStock ? 0 : item.quantity,
+        stockReservedQuantity: isDemoOrder || item.isQuote ? 0 : Math.max(0, Math.min(item.quantity, Math.trunc(Number(item.stockReservedQuantity ?? item.quantity) || 0))),
+        stockAllocatedQuantity: 0,
         ...(item.isDeferredStock ? {
           stockAvailableAtOrder: item.stockAvailableAtOrder ?? 0,
           stockRequestedAtOrder: item.stockRequestedAtOrder ?? item.quantity,
@@ -5490,7 +5674,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         requestedQuantitiesByProduct.set(item.productId, (requestedQuantitiesByProduct.get(item.productId) || 0) + item.quantity);
       }
       for (const item of orderToSave.items) {
-        const expectedReservedQuantity = orderToSave.isDemoOrder || item.isQuote || item.isDeferredStock ? 0 : item.quantity;
+        const expectedReservedQuantity = orderToSave.isDemoOrder || item.isQuote
+          ? 0
+          : Math.max(0, Math.min(item.quantity, Math.trunc(Number(item.stockReservedQuantity ?? item.quantity) || 0)));
         if (item.stockReservedQuantity !== expectedReservedQuantity) {
           item.stockReservedQuantity = expectedReservedQuantity;
           stockSnapshotNeedsPersist = true;
@@ -6165,8 +6351,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         ...(status === 'Annulée' ? { description: cleanCancellationReason } : {}),
       });
     }
+    let statusStaffLog: StaffActivityLog | undefined;
     if (user.role !== 'client') {
-      appendStaffLog(user, {
+      statusStaffLog = appendStaffLog(user, {
         category: 'orders',
         severity: status === 'Annulée' ? 'critical' : 'info',
         actionLabel: status === 'Confirmée'
@@ -6205,7 +6392,16 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       });
     }
     const customerStatusNotification = store.orders[idx].userId ? store.notifications[0] : null;
-    await saveStore(store, persistence);
+    if (persistence) {
+      await persistence.persistOrderFinance({
+        order: store.orders[idx],
+        notifications: customerStatusNotification ? [customerStatusNotification] : [],
+        ...(statusStaffLog ? { staffLog: statusStaffLog } : {}),
+      });
+      if (!process.env.VERCEL) saveStoreLocal(store);
+    } else {
+      saveStoreLocal(store);
+    }
     if (customerStatusNotification) {
       scheduleBackgroundTask(sendPushForNotification(customerStatusNotification), `notification de statut ${store.orders[idx].reference}`);
     }
@@ -7365,9 +7561,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
             res.status(409).json({ error: `« ${orderItem.productName} » doit d’abord être chiffré avant l’enregistrement de sa remise.` });
             return;
           }
-          if (Boolean(orderItem.isDeferredStock) !== soldWithoutStockReservation) {
+          if ((!orderItem.isDeferredStock && soldWithoutStockReservation) ||
+              (orderItem.isDeferredStock && !soldWithoutStockReservation && quantity > getOrderAllocatedStockRemaining(order, itemIndex))) {
             res.status(409).json({ error: orderItem.isDeferredStock
-              ? `« ${orderItem.productName} » n’a pas réservé de stock. Cochez la vente sans stock enregistré pour noter sa remise.`
+              ? `« ${orderItem.productName} » n’a pas encore assez d’unités réapprovisionnées et affectées à cette commande. La différence reste en reliquat.`
               : `« ${orderItem.productName} » dispose d’une réservation de stock et ne peut pas être déclaré vendu à stock zéro.` });
             return;
           }

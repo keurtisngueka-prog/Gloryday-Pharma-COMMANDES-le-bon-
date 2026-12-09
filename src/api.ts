@@ -255,12 +255,13 @@ export const api = {
     quantity: number;
     reason: string;
     movementId: string;
+    orderId?: string;
     lotNumber?: string;
     expiryDate?: string;
     supplierName?: string;
     supplierReference?: string;
     purchasePrice?: number;
-  }): Promise<{ product: Product; movement: StockMovement; batch: StockBatch }> {
+  }): Promise<{ product: Product; movement: StockMovement; allocationMovement?: StockMovement | null; batch: StockBatch; order?: Order; allocatedQuantity?: number; remainingQuantity?: number; alreadyApplied?: boolean }> {
     return request('/api/admin/stock/receive', {
       method: 'POST',
       body: JSON.stringify(input)

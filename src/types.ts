@@ -133,6 +133,8 @@ export interface CartItem {
   availabilityToConfirm?: boolean;
   otherPackagingAvailable?: boolean;
   isDeferredStock?: boolean;
+  /** Quantity reserved for this order during checkout; never exposed as global inventory. */
+  stockReservedQuantity?: number;
   /** Stock count and shortage snapshot captured when an order could not be fully reserved. */
   stockAvailableAtOrder?: number;
   stockRequestedAtOrder?: number;
@@ -205,6 +207,10 @@ export interface OrderItem {
   isDeferredStock?: boolean;
   /** Quantity removed from available stock when the order was created. */
   stockReservedQuantity?: number;
+  /** Additional quantity reserved for this deferred line from later receipts. */
+  stockAllocatedQuantity?: number;
+  /** Customer-safe count confirmed for this order, derived from this line's reservations only. */
+  quantityConfirmedForOrder?: number;
   /** Stock count and shortage snapshot captured when an order could not be fully reserved. */
   stockAvailableAtOrder?: number;
   stockRequestedAtOrder?: number;
@@ -495,6 +501,8 @@ export interface Order {
   mobilePayment?: MobilePaymentDetails;
   deliveryStage?: DeliveryStage;
   stockReserved?: boolean;
+  /** Idempotency ledger for receipts already linked to this order. */
+  stockReplenishmentReceiptIds?: string[];
   /** True when the order was placed through the non-stock-affecting demo account. */
   isDemoOrder?: boolean;
   courier?: CourierInfo;

@@ -562,6 +562,7 @@ export async function generateInvoiceProjectPdf(
   const text = (value: unknown) => normalizePdfText(value);
   const printableAddress = formatConcisePdfAddress(order.customer.deliveryAddress, order.customer.city);
   const title = invoice.type === 'facture' ? 'FACTURE' : 'AVOIR';
+  const customerOrderNumber = invoice.customerOrderNumber?.trim() || order.customerOrderNumber?.trim() || '';
   const paymentLabels: Record<string, string> = {
     especes: 'Espèces', airtel_money: 'Airtel Money', moov_money: 'Moov Money',
     virement: 'Virement bancaire', cheque: 'Chèque', en_compte: 'Paiement en compte',
@@ -599,16 +600,20 @@ export async function generateInvoiceProjectPdf(
   doc.setFontSize(19);
   doc.text(text(title), metaX, 21, { align: 'right' });
   doc.setTextColor(ink[0], ink[1], ink[2]);
-  doc.setFontSize(9);
-  doc.text(text(`N° ${invoice.number}`), metaX, 31, { align: 'right' });
+  doc.setFontSize(8.4);
+  const referenceParts = [`N° ${invoice.number}`, customerOrderNumber ? `BC client ${customerOrderNumber}` : ''];
+  const referenceLines = doc.splitTextToSize(text(referenceParts.filter(Boolean).join(' / ')), 82);
+  doc.text(referenceLines, metaX, 31, { align: 'right', lineHeightFactor: 1.0 });
+  const dateY = 31 + Math.max(1, referenceLines.length) * 3.6 + 1;
+  const orderY = dateY + 6.5;
   doc.setFont('times', 'normal');
-  doc.setFontSize(8.5);
-  doc.text(text(`Date : ${formatInvoiceDate(invoice.issueDate)}`), metaX, 38, { align: 'right' });
-  doc.text(text(`Commande : ${invoice.orderReference}`), metaX, 45, { align: 'right' });
+  doc.setFontSize(8.2);
+  doc.text(text(`Date : ${formatInvoiceDate(invoice.issueDate)}`), metaX, dateY, { align: 'right' });
+  doc.text(text(`Commande : ${invoice.orderReference}`), metaX, orderY, { align: 'right' });
   if (invoice.reason) {
     doc.setFont('times', 'italic');
-    doc.setFontSize(7.6);
-    doc.text(text(`Motif : ${invoice.reason}`), metaX, 53, { align: 'right', maxWidth: 82 });
+    doc.setFontSize(7.2);
+    doc.text(text(`Motif : ${invoice.reason}`), metaX, orderY + 6.5, { align: 'right', maxWidth: 82 });
   }
 
   const clientTop = 63;
@@ -623,7 +628,6 @@ export async function generateInvoiceProjectPdf(
   doc.setFontSize(8.4);
   const facilityNameLines = doc.splitTextToSize(facilityNameWithoutType || facilityName, 64).slice(0, 3);
   const contactY = clientTop + 13 + Math.max(1, facilityNameLines.length) * 3.2 + 2.5;
-  const customerOrderNumber = invoice.customerOrderNumber?.trim() || order.customerOrderNumber?.trim() || '';
   const customerOrderNumberY = contactY + 5;
   const clientHeight = Math.max(31, (customerOrderNumber ? customerOrderNumberY : contactY) + 4 - clientTop);
   doc.setFillColor(pale[0], pale[1], pale[2]);
