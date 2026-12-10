@@ -44,6 +44,8 @@ const stockLabel = (product: Product, quantity: number) => {
   return product.status === 'disponible' ? 'Disponible' : 'Indisponible';
 };
 
+const productDisplayName = (product: Product) => product.name?.trim() || 'Nom du produit à compléter';
+
 export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
   products,
   canManageCatalog,
@@ -114,9 +116,9 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                   className={`grid w-full grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_auto] gap-x-3 gap-y-2.5 px-3 py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-700 sm:px-4 xl:grid-cols-[minmax(10rem,1.4fr)_minmax(7rem,0.9fr)_4.5rem_minmax(5.5rem,0.8fr)_minmax(6rem,0.8fr)] xl:grid-rows-1 xl:items-center xl:gap-2.5 ${isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'}`}
                 >
                   <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5">
-                    <ProductImage product={product} src={product.thumbnailUrl || product.image} className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 bg-white" />
+                    <ProductImage product={product} src={product.thumbnailUrl || product.image} className="h-10 w-10 min-h-10 min-w-10 max-h-10 max-w-10 shrink-0 rounded-lg border border-slate-200 bg-white" />
                     <span className="min-w-0">
-                      <strong title={product.name} className="line-clamp-2 break-words text-xs font-black leading-snug text-slate-900 sm:text-sm">{product.name}</strong>
+                      <strong title={productDisplayName(product)} className={`line-clamp-2 break-words text-xs font-black leading-snug sm:text-sm ${product.name?.trim() ? 'text-slate-900' : 'text-amber-800'}`}>{productDisplayName(product)}</strong>
                       <small className="mt-0.5 block truncate text-[10px] text-slate-500">{product.brand || getProductBrand(product) || product.category} · {formatProductReference(product.reference) || 'Réf. à créer'}</small>
                     </span>
                   </span>
@@ -162,7 +164,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                 </button>
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-black uppercase tracking-wide text-emerald-800">Fiche produit</p>
-                  <h3 className="mt-1 break-words text-base font-black leading-snug text-slate-900">{selected.name}</h3>
+                  <h3 className={`mt-1 break-words text-base font-black leading-snug ${selected.name?.trim() ? 'text-slate-900' : 'text-amber-800'}`}>{productDisplayName(selected)}</h3>
                   <p className="mt-1 truncate text-xs text-slate-500">{brand} · {formatProductReference(selected.reference) || 'Référence à créer'}</p>
                 </div>
                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${statusText === 'Disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>{statusText}</span>

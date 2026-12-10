@@ -204,7 +204,7 @@ export function ProductImage({ product, src, fallbackSrcs = [], className = '', 
   const illustrationKind = getIllustrationKind(product);
 
   return (
-    <div className={`flex h-full w-full items-center justify-center overflow-hidden ${className}`}>
+    <div className={`flex items-center justify-center overflow-hidden ${className || 'h-full w-full'}`}>
       <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-50">
         {hasWorkingImage ? (
           <img
