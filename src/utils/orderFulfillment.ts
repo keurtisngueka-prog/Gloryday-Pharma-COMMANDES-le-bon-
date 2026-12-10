@@ -10,6 +10,18 @@ export function getOrderDeliveredQuantity(order: Pick<Order, 'deliveryFulfillmen
   ));
 }
 
+export function getOrderClosedRemainderQuantity(order: Pick<Order, 'remainderClosures'>, itemIndex: number): number {
+  return Math.max(0, (order.remainderClosures || []).reduce(
+    (sum, closure) => sum + (closure.itemIndex === itemIndex ? Math.max(0, Math.trunc(Number(closure.quantity) || 0)) : 0),
+    0,
+  ));
+}
+
+export function getOrderOriginalQuantity(order: Pick<Order, 'items' | 'remainderClosures'>, itemIndex: number): number {
+  return Math.max(0, Math.trunc(Number(order.items[itemIndex]?.quantity) || 0))
+    + getOrderClosedRemainderQuantity(order, itemIndex);
+}
+
 export function getOrderSoldWithoutStockReservationQuantity(order: Pick<Order, 'deliveryFulfillments'>, itemIndex: number): number {
   return Math.max(0, (order.deliveryFulfillments || []).reduce(
     (sum, fulfillment) => sum + (fulfillment.lines || []).reduce(
@@ -45,6 +57,21 @@ export function getOrderAllocatedStockRemaining(order: Pick<Order, 'items' | 'de
 export function getOrderRemainingQuantity(order: Pick<Order, 'items' | 'deliveryFulfillments'>, itemIndex: number): number {
   const ordered = Math.max(0, Math.trunc(Number(order.items[itemIndex]?.quantity) || 0));
   return Math.max(0, ordered - getOrderDeliveredQuantity(order, itemIndex));
+}
+
+/** Quantity which can be closed without returning stock already reserved for this order. */
+export function getOrderClosableShortage(order: Order, itemIndex: number): number {
+  const item = order.items[itemIndex];
+  if (!item) return 0;
+  const remaining = getOrderRemainingQuantity(order, itemIndex);
+  if (order.isDemoOrder) return remaining;
+  const initiallyReserved = item.stockReservedQuantity === undefined
+    ? (item.isDeferredStock ? 0 : Math.max(0, Math.trunc(Number(item.quantity) || 0)))
+    : Math.max(0, Math.trunc(Number(item.stockReservedQuantity) || 0));
+  const laterAllocated = Math.max(0, Math.trunc(Number(item.stockAllocatedQuantity) || 0));
+  const alreadyDeliveredFromReservedStock = getOrderStockAllocatedDeliveredQuantity(order, itemIndex);
+  const reservedForFutureDelivery = Math.max(0, initiallyReserved + laterAllocated - alreadyDeliveredFromReservedStock);
+  return Math.max(0, remaining - reservedForFutureDelivery);
 }
 
 export function getInvoiceReadyLineItems(order: Order): InvoiceLineItem[] {

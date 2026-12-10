@@ -16,7 +16,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { Order, User, Courier, PaymentInstallment, InvoiceRecord, InvoiceLineItem, Product } from '../types';
+import { Order, User, Courier, PaymentInstallment, InvoiceRecord, InvoiceLineItem, Product, OrderRemainderClosure } from '../types';
 import { formatCollectionDueDate, getOrderCreditBalance, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
 import { getOrderBillingTotal } from '../utils/orderFulfillment';
 import { normalizeCourierPhone } from '../utils/courierDirectory';
@@ -24,7 +24,7 @@ import { logAuditEvent } from '../utils/auditLogger';
 import { downloadDeliveryNotePdf, downloadInvoiceProjectPdf } from '../utils/pdfGenerator';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { api } from '../api';
-import { getInvoiceReadyLineItems, getOrderAllocatedStockRemaining, getOrderDeliveredQuantity, getOrderRemainingQuantity } from '../utils/orderFulfillment';
+import { getInvoiceReadyLineItems, getOrderAllocatedStockRemaining, getOrderClosableShortage, getOrderDeliveredQuantity, getOrderRemainingQuantity } from '../utils/orderFulfillment';
 import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
 import { normalizeText } from '../utils/search';
 import { formatInvoiceDate } from '../utils/formatInvoiceDate';
@@ -119,6 +119,11 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
   const [deliveryNoteError, setDeliveryNoteError] = useState('');
   const [remainderResponseNote, setRemainderResponseNote] = useState('');
   const [isSavingRemainderResponse, setIsSavingRemainderResponse] = useState(false);
+  const [remainderClosureQuantities, setRemainderClosureQuantities] = useState<Record<number, string>>({});
+  const [remainderAgreementContact, setRemainderAgreementContact] = useState(order.customer.contactName || '');
+  const [remainderAgreementNote, setRemainderAgreementNote] = useState('');
+  const [isSavingRemainderClosure, setIsSavingRemainderClosure] = useState(false);
+  const remainderClosureSubmitLockRef = useRef(false);
 
   // Delivery Proof State
   const [selectedCourierId, setSelectedCourierId] = useState(order.courier?.courierId || '');
@@ -235,6 +240,69 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       if (await saveUpdatedOrder(updatedOrder)) setRemainderResponseNote('');
     } finally {
       setIsSavingRemainderResponse(false);
+    }
+  };
+
+  const handleCloseRemainderByPhone = async () => {
+    if (!canManageLogistics || isSavingRemainderClosure || remainderClosureSubmitLockRef.current) return;
+    const contactName = remainderAgreementContact.trim();
+    const note = remainderAgreementNote.trim();
+    const requestedClosures = Object.entries(remainderClosureQuantities).flatMap(([rawIndex, rawQuantity]) => {
+      const itemIndex = Number(rawIndex);
+      const quantity = Number(rawQuantity);
+      return Number.isSafeInteger(quantity) && quantity > 0 ? [{ itemIndex, quantity }] : [];
+    });
+    if (requestedClosures.length === 0 || !contactName || note.length < 3) {
+      setSaveError('Indiquez les unités à clôturer, le nom du client joint et le contenu de son accord téléphonique.');
+      return;
+    }
+    const shortageExceeded = requestedClosures.find(({ itemIndex, quantity }) => quantity > getOrderClosableShortage(order, itemIndex));
+    if (shortageExceeded) {
+      setSaveError(`La quantité clôturée dépasse le manque non réservé pour « ${order.items[shortageExceeded.itemIndex]?.productName || 'cet article'} ».`);
+      return;
+    }
+    remainderClosureSubmitLockRef.current = true;
+    setIsSavingRemainderClosure(true);
+    try {
+      const closures: OrderRemainderClosure[] = requestedClosures.map(({ itemIndex, quantity }) => {
+        const item = order.items[itemIndex];
+        const quantityBefore = Math.max(0, Math.trunc(Number(item.quantity) || 0));
+        const quantityAfter = Math.max(0, quantityBefore - quantity);
+        const lineTotalBefore = Math.max(0, Math.trunc(Number(item.total) || 0));
+        return {
+          id: globalThis.crypto?.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+            const value = Math.floor(Math.random() * 16);
+            return (char === 'x' ? value : (value & 0x3) | 0x8).toString(16);
+          }),
+          itemIndex,
+          productName: item.productName,
+          variant: item.variant,
+          quantity,
+          quantityBefore,
+          quantityAfter,
+          lineTotalBefore,
+          lineTotalAfter: quantityBefore > 0 ? Math.round(lineTotalBefore * quantityAfter / quantityBefore) : 0,
+          contactMethod: 'telephone',
+          agreedByName: contactName,
+          note,
+          agreedAt: new Date().toISOString(),
+          recordedById: currentUser.id,
+          recordedByName: currentUser.contactName || currentUser.facilityName || 'Collaborateur Gloryday',
+        };
+      });
+      if (!await saveUpdatedOrder({ ...order, remainderClosures: [...(order.remainderClosures || []), ...closures] })) return;
+      setRemainderClosureQuantities({});
+      setRemainderAgreementNote('');
+      logAuditEvent(
+        currentUser,
+        'statut_commande',
+        'Reliquat clôturé après accord téléphonique',
+        order.reference,
+        closures.map((closure) => `${closure.quantity} × ${closure.productName} annulé(s), ${closure.quantityAfter} conservé(s) après accord de ${closure.agreedByName}`).join(' ; '),
+      );
+    } finally {
+      remainderClosureSubmitLockRef.current = false;
+      setIsSavingRemainderClosure(false);
     }
   };
 
@@ -1263,6 +1331,40 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
           {/* TAB 4: PARTIAL DELIVERY */}
           {activeTab === 'partial' && canManageLogistics && (
             <div className="space-y-3">
+              {order.status !== 'Annulée' && order.status !== 'Livrée' && (
+                <section className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-xs text-emerald-950">
+                  <h3 className="font-black">Accord client par téléphone · clôturer le manque</h3>
+                  <p className="mt-1 leading-relaxed">Après avoir appelé le client, indiquez les unités manquantes qu’il accepte de retirer de sa commande. Seules les unités non réservées et non réapprovisionnées peuvent être clôturées ici ; le stock déjà réservé reste protégé.</p>
+                  <label className="mt-2 block font-bold">Personne ayant donné l’accord
+                    <input value={remainderAgreementContact} onChange={(event) => setRemainderAgreementContact(event.target.value)} maxLength={120} placeholder="Nom du responsable joint" className="mt-1 w-full rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-normal outline-none focus:border-emerald-600" />
+                  </label>
+                  <div className="mt-2 space-y-2">
+                    {order.items.map((item, itemIndex) => {
+                      const shortage = getOrderClosableShortage(order, itemIndex);
+                      if (shortage < 1 || item.isQuote || Number(item.price) <= 0) return null;
+                      return (
+                        <div key={`close-${order.id}-${itemIndex}`} className="grid grid-cols-1 gap-2 rounded-lg border border-emerald-100 bg-white p-2 sm:grid-cols-[minmax(0,1fr)_120px] sm:items-center">
+                          <div className="min-w-0">
+                            <strong className="block truncate">{formatProductNameWithVariant(item.productName, item.variant)}</strong>
+                            <span className="text-[10px] text-emerald-800">Manquant sans réservation : {shortage} · commande actuelle : {item.quantity}</span>
+                          </div>
+                          <label className="text-[10px] font-bold text-slate-600">Unités annulées
+                            <input type="number" min="0" max={shortage} step="1" value={remainderClosureQuantities[itemIndex] ?? ''} onChange={(event) => setRemainderClosureQuantities((current) => ({ ...current, [itemIndex]: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums" aria-label={`Unités manquantes annulées pour ${item.productName}`} />
+                          </label>
+                        </div>
+                      );
+                    })}
+                    {!order.items.some((item, itemIndex) => getOrderClosableShortage(order, itemIndex) > 0 && !item.isQuote && Number(item.price) > 0) && (
+                      <p className="rounded-lg bg-white/80 p-2 text-[11px] text-slate-600">Aucun reliquat non réservé à clôturer. Les unités déjà réservées ou réapprovisionnées doivent d’abord être remises ou réaffectées au stock.</p>
+                    )}
+                  </div>
+                  <label className="mt-2 block font-bold">Note de l’appel et accord donné
+                    <textarea rows={2} maxLength={500} value={remainderAgreementNote} onChange={(event) => setRemainderAgreementNote(event.target.value)} placeholder="Ex. : Le responsable confirme par téléphone qu’il maintient 3 unités et annule les 2 unités manquantes." className="mt-1 w-full rounded-lg border border-emerald-200 bg-white p-2 text-xs font-normal outline-none focus:border-emerald-600" />
+                  </label>
+                  <button type="button" onClick={() => void handleCloseRemainderByPhone()} disabled={isSavingRemainderClosure || !remainderAgreementContact.trim() || remainderAgreementNote.trim().length < 3 || !Object.values(remainderClosureQuantities).some((value) => Number(value) > 0)} className="mt-2 rounded-lg bg-emerald-800 px-3 py-2 text-[11px] font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50">{isSavingRemainderClosure ? 'Enregistrement…' : 'Enregistrer l’accord et ajuster la commande'}</button>
+                  <p className="mt-1 text-[10px] text-emerald-800">La quantité et le montant estimé seront ajustés. {order.userId ? 'Le client recevra l’information dans son espace.' : 'L’accord sera conservé dans l’historique ; transmettez le document ajusté au client par votre canal habituel.'} L’échange reste daté et attribué dans l’historique.</p>
+                </section>
+              )}
               {latestClientRemainderRequest && (
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-950">
                   <div className="font-black">Choix transmis par le client · {latestClientRemainderRequest.status === 'pending' ? 'à traiter' : 'traité'}</div>
@@ -1346,6 +1448,20 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                         <strong>{new Date(record.fulfilledAt).toLocaleString('fr-FR')} · {record.recordedByName}</strong>
                         <p>{record.lines.map((line) => `${line.quantity} × ${order.items[line.itemIndex]?.productName || 'article'}${line.soldWithoutStockReservation ? ' · vendu sans sortie de stock' : ''}`).join(', ') || 'Signalement de reliquat, sans remise'}</p>
                         {record.notes && <p className="text-slate-500">{record.notes}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+              {(order.remainderClosures || []).length > 0 && (
+                <details className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs">
+                  <summary className="cursor-pointer font-bold text-emerald-900">Accords téléphoniques et reliquats clôturés ({order.remainderClosures!.length})</summary>
+                  <div className="mt-2 space-y-2">
+                    {order.remainderClosures!.map((closure) => (
+                      <div key={closure.id} className="rounded-lg bg-white p-2 text-slate-700">
+                        <strong>{new Date(closure.agreedAt).toLocaleString('fr-FR')} · {closure.recordedByName}</strong>
+                        <p>{closure.quantity} × {formatProductNameWithVariant(closure.productName, closure.variant || '')} annulé(s) après accord de {closure.agreedByName}. Quantité conservée : {closure.quantityAfter} sur {closure.quantityBefore}.</p>
+                        <p className="text-slate-500">{closure.note}</p>
                       </div>
                     ))}
                   </div>

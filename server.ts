@@ -6921,6 +6921,216 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
     const order = store.orders[idx];
     const body = req.body || {};
+    if (body.remainderClosures !== undefined) {
+      if (Object.keys(body).some((key) => key !== 'remainderClosures')) {
+        res.status(400).json({ error: 'Enregistrez séparément l’accord de clôture du reliquat et les autres opérations.' });
+        return;
+      }
+      if (user.role === 'client' || !(user.role === 'Super-Admin' || user.permissions?.some((permission) => ['logistics_manage', 'orders_manage'].includes(permission)) === true)) {
+        res.status(403).json({ error: 'Le droit de gestion des commandes ou de la logistique est requis pour clôturer un reliquat.' });
+        return;
+      }
+      if (!canAccessDiscountOrder(order, user)) {
+        res.status(403).json({ error: 'Cette commande ne fait pas partie des commandes accessibles à votre compte.' });
+        return;
+      }
+      const submittedClosures = body.remainderClosures;
+      const currentClosures = order.remainderClosures || [];
+      if (!Array.isArray(submittedClosures) || submittedClosures.length > 200 || submittedClosures.length < currentClosures.length) {
+        res.status(400).json({ error: 'L’historique de clôture du reliquat est invalide.' });
+        return;
+      }
+      if (order.status === 'Annulée' || order.status === 'Livrée') {
+        res.status(409).json({ error: 'Le reliquat ne peut plus être modifié après l’annulation ou la livraison de la commande.' });
+        return;
+      }
+      for (let index = 0; index < currentClosures.length; index += 1) {
+        if (JSON.stringify(submittedClosures[index] ?? null) !== JSON.stringify(currentClosures[index] ?? null)) {
+          res.status(409).json({ error: 'L’historique des accords téléphoniques ne peut pas être modifié ni supprimé.' });
+          return;
+        }
+      }
+      const newClosureInputs = submittedClosures.slice(currentClosures.length);
+      if (newClosureInputs.length === 0) {
+        res.json(redactOrderFinancialFields(order, user));
+        return;
+      }
+      const closureIds = new Set(currentClosures.map((closure) => closure.id));
+      const closureItemIndexes = new Set<number>();
+      const addedClosures: NonNullable<Order['remainderClosures']> = [];
+      const previousEstimatedTotal = Math.max(0, Math.trunc(Number(order.estimatedTotal) || 0));
+      const previousOrderSnapshot = JSON.parse(JSON.stringify(order)) as Order;
+      let totalReduction = 0;
+      const assignedName = user.contactName || user.facilityName || user.phone || 'Collaborateur Gloryday';
+      const now = new Date().toISOString();
+      for (const raw of newClosureInputs) {
+        const id = typeof raw?.id === 'string' ? raw.id : '';
+        const itemIndex = Number(raw?.itemIndex);
+        const quantity = Number(raw?.quantity);
+        const agreedByName = typeof raw?.agreedByName === 'string' ? raw.agreedByName.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 120) : '';
+        const note = typeof raw?.note === 'string' ? raw.note.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 500) : '';
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) || closureIds.has(id) ||
+            !Number.isInteger(itemIndex) || itemIndex < 0 || itemIndex >= order.items.length || closureItemIndexes.has(itemIndex) ||
+            !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000 || raw?.contactMethod !== 'telephone' ||
+            !agreedByName || note.length < 3) {
+          res.status(400).json({ error: 'Indiquez une quantité, le nom du client joint et une note confirmant son accord par téléphone.' });
+          return;
+        }
+        closureIds.add(id);
+        closureItemIndexes.add(itemIndex);
+        const item = order.items[itemIndex];
+        if (item.isQuote || Number(item.price) <= 0) {
+          res.status(409).json({ error: `« ${item.productName} » doit d’abord être chiffré avant de clôturer son reliquat.` });
+          return;
+        }
+        const delivered = (order.deliveryFulfillments || []).reduce((sum, fulfillment) => sum + fulfillment.lines
+          .filter((line) => line.itemIndex === itemIndex)
+          .reduce((lineSum, line) => lineSum + line.quantity, 0), 0);
+        const quantityBefore = Math.max(0, Math.trunc(Number(item.quantity) || 0));
+        const quantityAfter = quantityBefore - quantity;
+        if (quantityAfter < delivered) {
+          res.status(409).json({ error: `La quantité conservée pour « ${item.productName} » ne peut pas être inférieure aux unités déjà remises.` });
+          return;
+        }
+        const soldWithoutStock = getOrderSoldWithoutStockReservationQuantity(order, itemIndex);
+        const initiallyReserved = item.stockReservedQuantity === undefined
+          ? (item.isDeferredStock ? 0 : quantityBefore)
+          : Math.max(0, Math.trunc(Number(item.stockReservedQuantity) || 0));
+        const laterAllocated = Math.max(0, Math.trunc(Number(item.stockAllocatedQuantity) || 0));
+        const deliveredFromReserved = getOrderStockAllocatedDeliveredQuantity(order, itemIndex);
+        const reservedForFutureDelivery = Math.max(0, initiallyReserved + laterAllocated - deliveredFromReserved);
+        const unallocatedShortage = order.isDemoOrder
+          ? Math.max(0, quantityBefore - delivered)
+          : Math.max(0, quantityBefore - delivered - reservedForFutureDelivery);
+        if (quantity > unallocatedShortage) {
+          res.status(409).json({ error: `Seules ${unallocatedShortage} unité(s) de « ${item.productName} » ne sont pas déjà réservées ou réapprovisionnées. Remettez ou réaffectez d’abord les unités couvertes par le stock.` });
+          return;
+        }
+
+        const billedQuantity = (order.invoices || []).reduce((sum, invoice) => {
+          if (invoice.type === 'facture' && !invoice.lineItems?.length) return Number.POSITIVE_INFINITY;
+          return sum + (invoice.type === 'facture' ? 1 : -1) * (invoice.lineItems || [])
+            .filter((line) => line.itemIndex === itemIndex)
+            .reduce((lineSum, line) => lineSum + Math.max(0, Math.trunc(Number(line.quantity) || 0)), 0);
+        }, 0);
+        if (!Number.isFinite(billedQuantity) || Math.max(0, billedQuantity) > quantityAfter) {
+          res.status(409).json({ error: `Une facture couvre déjà plus d’unités de « ${item.productName} » que la quantité conservée. Faites d’abord corriger la facture.` });
+          return;
+        }
+
+        const lineTotalBefore = Math.max(0, Math.trunc(Number(item.total) || 0));
+        const lineTotalAfter = quantityBefore > 0 ? Math.round(lineTotalBefore * quantityAfter / quantityBefore) : 0;
+        const scaleLineAmount = (value: number | undefined) => value === undefined || quantityBefore <= 0
+          ? value
+          : Math.max(0, Math.round(Math.max(0, Number(value) || 0) * quantityAfter / quantityBefore));
+        order.items[itemIndex] = {
+          ...item,
+          quantity: quantityAfter,
+          total: lineTotalAfter,
+          ...(item.savings !== undefined ? { savings: scaleLineAmount(item.savings) } : {}),
+          ...(item.orderDiscountShare !== undefined ? { orderDiscountShare: scaleLineAmount(item.orderDiscountShare) } : {}),
+          isDeferredStock: order.isDemoOrder ? false : quantityAfter > soldWithoutStock + initiallyReserved + laterAllocated,
+        };
+        totalReduction += lineTotalBefore - lineTotalAfter;
+        addedClosures.push({
+          id,
+          itemIndex,
+          productName: item.productName,
+          variant: item.variant,
+          quantity,
+          quantityBefore,
+          quantityAfter,
+          lineTotalBefore,
+          lineTotalAfter,
+          contactMethod: 'telephone',
+          agreedByName,
+          note,
+          agreedAt: now,
+          recordedById: user.id,
+          recordedByName: assignedName,
+        });
+      }
+
+      order.remainderClosures = [...currentClosures, ...addedClosures];
+      order.estimatedTotal = Math.max(0, previousEstimatedTotal - totalReduction);
+      order.hasQuoteItems = order.items.some((item) => item.isQuote || item.isDeferredStock);
+      if (order.orderDiscountType) {
+        order.orderDiscountAmount = order.items.reduce((sum, item) => sum + Math.max(0, Math.trunc(Number(item.orderDiscountShare) || 0)), 0);
+      }
+      if (order.orderDiscountType === 'amount') {
+        order.orderDiscountValue = order.orderDiscountAmount;
+      }
+      const hasAcceptedProducts = order.items.some((item) => item.quantity > 0);
+      const fullyDelivered = hasAcceptedProducts && order.items.every((item, itemIndex) => {
+        const delivered = (order.deliveryFulfillments || []).reduce((sum, fulfillment) => sum + fulfillment.lines
+          .filter((line) => line.itemIndex === itemIndex)
+          .reduce((lineSum, line) => lineSum + line.quantity, 0), 0);
+        return delivered >= item.quantity;
+      });
+      if (fullyDelivered) {
+        order.status = 'Livrée';
+        order.deliveryStage = 'delivered';
+      } else if (!hasAcceptedProducts) {
+        order.status = 'Annulée';
+        order.cancellationReason = 'Commande annulée après accord téléphonique sur l’indisponibilité des articles.';
+      }
+      if ((order.deliveryFulfillments || []).length > 0) order.isPartialDelivery = !fullyDelivered;
+      order.isPaid = getOrderPaidAmount(order) >= getOrderBillingTotal(order);
+      for (const closure of addedClosures) {
+        appendOrderTimelineEvent(order, {
+          type: 'remainder_closed',
+          label: 'Commande ajustée après accord téléphonique',
+          timestamp: closure.agreedAt,
+          description: `${closure.quantity} × ${closure.productName}${closure.variant ? ` (${closure.variant})` : ''} non servi(s) annulé(s) après accord de ${closure.agreedByName}. Quantité conservée : ${closure.quantityAfter} sur ${closure.quantityBefore}. ${closure.note}`.slice(0, 500),
+        });
+      }
+      const closedSummary = addedClosures.map((closure) => `${closure.quantity} × ${closure.productName} annulé(s), ${closure.quantityAfter} conservé(s)`).join(' ; ');
+      const totalMessage = `Le montant estimé de la commande passe de ${previousEstimatedTotal.toLocaleString('fr-FR')} à ${order.estimatedTotal.toLocaleString('fr-FR')} FCFA.`;
+      const staffLog = appendStaffLog(user, {
+        category: 'orders',
+        severity: 'warning',
+        actionLabel: 'Reliquat clôturé après accord téléphonique',
+        targetType: 'order',
+        targetId: order.id,
+        targetLabel: `${order.reference} · ${order.customer.facilityName}`,
+        details: `${closedSummary}. Accord recueilli auprès de ${addedClosures.map((closure) => closure.agreedByName).join(', ')}. ${totalMessage}`,
+        previousValue: `${previousEstimatedTotal.toLocaleString('fr-FR')} FCFA`,
+        newValue: `${order.estimatedTotal.toLocaleString('fr-FR')} FCFA`,
+      });
+      let clientNotification: AppNotification | undefined;
+      if (order.userId) {
+        clientNotification = {
+          id: `notif-${randomUUID()}`,
+          timestamp: now,
+          type: 'admin_message',
+          title: 'Commande ajustée selon votre accord',
+          orderId: order.id,
+          orderReference: order.reference,
+          message: `À la suite de votre échange téléphonique avec Gloryday Pharma, votre commande a été ajustée : ${closedSummary}. ${totalMessage}`,
+          targetRole: 'client',
+          userId: order.userId,
+          read: false,
+          actionUrl: '/#dashboard',
+        };
+        store.notifications.unshift(clientNotification);
+      }
+      try {
+        if (persistence) {
+          await persistence.persistOrderFinance({ order, notifications: clientNotification ? [clientNotification] : [], staffLog });
+          if (!process.env.VERCEL) saveStoreLocal(store);
+        } else {
+          saveStoreLocal(store);
+        }
+      } catch (error) {
+        if (clientNotification) store.notifications = store.notifications.filter((notification) => notification.id !== clientNotification!.id);
+        store.staffLogs = (store.staffLogs || []).filter((entry) => entry.id !== staffLog.id);
+        store.orders[idx] = previousOrderSnapshot;
+        throw error;
+      }
+      if (clientNotification) scheduleBackgroundTask(sendPushForNotification(clientNotification), `accord de reliquat ${order.reference}`);
+      res.json(redactOrderFinancialFields(order, user));
+      return;
+    }
     const locallyAllocatedInvoiceNumbers = new Set<string>();
     const allocateDocumentNumber = async (type: 'facture' | 'avoir', issueDate: string): Promise<string> => {
       if (persistence) return persistence.allocateInvoiceNumber(type, issueDate);

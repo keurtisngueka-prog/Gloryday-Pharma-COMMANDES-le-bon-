@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { Order, OrderStatus, OrderTimelineEvent, User, MobilePaymentDetails, ClientRemainderChoice, DirectMessage, DirectMessageAttachment } from '../types';
 import { formatCollectionDueDate, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
-import { getOrderBillingTotal, getOrderDeliveredQuantity, getOrderRemainingQuantity } from '../utils/orderFulfillment';
+import { getOrderBillingTotal, getOrderClosedRemainderQuantity, getOrderDeliveredQuantity, getOrderOriginalQuantity, getOrderRemainingQuantity } from '../utils/orderFulfillment';
 import { downloadInvoiceProjectPdf, generateInternalPurchaseOrderPdf } from '../utils/pdfGenerator';
 import { 
   computeDeliveryTimeWindow, 
@@ -2076,7 +2076,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                 const deliveredQuantity = order.status === 'Livrée' && !trackedDeliveries
                                   ? item.quantity
                                   : getOrderDeliveredQuantity(order, itemIndex);
-                                const remainingQuantity = Math.max(0, item.quantity - deliveredQuantity);
+                                const remainingQuantity = order.status === 'Livrée' && !trackedDeliveries
+                                  ? 0
+                                  : getOrderRemainingQuantity(order, itemIndex);
+                                const originalQuantity = getOrderOriginalQuantity(order, itemIndex);
+                                const closedRemainderQuantity = getOrderClosedRemainderQuantity(order, itemIndex);
                                 const deliveryLineStatus = item.isQuote
                                   ? 'À chiffrer'
                                   : remainingQuantity === 0
@@ -2094,11 +2098,17 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                       </div>
                                       <span className={`rounded-full px-2 py-1 text-[9px] font-extrabold ${remainingQuantity > 0 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'}`}>{deliveryLineStatus}</span>
                                     </div>
-                                    <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-                                      <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Commandé</div><div className="mt-0.5 text-xs font-black tabular-nums text-slate-800">{item.quantity}</div></div>
+                                    <div className="mt-2 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+                                      <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Demandé au départ</div><div className="mt-0.5 text-xs font-black tabular-nums text-slate-800">{originalQuantity}</div></div>
+                                      <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Quantité retenue</div><div className="mt-0.5 text-xs font-black tabular-nums text-slate-800">{item.quantity}</div></div>
                                       <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Remis</div><div className="mt-0.5 text-xs font-black tabular-nums text-emerald-800">{deliveredQuantity}</div></div>
                                       <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Reste</div><div className="mt-0.5 text-xs font-black tabular-nums text-amber-800">{remainingQuantity}</div></div>
                                     </div>
+                                    {closedRemainderQuantity > 0 && (
+                                      <p className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-2 text-[10px] leading-relaxed text-emerald-900">
+                                        {closedRemainderQuantity} unité(s) manquante(s) clôturée(s) après accord téléphonique. Le montant estimé a été ajusté.
+                                      </p>
+                                    )}
                                     {remainingQuantity > 0 && !item.isQuote && (
                                       <p className="mt-2 text-[10px] leading-relaxed text-slate-600">
                                         {nextPendingDelivery

@@ -51,7 +51,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   if (!isOpen) return null;
 
   const filtered = notifications.filter(n => {
-    if (filterType === 'orders') return n.type === 'order_created' || n.type === 'status_changed' || n.type === 'payment_updated';
+    if (filterType === 'orders') return n.type === 'order_created' || n.type === 'status_changed' || n.type === 'payment_updated' || (n.type === 'admin_message' && Boolean(n.orderId));
     if (filterType === 'promos') return n.type === 'promotion';
     return true;
   });

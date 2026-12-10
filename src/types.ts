@@ -251,6 +251,25 @@ export interface ClientRemainderRequest {
   responseNote?: string;
 }
 
+/** Staff record of a customer-approved cancellation of unavailable line quantities. */
+export interface OrderRemainderClosure {
+  id: string;
+  itemIndex: number;
+  productName: string;
+  variant?: string;
+  quantity: number;
+  quantityBefore: number;
+  quantityAfter: number;
+  lineTotalBefore: number;
+  lineTotalAfter: number;
+  contactMethod: 'telephone';
+  agreedByName: string;
+  note: string;
+  agreedAt: string;
+  recordedById: string;
+  recordedByName: string;
+}
+
 export type ClientOrderChangeRequestType = 'modification' | 'annulation';
 export type ClientOrderChangeRequestStatus = 'pending' | 'needs_info' | 'accepted' | 'rejected' | 'completed';
 
@@ -408,7 +427,7 @@ export interface DeliveryProof {
   timestamp: string;
 }
 
-export type OrderTimelineEventType = 'order_received' | 'status_changed' | 'courier_assigned' | 'delivery_stage' | 'delivery_fulfillment';
+export type OrderTimelineEventType = 'order_received' | 'status_changed' | 'courier_assigned' | 'delivery_stage' | 'delivery_fulfillment' | 'remainder_closed';
 
 export interface OrderTimelineEvent {
   id: string;
@@ -494,6 +513,7 @@ export interface Order {
   partialDeliveryNotes?: string;
   deliveryFulfillments?: DeliveryFulfillment[];
   clientRemainderRequests?: ClientRemainderRequest[];
+  remainderClosures?: OrderRemainderClosure[];
   /** Formal client requests to change or cancel an order, with a recorded team decision. */
   clientOrderChangeRequests?: ClientOrderChangeRequest[];
   pdfUrl?: string;
