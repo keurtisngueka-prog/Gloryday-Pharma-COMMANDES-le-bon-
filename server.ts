@@ -7693,17 +7693,26 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         : null;
       const type = raw.type === 'acompte' || raw.type === 'solde' ? raw.type : null;
       const transactionReference = typeof raw.transactionReference === 'string' ? raw.transactionReference.trim().slice(0, 120) : '';
-      if (!type || !paymentMethod || !Number.isSafeInteger(amount) || amount <= 0 ||
-          raw.status !== 'valide' || raw.verificationConfirmed !== true || !transactionReference) {
-        res.status(400).json({ error: 'Pour enregistrer un versement, indiquez sa référence ou le numéro du reçu et confirmez que les fonds ont été reçus.' });
+      if (!type || !paymentMethod || !Number.isSafeInteger(amount) || amount <= 0 || raw.status !== 'valide') {
+        res.status(400).json({ error: 'Les informations du versement sont invalides.' });
         return;
       }
-      const normalizedReference = transactionReference.toLocaleLowerCase('fr');
-      if (usedPaymentReferences.has(normalizedReference)) {
-        res.status(409).json({ error: 'Cette référence ou ce numéro de reçu est déjà associé à un paiement.' });
+      if (paymentMethod !== 'especes' && !transactionReference) {
+        res.status(400).json({ error: 'Pour ce mode de paiement, indiquez la référence ou le numéro du reçu.' });
         return;
       }
-      usedPaymentReferences.add(normalizedReference);
+      if (raw.verificationConfirmed !== true) {
+        res.status(400).json({ error: 'Confirmez que les fonds ont bien été reçus.' });
+        return;
+      }
+      if (transactionReference) {
+        const normalizedReference = transactionReference.toLocaleLowerCase('fr');
+        if (usedPaymentReferences.has(normalizedReference)) {
+          res.status(409).json({ error: 'Cette référence ou ce numéro de reçu est déjà associé à un paiement.' });
+          return;
+        }
+        usedPaymentReferences.add(normalizedReference);
+      }
       const verifiedAt = new Date().toISOString();
       newInstallments.push({
         id: raw.id.slice(0, 120),
