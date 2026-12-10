@@ -1,5 +1,4 @@
 import { InvoiceRecord, Order } from '../types';
-import { getOrderPaidAmount, getOrderRemainingBalance } from './orderFinance';
 import { formatProductNameWithVariant, formatProductReference } from './productDisplay';
 import { formatInvoiceDate } from './formatInvoiceDate';
 import { amountInFrenchWords } from './frenchAmountInWords';
@@ -154,12 +153,12 @@ export async function generateOrderPdf(order: Order, options?: { applyCss?: bool
 
     doc.setTextColor(ink[0], ink[1], ink[2]);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
+    doc.setFontSize(16);
     doc.text('PROFORMA INDICATIVE', margin, 41);
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
     doc.roundedRect(pageWidth - 83, 32, 69, 25, 2, 2, 'FD');
-    doc.setFontSize(8.5);
+    doc.setFontSize(9);
     doc.text(text(`Réf. : ${order.reference}`), pageWidth - 78, 39);
     doc.setFont('helvetica', 'normal');
     doc.text(text(`Date : ${orderDate}`), pageWidth - 78, 45);
@@ -227,16 +226,16 @@ export async function generateOrderPdf(order: Order, options?: { applyCss?: bool
 
   const drawTableHeader = (top: number) => {
     doc.setFillColor(green[0], green[1], green[2]);
-    doc.rect(margin, top, contentWidth, 8, 'F');
+    doc.rect(margin, top, contentWidth, 9, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.text('Réf.', margin + 4, top + 5.5);
-    doc.text('Article et variante', margin + 28, top + 5.5);
-    doc.text(text('Qté'), 126, top + 5.5, { align: 'center' });
-    doc.text('Prix unit.', 154, top + 5.5, { align: 'right' });
-    doc.text('Remise', 179, top + 5.5, { align: 'right' });
-    doc.text('Total (F CFA)', pageWidth - margin - 4, top + 5.5, { align: 'right' });
+    doc.setFontSize(9.5);
+    doc.text('Réf.', margin + 4, top + 6);
+    doc.text('Article et variante', margin + 28, top + 6);
+    doc.text(text('Qté'), 126, top + 6, { align: 'center' });
+    doc.text('Prix unit.', 154, top + 6, { align: 'right' });
+    doc.text('Remise', 179, top + 6, { align: 'right' });
+    doc.text('Total (F CFA)', pageWidth - margin - 4, top + 6, { align: 'right' });
   };
 
   let y = clientBoxBottom + 8;
@@ -245,25 +244,25 @@ export async function generateOrderPdf(order: Order, options?: { applyCss?: bool
     y = 20;
   }
   drawTableHeader(y);
-  y += 8;
+  y += 9;
 
   let totalSavings = 0;
   let itemsSubtotal = 0;
   const items = order.items || [];
-  const rowFontSize = items.length > 16 ? 7 : items.length > 10 ? 8 : 9;
-  const rowLineHeight = rowFontSize * 0.38;
-  const minimumRowHeight = items.length > 16 ? 7 : items.length > 10 ? 8 : 8.5;
+  const rowFontSize = items.length > 16 ? 8 : items.length > 10 ? 9 : 10;
+  const rowLineHeight = rowFontSize * 0.4;
+  const minimumRowHeight = items.length > 16 ? 8 : items.length > 10 ? 9 : 9.5;
   items.forEach((item, index) => {
     const itemLabel = text(formatProductNameWithVariant(item.productName, item.variant));
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(rowFontSize);
     const labelLines = doc.splitTextToSize(itemLabel || 'Article', 76);
-    const rowHeight = Math.max(minimumRowHeight, labelLines.length * rowLineHeight + 1.4);
+    const rowHeight = Math.max(minimumRowHeight, labelLines.length * rowLineHeight + 1.8);
     if (y + rowHeight > pageHeight - 28) {
       doc.addPage();
       y = 20;
       drawTableHeader(y);
-      y += 8;
+      y += 9;
     }
     if (index % 2 === 1) {
       doc.setFillColor(248, 250, 252);
@@ -309,8 +308,8 @@ export async function generateOrderPdf(order: Order, options?: { applyCss?: bool
   const orderDiscountAmount = Math.min(totalSavings, Math.max(0, Number(order.orderDiscountAmount) || 0));
   const totalsRows = 2 + (deliveryFee > 0 ? 1 : 0) + (cssAmount > 0 ? 1 : 0) + (totalSavings > 0 ? 1 : 0) + (orderDiscountAmount > 0 ? 1 : 0);
   const amountInWordsLines = doc.splitTextToSize(text(`${amountInFrenchWords(orderTotal)} francs CFA`), 84);
-  const boxHeight = 18 + totalsRows * 6 + amountInWordsLines.length * 4.2;
-  if (y + boxHeight + 42 > pageHeight - 18) {
+  const boxHeight = 21 + totalsRows * 7 + amountInWordsLines.length * 4.8;
+  if (y + boxHeight + 47 > pageHeight - 18) {
     doc.addPage();
     y = 22;
   }
@@ -319,57 +318,57 @@ export async function generateOrderPdf(order: Order, options?: { applyCss?: bool
   const totalsBoxWidth = 92;
   doc.setFillColor(pale[0], pale[1], pale[2]);
   doc.roundedRect(totalsBoxX, y, totalsBoxWidth, boxHeight, 2, 2, 'F');
-  doc.setFontSize(9);
+  doc.setFontSize(10);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(ink[0], ink[1], ink[2]);
   let totalY = y + 7;
   doc.text('Sous-total articles', totalsBoxX + 4, totalY);
   doc.text(`${formatPdfAmount(itemsSubtotal)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
   if (cssAmount > 0) {
-    totalY += 6;
+    totalY += 7;
     doc.text('CSS 1 %', totalsBoxX + 4, totalY);
     doc.text(`${formatPdfAmount(cssAmount)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
   }
   if (deliveryFee > 0) {
-    totalY += 6;
+    totalY += 7;
     doc.text('Livraison', totalsBoxX + 4, totalY);
     doc.text(`${formatPdfAmount(deliveryFee)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
   }
   if (totalSavings > 0) {
-    totalY += 6;
+    totalY += 7;
     doc.setTextColor(5, 150, 105);
     doc.text(text(`Remises incluses : -${formatPdfAmount(totalSavings)} F CFA`), totalsBoxX + 4, totalY);
   }
   if (orderDiscountAmount > 0) {
-    totalY += 6;
+    totalY += 7;
     doc.setTextColor(5, 150, 105);
     doc.text(text(`Dont remise de commande : -${formatPdfAmount(orderDiscountAmount)} F CFA`), totalsBoxX + 4, totalY);
   }
-  totalY += 7;
+  totalY += 8;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
+  doc.setFontSize(12.5);
   doc.setTextColor(0, 0, 0);
   doc.text(text('TOTAL ESTIMÉ'), totalsBoxX + 4, totalY);
   doc.text(`${formatPdfAmount(orderTotal)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
-  doc.setFontSize(8.5);
+  doc.setFontSize(9.5);
   doc.text(amountInWordsLines, totalsBoxX + 4, totalY + 5.5, { lineHeightFactor: 1.0 });
 
   const signatureTop = y + boxHeight + 6;
   const signatureGap = 8;
   const signatureWidth = (contentWidth - signatureGap) / 2;
   doc.setDrawColor(195, 216, 202);
-  doc.roundedRect(margin, signatureTop, signatureWidth, 28, 2, 2, 'S');
-  doc.roundedRect(margin + signatureWidth + signatureGap, signatureTop, signatureWidth, 28, 2, 2, 'S');
+  doc.roundedRect(margin, signatureTop, signatureWidth, 32, 2, 2, 'S');
+  doc.roundedRect(margin + signatureWidth + signatureGap, signatureTop, signatureWidth, 32, 2, 2, 'S');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(9.5);
   doc.setTextColor(35, 38, 45);
   doc.text('ACCORD DU CLIENT', margin + 4, signatureTop + 6);
   doc.text('GLORYDAY PHARMA', margin + signatureWidth + signatureGap + 4, signatureTop + 6);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(8.8);
   doc.setTextColor(106, 106, 107);
-  doc.text('Date, nom et signature', margin + 4, signatureTop + 23);
-  doc.text('Signature et cachet', margin + signatureWidth + signatureGap + 4, signatureTop + 23);
+  doc.text('Date, nom et signature', margin + 4, signatureTop + 27);
+  doc.text('Signature et cachet', margin + signatureWidth + signatureGap + 4, signatureTop + 27);
 
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
@@ -377,7 +376,7 @@ export async function generateOrderPdf(order: Order, options?: { applyCss?: bool
     doc.setDrawColor(226, 232, 240);
     doc.line(margin, pageHeight - 14, pageWidth - margin, pageHeight - 14);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
+    doc.setFontSize(8.2);
     doc.setTextColor(muted[0], muted[1], muted[2]);
     doc.text(text('Prix en F CFA hors taxes. Commande à confirmer par Gloryday Pharma.'), margin, pageHeight - 9);
     doc.text(text(`${order.reference} | Page ${page}/${pageCount}`), pageWidth - margin, pageHeight - 9, { align: 'right' });
@@ -586,10 +585,6 @@ export async function generateInvoiceProjectPdf(
   const printableAddress = formatConcisePdfAddress(order.customer.deliveryAddress, order.customer.city);
   const title = invoice.type === 'facture' ? 'FACTURE' : 'AVOIR';
   const customerOrderNumber = invoice.customerOrderNumber?.trim() || order.customerOrderNumber?.trim() || '';
-  const paymentLabels: Record<string, string> = {
-    especes: 'Espèces', airtel_money: 'Airtel Money', moov_money: 'Moov Money',
-    virement: 'Virement bancaire', cheque: 'Chèque', en_compte: 'Paiement en compte',
-  };
 
   // En-tête sobre, inspiré de la facture papier Gloryday.
   doc.setDrawColor(brandGreen[0], brandGreen[1], brandGreen[2]);
@@ -610,7 +605,7 @@ export async function generateInvoiceProjectPdf(
 
   doc.setTextColor(ink[0], ink[1], ink[2]);
   doc.setFont('times', 'normal');
-  doc.setFontSize(7.7);
+  doc.setFontSize(8.6);
   doc.text('NIF : 250301 T', margin, 42);
   doc.text('RCCM : GA.LBV-01 2021-A10-00629', margin, 47);
   doc.text('BP 20350 · Libreville, Gabon', margin, 52);
@@ -623,14 +618,14 @@ export async function generateInvoiceProjectPdf(
   doc.setFontSize(19);
   doc.text(text(title), metaX, 21, { align: 'right' });
   doc.setTextColor(ink[0], ink[1], ink[2]);
-  doc.setFontSize(8.4);
+  doc.setFontSize(9.1);
   const referenceParts = [`N° ${invoice.number}`, customerOrderNumber ? `BC client ${customerOrderNumber}` : ''];
   const referenceLines = doc.splitTextToSize(text(referenceParts.filter(Boolean).join(' / ')), 82);
   doc.text(referenceLines, metaX, 31, { align: 'right', lineHeightFactor: 1.0 });
   const dateY = 31 + Math.max(1, referenceLines.length) * 3.6 + 1;
   const orderY = dateY + 6.5;
   doc.setFont('times', 'normal');
-  doc.setFontSize(8.2);
+  doc.setFontSize(9);
   doc.text(text(`Date : ${formatInvoiceDate(invoice.issueDate)}`), metaX, dateY, { align: 'right' });
   doc.text(text(`Commande : ${invoice.orderReference}`), metaX, orderY, { align: 'right' });
   if (invoice.reason) {
@@ -648,36 +643,30 @@ export async function generateInvoiceProjectPdf(
     ? facilityName.slice(text(facilityType).length).trim()
     : facilityName;
   doc.setFont('times', 'bold');
-  doc.setFontSize(8.4);
+  doc.setFontSize(9.2);
   const facilityNameLines = doc.splitTextToSize(facilityNameWithoutType || facilityName, 64).slice(0, 3);
-  const contactY = clientTop + 13 + Math.max(1, facilityNameLines.length) * 3.2 + 2.5;
-  const customerOrderNumberY = contactY + 5;
-  const clientHeight = Math.max(31, (customerOrderNumber ? customerOrderNumberY : contactY) + 4 - clientTop);
+    const contactY = clientTop + 13 + Math.max(1, facilityNameLines.length) * 3.7 + 2.5;
+    const clientHeight = Math.max(32, contactY + 5 - clientTop);
   doc.setFillColor(pale[0], pale[1], pale[2]);
   doc.setDrawColor(rule[0], rule[1], rule[2]);
   doc.setLineWidth(0.25);
   doc.rect(margin, clientTop, contentWidth, clientHeight, 'FD');
   doc.setFont('times', 'bold');
-  doc.setFontSize(7.4);
+  doc.setFontSize(8.3);
   doc.setTextColor(brandGreen[0], brandGreen[1], brandGreen[2]);
   doc.text('CLIENT / DESTINATAIRE', margin + 4, clientTop + 6.5);
   doc.text('CONTACT ET LIVRAISON', margin + 105, clientTop + 6.5);
   doc.setFont('times', 'bold');
-  doc.setFontSize(7.5);
+  doc.setFontSize(8.3);
   doc.setTextColor(brandGreen[0], brandGreen[1], brandGreen[2]);
   doc.text(text(facilityType).toUpperCase(), margin + 4, clientTop + 14);
   doc.setFont('times', 'bold');
   doc.setTextColor(ink[0], ink[1], ink[2]);
-  doc.setFontSize(8.4);
+  doc.setFontSize(9.2);
   doc.text(facilityNameLines, margin + 34, clientTop + 14, { lineHeightFactor: 1.0 });
   doc.setFont('times', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(9);
   doc.text(text(`Responsable : ${order.customer.contactName || 'Non renseigné'}`), margin + 4, contactY);
-  if (customerOrderNumber) {
-    doc.setFont('times', 'bold');
-    doc.text(text(`BC client : ${customerOrderNumber}`), margin + 4, customerOrderNumberY, { maxWidth: 96 });
-    doc.setFont('times', 'normal');
-  }
   const phones = [order.customer.phone, order.customer.secondaryPhone].filter(Boolean).join(' | ');
   doc.text(text(`Tél. : ${phones || 'Non renseigné'}`), margin + 105, clientTop + 14, { maxWidth: contentWidth - 109 });
   doc.text(text(`Adresse : ${printableAddress}`), margin + 105, clientTop + 22, { maxWidth: contentWidth - 109 });
@@ -693,25 +682,22 @@ export async function generateInvoiceProjectPdf(
   const totalX = x[6] - 3;
   const drawTableHeader = (top: number) => {
     doc.setFillColor(brandGreen[0], brandGreen[1], brandGreen[2]);
-    doc.rect(margin, top, contentWidth, 8, 'F');
+    doc.rect(margin, top, contentWidth, 9, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('times', 'bold');
-    doc.setFontSize(8);
-    doc.text('Référence', referenceX, top + 5.5);
-    doc.text('Désignation', designationX, top + 5.5);
-    doc.text('Qté', quantityX, top + 5.5, { align: 'center' });
-    doc.text('P.U. HT', unitPriceX, top + 5.5, { align: 'right' });
-    doc.text('Remise', discountX, top + 5.5, { align: 'right' });
-    doc.text('Montant HT', totalX, top + 5.5, { align: 'right' });
+    doc.setFontSize(9.2);
+    doc.text('Référence', referenceX, top + 6);
+    doc.text('Désignation', designationX, top + 6);
+    doc.text('Qté', quantityX, top + 6, { align: 'center' });
+    doc.text('P.U. HT', unitPriceX, top + 6, { align: 'right' });
+    doc.text('Remise', discountX, top + 6, { align: 'right' });
+    doc.text('Montant HT', totalX, top + 6, { align: 'right' });
     doc.setDrawColor(255, 255, 255);
     doc.setLineWidth(0.2);
-    x.forEach((edge) => doc.line(edge, top, edge, top + 8));
+    x.forEach((edge) => doc.line(edge, top, edge, top + 9));
   };
 
   const includeStamp = invoice.includeStamp === true;
-  const paidAmount = Math.min(invoice.totalTTC, getOrderPaidAmount(order));
-  const remainingAmount = Math.min(invoice.totalTTC, getOrderRemainingBalance(order));
-  const showPaymentPanel = invoice.type === 'facture';
   const invoiceItems = invoice.lineItems?.length
     ? invoice.lineItems.map((item) => ({
         productId: item.productId,
@@ -725,26 +711,26 @@ export async function generateInvoiceProjectPdf(
         isQuote: item.isQuote || false,
       }))
     : (order.items || []);
-  const finalContentReserve = 113;
+  const finalContentReserve = 117;
   const finalContentLimit = pageHeight - finalContentReserve;
   let y = clientTop + clientHeight + 5;
   drawTableHeader(y);
-  y += 8;
-  const rowSpace = Math.max(5.8, (finalContentLimit - y - 2) / Math.max(1, invoiceItems.length));
-  const invoiceRowFontSize = Math.max(6.8, Math.min(9, (rowSpace - 1.4) / 0.8));
-  const invoiceRowLineHeight = invoiceRowFontSize * 0.38;
-  const invoiceMinimumRowHeight = Math.min(9, Math.max(6.8, rowSpace));
+  y += 9;
+  const rowSpace = Math.max(7, (finalContentLimit - y - 2) / Math.max(1, invoiceItems.length));
+  const invoiceRowFontSize = Math.max(8, Math.min(10, (rowSpace - 1.4) / 0.78));
+  const invoiceRowLineHeight = invoiceRowFontSize * 0.4;
+  const invoiceMinimumRowHeight = Math.max(8.5, Math.min(10, rowSpace));
   invoiceItems.forEach((item, index) => {
     const label = text(formatProductNameWithVariant(item.productName || 'Article', item.variant));
     doc.setFont('times', 'normal');
     doc.setFontSize(invoiceRowFontSize);
     const labelLines = doc.splitTextToSize(label, columns[1] - 7);
-    const rowHeight = Math.max(invoiceMinimumRowHeight, labelLines.length * invoiceRowLineHeight + 1.4);
+    const rowHeight = Math.max(invoiceMinimumRowHeight, labelLines.length * invoiceRowLineHeight + 1.8);
     if (y + rowHeight > finalContentLimit) {
       doc.addPage();
       y = 20;
       drawTableHeader(y);
-      y += 8;
+      y += 9;
     }
     if (index % 2 === 1) {
       doc.setFillColor(pale[0], pale[1], pale[2]);
@@ -782,59 +768,27 @@ export async function generateInvoiceProjectPdf(
   x.forEach((edge) => doc.line(edge, itemRowsEnd, edge, tableBottom));
   doc.line(margin, tableBottom, pageWidth - margin, tableBottom);
 
-  const lastConfirmedPayment = [...(order.installments || [])].reverse().find((installment) => installment.status === 'valide');
-  const paymentMethod = lastConfirmedPayment?.paymentMethod || order.customer.paymentMethod || '';
-  const paymentStatus = remainingAmount <= 0
-    ? 'Paiement intégral confirmé'
-    : paymentMethod === 'en_compte'
-    ? (paidAmount > 0 ? 'Paiement en compte · acompte reçu' : 'Paiement en compte')
-    : paidAmount > 0 ? 'Acompte reçu · solde dû' : 'À régler';
-  const dueDate = order.collectionDueDate ? order.collectionDueDate.split('-').reverse().join('/') : '';
-
-  const paymentX = margin;
-  const summaryY = tableBottom + 7;
-  const panelGap = 8;
-  const panelWidth = (contentWidth - panelGap) / 2;
-  const paymentHeight = 53;
+  let summaryY = tableBottom + 7;
   doc.setFont('times', 'bold');
-  doc.setFontSize(8.6);
+  doc.setFontSize(9.8);
   const amountInWordsLines = doc.splitTextToSize(
     text(`${amountInFrenchWords(invoice.totalTTC)} francs CFA`),
-    panelWidth - 8,
+    contentWidth - 8,
   );
-  const summaryHeight = Math.max(paymentHeight, 46 + amountInWordsLines.length * 4.2);
-  if (showPaymentPanel) {
-    doc.setFillColor(pale[0], pale[1], pale[2]);
-    doc.setDrawColor(rule[0], rule[1], rule[2]);
-    doc.rect(paymentX, summaryY, panelWidth, summaryHeight, 'FD');
-    doc.setFont('times', 'bold');
-    doc.setFontSize(8.2);
-    doc.setTextColor(brandGreen[0], brandGreen[1], brandGreen[2]);
-    doc.text(remainingAmount <= 0 ? 'FACTURE RÉGLÉE' : 'PAIEMENT À COMPLÉTER', paymentX + 4, summaryY + 6);
-    doc.setFont('times', 'normal');
-    doc.setFontSize(7.4);
-    doc.setTextColor(ink[0], ink[1], ink[2]);
-    doc.text(text(`Mode : ${paymentLabels[paymentMethod] || 'À convenir'}`), paymentX + 4, summaryY + 12, { maxWidth: panelWidth - 8 });
-    doc.text(text(`Situation : ${paymentStatus}`), paymentX + 4, summaryY + 18, { maxWidth: panelWidth - 8 });
-    if (paidAmount > 0) doc.text(text(`Déjà réglé : ${formatPdfAmount(paidAmount)} F CFA`), paymentX + 4, summaryY + 24);
-    doc.setFont('times', 'bold');
-    doc.text(text(`${remainingAmount <= 0 ? 'Reste à payer' : 'Solde à régler'} : ${formatPdfAmount(remainingAmount)} F CFA`), paymentX + 4, summaryY + 30);
-    if (dueDate && remainingAmount > 0) {
-      doc.setFont('times', 'normal');
-      doc.text(text(`Échéance : ${dueDate}`), paymentX + 4, summaryY + 36);
-    }
+  const totalsX = margin;
+  const totalsWidth = contentWidth;
+  const totalsHeight = Math.max(58, 53 + amountInWordsLines.length * 5);
+  if (summaryY + totalsHeight + 6 + 33 > pageHeight - 14) {
+    doc.addPage();
+    summaryY = 20;
   }
-
-  const totalsX = showPaymentPanel ? paymentX + panelWidth + panelGap : paymentX;
-  const totalsWidth = showPaymentPanel ? panelWidth : contentWidth;
-  const totalsHeight = summaryHeight;
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(rule[0], rule[1], rule[2]);
   doc.rect(totalsX, summaryY, totalsWidth, totalsHeight, 'FD');
   doc.setFillColor(pale[0], pale[1], pale[2]);
   doc.rect(totalsX, summaryY, totalsWidth, 8, 'F');
   doc.setFont('times', 'bold');
-  doc.setFontSize(8.2);
+  doc.setFontSize(9.2);
   doc.setTextColor(brandGreen[0], brandGreen[1], brandGreen[2]);
   doc.text('RÉCAPITULATIF', totalsX + 4, summaryY + 5.6);
   const totalRow = (label: string, amount: number, top: number, bold = false) => {
@@ -842,12 +796,12 @@ export async function generateInvoiceProjectPdf(
     doc.text(text(label), totalsX + 4, top);
     doc.text(`${formatPdfAmount(amount)} F CFA`, totalsX + totalsWidth - 4, top, { align: 'right' });
   };
-  doc.setFontSize(7.7);
+  doc.setFontSize(9);
   doc.setTextColor(ink[0], ink[1], ink[2]);
   totalRow('Total HT', invoice.totalHT, summaryY + 13);
   if (invoice.tvaRate === 0) {
     doc.setFont('times', 'normal');
-    doc.text('TVA 0 % · non appliquée', totalsX + 4, summaryY + 19);
+    doc.text('TVA 0 %', totalsX + 4, summaryY + 19);
   } else {
     totalRow(`TVA (${Math.round(invoice.tvaRate * 100)}%)`, invoice.tvaAmount, summaryY + 19);
   }
@@ -855,51 +809,51 @@ export async function generateInvoiceProjectPdf(
   doc.setDrawColor(rule[0], rule[1], rule[2]);
   doc.line(totalsX + 4, summaryY + 29, totalsX + totalsWidth - 4, summaryY + 29);
   doc.setTextColor(ink[0], ink[1], ink[2]);
-  doc.setFontSize(11.2);
+  doc.setFontSize(13.2);
   doc.setTextColor(0, 0, 0);
-  totalRow('Total TTC', invoice.totalTTC, summaryY + 36, true);
+  totalRow('Total TTC', invoice.totalTTC, summaryY + 39, true);
   doc.setFont('times', 'bold');
-  doc.setFontSize(8.6);
+  doc.setFontSize(10.2);
   doc.setTextColor(0, 0, 0);
-  doc.text(amountInWordsLines, totalsX + 4, summaryY + 43, { lineHeightFactor: 1.0 });
+  doc.text(amountInWordsLines, totalsX + 4, summaryY + 48, { lineHeightFactor: 1.0 });
 
-  const signatureTop = Math.min(summaryY + totalsHeight + 6, pageHeight - 49);
+  const signatureTop = summaryY + totalsHeight + 6;
   const signatureGap = 10;
   const signatureWidth = (contentWidth - signatureGap) / 2;
   const stampX = margin + signatureWidth + signatureGap;
   doc.setDrawColor(rule[0], rule[1], rule[2]);
   doc.setLineWidth(0.35);
-  doc.rect(margin, signatureTop, signatureWidth, 30, 'S');
-  doc.rect(stampX, signatureTop, signatureWidth, 30, 'S');
+  doc.rect(margin, signatureTop, signatureWidth, 33, 'S');
+  doc.rect(stampX, signatureTop, signatureWidth, 33, 'S');
   doc.setTextColor(muted[0], muted[1], muted[2]);
   doc.setFont('times', 'bold');
-  doc.setFontSize(7.2);
+  doc.setFontSize(8.2);
   doc.text('SIGNATURE DU CLIENT', margin + 4, signatureTop + 5.5);
   doc.setFont('times', 'normal');
-  doc.setFontSize(6.8);
+  doc.setFontSize(7.8);
   doc.text('Nom, date et signature', margin + 4, signatureTop + 27);
   if (includeStamp) {
     doc.setDrawColor(brandGreen[0], brandGreen[1], brandGreen[2]);
     doc.setLineWidth(0.75);
-    doc.rect(stampX + 2, signatureTop + 2, signatureWidth - 4, 26, 'S');
+    doc.rect(stampX + 2, signatureTop + 2, signatureWidth - 4, 29, 'S');
     doc.setLineWidth(0.35);
-    doc.rect(stampX + 3.2, signatureTop + 3.2, signatureWidth - 6.4, 23.6, 'S');
+    doc.rect(stampX + 3.2, signatureTop + 3.2, signatureWidth - 6.4, 26.6, 'S');
     doc.setTextColor(brandGreen[0], brandGreen[1], brandGreen[2]);
     doc.setFont('times', 'bold');
-    doc.setFontSize(8.5);
+    doc.setFontSize(9.5);
     doc.text('GLORYDAY PHARMA', stampX + signatureWidth / 2, signatureTop + 9, { align: 'center' });
     doc.setFont('times', 'normal');
-    doc.setFontSize(5.8);
+    doc.setFontSize(6.8);
     doc.text(text('Consommables, réactifs, équipements médicaux'), stampX + signatureWidth / 2, signatureTop + 17, { align: 'center' });
-    doc.setFontSize(6);
+    doc.setFontSize(7);
     doc.text('+241 77 00 30 04 / +241 66 24 03 99', stampX + signatureWidth / 2, signatureTop + 23, { align: 'center' });
   } else {
     doc.setTextColor(muted[0], muted[1], muted[2]);
     doc.setFont('times', 'bold');
-    doc.setFontSize(7.2);
+    doc.setFontSize(8.2);
     doc.text('CACHET GLORYDAY PHARMA', stampX + signatureWidth / 2, signatureTop + 10, { align: 'center' });
     doc.setFont('times', 'normal');
-    doc.setFontSize(6.8);
+    doc.setFontSize(7.8);
     doc.text('Espace réservé au cachet', stampX + signatureWidth / 2, signatureTop + 21, { align: 'center' });
   }
   const pageCount = doc.getNumberOfPages();
@@ -966,7 +920,7 @@ export async function downloadDeliveryNotePdf(order: Order): Promise<void> {
     }
     doc.setTextColor(ink[0], ink[1], ink[2]);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
+    doc.setFontSize(16);
     doc.text('BON DE LIVRAISON', margin, 39);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
@@ -989,14 +943,14 @@ export async function downloadDeliveryNotePdf(order: Order): Promise<void> {
   doc.roundedRect(margin, 50, contentWidth, 29, 2, 2, 'F');
   doc.setTextColor(green[0], green[1], green[2]);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(9.5);
   doc.text('DESTINATAIRE', margin + 4, 57);
   doc.text('LIVRAISON', pageWidth / 2 + 4, 57);
   doc.setTextColor(ink[0], ink[1], ink[2]);
-  doc.setFontSize(9);
+  doc.setFontSize(9.5);
   doc.text(text(order.customer.facilityName || 'Établissement'), margin + 4, 64);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(8.8);
   const deliveryPhones = [order.customer.phone, order.customer.secondaryPhone].filter(Boolean).join(' | ');
   doc.text(text(`${order.customer.contactName || 'Contact'} · ${deliveryPhones}`), margin + 4, 70, { maxWidth: pageWidth / 2 - margin - 8 });
   const conciseDeliveryAddress = formatConcisePdfAddress(order.customer.deliveryAddress, order.customer.city);
@@ -1014,52 +968,52 @@ export async function downloadDeliveryNotePdf(order: Order): Promise<void> {
   const remainingX = x[4] + columns[4] / 2;
   const drawTableHeader = (top: number) => {
     doc.setFillColor(green[0], green[1], green[2]);
-    doc.rect(margin, top, contentWidth, 8, 'F');
+    doc.rect(margin, top, contentWidth, 9, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.text('Référence', referenceX, top + 5.5);
-    doc.text('Désignation / conditionnement', designationX, top + 5.5);
-    doc.text('Qté', quantityX, top + 5.5, { align: 'center' });
-    doc.text('Déjà remise', deliveredX, top + 5.5, { align: 'center' });
-    doc.text('Reste', remainingX, top + 5.5, { align: 'center' });
-    doc.text('Lot / remarque', pageWidth - margin - 3, top + 5.5, { align: 'right' });
+    doc.setFontSize(9);
+    doc.text('Référence', referenceX, top + 6);
+    doc.text('Désignation / conditionnement', designationX, top + 6);
+    doc.text('Qté', quantityX, top + 6, { align: 'center' });
+    doc.text('Déjà remise', deliveredX, top + 6, { align: 'center' });
+    doc.text('Reste', remainingX, top + 6, { align: 'center' });
+    doc.text('Lot / remarque', pageWidth - margin - 3, top + 6, { align: 'right' });
     doc.setDrawColor(255, 255, 255);
-    x.forEach((edge) => doc.line(edge, top, edge, top + 8));
+    x.forEach((edge) => doc.line(edge, top, edge, top + 9));
   };
 
   let y = 87;
   drawTableHeader(y);
-  y += 8;
+  y += 9;
   (order.items || []).forEach((item, index) => {
     const label = text(formatProductNameWithVariant(item.productName, item.variant));
     const lines = doc.splitTextToSize(label || 'Article', columns[1] - 6);
-    const rowHeight = Math.max(9, lines.length * 4.2 + 3);
+    const rowHeight = Math.max(10, lines.length * 4.6 + 3.4);
     if (y + rowHeight > pageHeight - 47) {
       drawHeader(true);
       y = 49;
       drawTableHeader(y);
-      y += 8;
+      y += 9;
     }
     if (index % 2 === 0) {
       doc.setFillColor(pale[0], pale[1], pale[2]);
       doc.rect(margin, y, contentWidth, rowHeight, 'F');
     }
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(9.5);
     doc.setTextColor(ink[0], ink[1], ink[2]);
-    doc.text(lines, designationX, y + 4.5);
+    doc.text(lines, designationX, y + 5.3);
     const deliveredQuantity = (order.deliveryFulfillments || []).reduce((sum, fulfillment) => sum + fulfillment.lines
       .filter((line) => line.itemIndex === index)
       .reduce((lineSum, line) => lineSum + line.quantity, 0), 0);
     const remainingQuantity = Math.max(0, (Number(item.quantity) || 0) - deliveredQuantity);
-    doc.setFontSize(8);
+    doc.setFontSize(9.2);
     doc.setTextColor(green[0], green[1], green[2]);
-    doc.text(text(item.productReference || '—'), referenceX, y + 5);
+    doc.text(text(item.productReference || '—'), referenceX, y + 5.5);
     doc.setTextColor(ink[0], ink[1], ink[2]);
-    doc.text(String(Math.max(0, Number(item.quantity) || 0)), quantityX, y + 5, { align: 'center' });
-    doc.text(String(deliveredQuantity), deliveredX, y + 5, { align: 'center' });
-    doc.text(String(remainingQuantity), remainingX, y + 5, { align: 'center' });
+    doc.text(String(Math.max(0, Number(item.quantity) || 0)), quantityX, y + 5.5, { align: 'center' });
+    doc.text(String(deliveredQuantity), deliveredX, y + 5.5, { align: 'center' });
+    doc.text(String(remainingQuantity), remainingX, y + 5.5, { align: 'center' });
     doc.setDrawColor(148, 163, 184);
     doc.line(x[5] + 2, y + rowHeight - 2, x[6] - 2, y + rowHeight - 2);
     doc.setDrawColor(rule[0], rule[1], rule[2]);
@@ -1071,57 +1025,57 @@ export async function downloadDeliveryNotePdf(order: Order): Promise<void> {
   y += 5;
   doc.setTextColor(muted[0], muted[1], muted[2]);
   doc.setFont('helvetica', 'italic');
-  doc.setFontSize(8);
+  doc.setFontSize(9.2);
   const instructions = order.isPartialDelivery
     ? 'Livraison partielle : renseignez la quantité remise pour chaque ligne et indiquez les reliquats dans les observations.'
     : 'À la réception, renseignez la quantité remise et signalez tout écart ou colis endommagé.';
   const instructionLines = doc.splitTextToSize(text(instructions), contentWidth);
   doc.text(instructionLines, margin, y + 3);
-  y += instructionLines.length * 4 + 10;
+  y += instructionLines.length * 4.5 + 11;
   if (order.partialDeliveryNotes) {
     doc.setTextColor(ink[0], ink[1], ink[2]);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
+    doc.setFontSize(9);
     const notes = doc.splitTextToSize(text(`Reliquat / observations : ${order.partialDeliveryNotes}`), contentWidth);
     doc.text(notes, margin, y);
-    y += notes.length * 4 + 6;
+    y += notes.length * 4.5 + 7;
   }
 
   const deliveryValue = Number.isFinite(Number(order.estimatedTotal))
     ? Math.max(0, Number(order.estimatedTotal))
     : (order.items || []).reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 0), 0);
   const deliveryValueWords = doc.splitTextToSize(text(`${amountInFrenchWords(deliveryValue)} francs CFA`), contentWidth - 8);
-  if (y + 52 > pageHeight - 18) {
+  if (y + 60 > pageHeight - 18) {
     drawHeader(true);
     y = 53;
   }
   doc.setFillColor(pale[0], pale[1], pale[2]);
   doc.setDrawColor(rule[0], rule[1], rule[2]);
-  doc.roundedRect(margin, y, contentWidth, 18, 2, 2, 'FD');
+  doc.roundedRect(margin, y, contentWidth, 22, 2, 2, 'FD');
+  doc.setTextColor(ink[0], ink[1], ink[2]);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text(text(`Montant indicatif de la commande : ${formatPdfAmount(deliveryValue)} F CFA`), margin + 4, y + 8);
+  doc.setFontSize(9.5);
+  doc.text(deliveryValueWords, margin + 4, y + 17, { lineHeightFactor: 1.0 });
+
+  const signatureTop = y + 26;
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(margin, signatureTop, contentWidth / 2 - 3, 33, 2, 2, 'S');
+  doc.roundedRect(pageWidth / 2 + 3, signatureTop, contentWidth / 2 - 3, 33, 2, 2, 'S');
   doc.setTextColor(ink[0], ink[1], ink[2]);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.text(text(`Montant indicatif de la commande : ${formatPdfAmount(deliveryValue)} F CFA`), margin + 4, y + 6.5);
-  doc.setFontSize(8.5);
-  doc.text(deliveryValueWords, margin + 4, y + 13.5, { lineHeightFactor: 1.0 });
-
-  const signatureTop = y + 22;
-  doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(margin, signatureTop, contentWidth / 2 - 3, 30, 2, 2, 'S');
-  doc.roundedRect(pageWidth / 2 + 3, signatureTop, contentWidth / 2 - 3, 30, 2, 2, 'S');
-  doc.setTextColor(ink[0], ink[1], ink[2]);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
   doc.text('Remis par', margin + 4, signatureTop + 6);
   doc.text('Reçu par', pageWidth / 2 + 7, signatureTop + 6);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(9);
   doc.text(text(order.courier?.name || 'Nom et signature'), margin + 4, signatureTop + 12);
   doc.text(text(order.deliveryProof?.receivedBy || 'Nom et signature du réceptionnaire'), pageWidth / 2 + 7, signatureTop + 12);
   doc.setTextColor(muted[0], muted[1], muted[2]);
-  doc.setFontSize(7.5);
-  doc.text('Date / signature', margin + 4, signatureTop + 27);
-  doc.text('Date / signature / cachet', pageWidth / 2 + 7, signatureTop + 27);
+  doc.setFontSize(8.2);
+  doc.text('Date / signature', margin + 4, signatureTop + 29);
+  doc.text('Date / signature / cachet', pageWidth / 2 + 7, signatureTop + 29);
 
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
@@ -1129,7 +1083,7 @@ export async function downloadDeliveryNotePdf(order: Order): Promise<void> {
     doc.setDrawColor(rule[0], rule[1], rule[2]);
     doc.line(margin, pageHeight - 12, pageWidth - margin, pageHeight - 12);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
+    doc.setFontSize(8.2);
     doc.setTextColor(muted[0], muted[1], muted[2]);
     doc.text('Bon de livraison · Les quantités remises doivent être vérifiées à la réception.', margin, pageHeight - 7);
     doc.text(text(`${order.reference} · Page ${page}/${pageCount}`), pageWidth - margin, pageHeight - 7, { align: 'right' });
