@@ -137,7 +137,7 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
               <PackagePlus className="h-5 w-5" />
             </span>
             <div className="min-w-0">
-              <h2 id="stock-receipt-title" className="text-base font-black text-slate-900">{linkedOrder ? 'Réapprovisionner la commande' : 'Réception de stock'}</h2>
+              <h2 id="stock-receipt-title" className="text-base font-black text-slate-900">{linkedOrder ? 'Réceptionner pour cette commande' : 'Réception pour le stock général'}</h2>
               <p className="truncate text-xs font-medium text-slate-500">{product.name}</p>
             </div>
           </div>
@@ -147,7 +147,7 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
         </header>
 
         <div className="overflow-y-auto p-5 sm:p-6">
-          {linkedOrder && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-950"><p className="font-black">Affectation directe · {linkedOrder.reference}</p><p className="mt-1 leading-relaxed">La réception couvre d’abord le reliquat de cette commande. Toute quantité reçue en plus reste dans le stock général.</p></div>}
+          {linkedOrder && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-950"><p className="font-black">Affectation directe · {linkedOrder.reference}</p><p className="mt-1 leading-relaxed">La réception couvre d’abord le reliquat de cette commande. Toute quantité reçue en plus reste dans le stock général. La facture définitive sera mise à jour lorsque la remise des articles sera enregistrée.</p></div>}
           <div className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/70 px-4 py-3">
             <div>
               <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Stock actuel</p>

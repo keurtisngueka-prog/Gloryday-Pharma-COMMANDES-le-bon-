@@ -1667,18 +1667,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <li key={`${order.id}-deferred-${index}`} className="rounded-lg border border-amber-200/80 bg-white/80 p-2.5 text-[11px] text-amber-950">
                               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                                 <strong className="min-w-0">{productName}</strong>
-                                <strong className="shrink-0 tabular-nums">{isQuote ? 'À chiffrer' : `${remaining} à fournir`}</strong>
+                                <strong className="shrink-0 tabular-nums">{isQuote ? 'À chiffrer' : remaining <= 0 ? 'Tout remis' : allocatedReady >= remaining ? `${allocatedReady} prêt(s) à remettre` : allocatedReady > 0 ? `${allocatedReady} prêt(s) · ${restockNeed} à réapprovisionner` : `${remaining} à fournir`}</strong>
                               </div>
                               <p className="mt-1 text-[10px] leading-relaxed text-slate-700">Formats demandés : {variants}</p>
-                              {availableAtOrder === undefined ? (
+                              {!isQuote && remaining <= 0 ? (
+                                <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">Tous les articles de cette ligne ont été remis.</p>
+                              ) : !isQuote && allocatedReady > 0 && restockNeed === 0 ? (
+                                <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800"><strong>Réapprovisionnement effectué.</strong> {allocatedReady} unité(s) sont affectées à cette commande et prêtes à remettre.</p>
+                              ) : !isQuote && allocatedReady > 0 ? (
+                                <p className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-[10px] leading-relaxed text-amber-900"><strong>Réapprovisionnement partiel.</strong> {allocatedReady} unité(s) affectées et prêtes à remettre ; {restockNeed} restent à réapprovisionner.</p>
+                              ) : availableAtOrder === undefined ? (
                                 <p className="mt-1 text-[10px] leading-relaxed text-amber-900">Stock au moment de la commande non enregistré. Relever le stock actuel avant de confirmer une quantité ou une date.</p>
                               ) : availableAtOrder === 0 ? (
-                                <p className="mt-1 text-[10px] leading-relaxed text-rose-800"><strong>Rupture totale.</strong> Demandé : {requested} · stock constaté : 0 · à réapprovisionner : {shortfall}.</p>
+                                <p className="mt-1 text-[10px] leading-relaxed text-rose-800"><strong>Rupture totale à la commande.</strong> Demandé : {requested} · stock constaté : 0 · manque initial : {shortfall}.</p>
                               ) : (
-                                <p className="mt-1 text-[10px] leading-relaxed text-amber-900"><strong>Stock insuffisant.</strong> Demandé : {requested} · stock constaté : {availableAtOrder} · manque : {shortfall}.</p>
+                                <p className="mt-1 text-[10px] leading-relaxed text-amber-900"><strong>Stock insuffisant à la commande.</strong> Demandé : {requested} · stock constaté : {availableAtOrder} · manque initial : {shortfall}.</p>
                               )}
                               {delivered > 0 && <span className="mt-1 block text-[10px] text-slate-600">Déjà remis : {delivered}</span>}
-                              {allocatedReady > 0 && <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">Réapprovisionné pour cette commande : {allocatedReady} prêt(s) à remettre{restockNeed > 0 ? ` · ${restockNeed} à réapprovisionner` : ''}.</p>}
                               {canReceiveStock && restockNeed > 0 && !isQuote && products.some(product => product.id === productId) && (
                                 <button
                                   type="button"
@@ -1690,7 +1695,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   }}
                                   className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-[10px] font-black text-white shadow-sm hover:bg-emerald-800"
                                 >
-                                  <Package className="h-3.5 w-3.5" /> Réapprovisionner pour cette commande · {restockNeed}
+                                  <Package className="h-3.5 w-3.5" /> Saisir la réception pour cette commande · {restockNeed}
                                 </button>
                               )}
                             </li>
