@@ -828,7 +828,7 @@ export const INVENTORY_PRODUCTS: Product[] = INVENTORY_ROWS.map((row) => {
   const manufacturer = inferProductManufacturer(row.name, brand);
   const image = getCuratedProductImage(row.name, brand, manufacturer);
   const notice = getCuratedProductNotice(row.name, brand, manufacturer);
-  const imageUrl = image?.imageUrl || NEUTRAL_PRODUCT_IMAGE_URL;
+  const imageUrl = image?.imageUrl;
   const packaging = resolveInventoryPackaging(row);
   const quantityAvailable = Math.max(0, row.stockQuantity ?? 0);
   return {

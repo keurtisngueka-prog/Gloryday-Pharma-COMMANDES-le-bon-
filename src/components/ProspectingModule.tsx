@@ -23,7 +23,11 @@ const CHANNEL_LABELS: Record<ProspectContactChannel, string> = {
   autre: 'Autre',
 };
 
-const FACILITY_TYPE_SUGGESTIONS = ['CHU', 'Clinique', 'Clinique médicale', 'Centre médical', 'Centre de santé', 'PMI', 'Pharmacie', 'Laboratoire', 'Cabinet médical', 'Autre'];
+const FACILITY_TYPE_SUGGESTIONS = ['CHU', 'Clinique', 'Clinique médicale', 'Polyclinique', 'Hôpital', 'Centre médical', 'Centre de santé', 'PMI', 'Pharmacie', 'Laboratoire', 'Cabinet médical'];
+const CONTACT_ROLE_SUGGESTIONS = ['Directeur général', 'Directeur / responsable', 'Médecin responsable', 'Pharmacien titulaire', 'Responsable des achats', 'Responsable administratif', 'Secrétaire'];
+const NEXT_ACTION_SUGGESTIONS = ['Appeler le responsable', 'Envoyer le catalogue', 'Envoyer une proforma', 'Planifier une visite', 'Confirmer les besoins en produits', 'Relancer après la décision interne'];
+const OTHER_CHOICE = '__autre__';
+const cleanSuggestedValue = (value: string) => value === OTHER_CHOICE ? '' : value.trim();
 const SOURCE_LABELS: Record<ProspectSource, string> = {
   a_preciser: 'À préciser',
   visite_terrain: 'Visite terrain',
@@ -70,6 +74,41 @@ function ActivityLine({ activity }: { activity: ProspectActivity }) {
       {activity.coordinates && <a className="mt-1 block w-fit text-[10px] font-semibold text-blue-700 underline" href={`https://www.openstreetmap.org/?mlat=${activity.coordinates.lat}&mlon=${activity.coordinates.lng}#map=17/${activity.coordinates.lat}/${activity.coordinates.lng}`} target="_blank" rel="noreferrer">Voir le lieu sur OpenStreetMap</a>}
       {activity.sitePhotoUrl && <a href={activity.sitePhotoUrl} target="_blank" rel="noreferrer" className="mt-2 block w-fit"><img src={activity.sitePhotoUrl} alt="Photo du lieu prospecté" className="h-24 w-32 rounded-lg border border-slate-200 object-cover" loading="lazy" /></a>}
     </li>
+  );
+}
+
+function SuggestedTextField({
+  label,
+  value,
+  options,
+  onChange,
+  help,
+  customPlaceholder,
+  disabled = false,
+  required = false,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+  help?: string;
+  customPlaceholder: string;
+  disabled?: boolean;
+  required?: boolean;
+}) {
+  const isCustom = value === OTHER_CHOICE || Boolean(value && !options.includes(value));
+  const selectValue = options.includes(value) ? value : value ? OTHER_CHOICE : '';
+  return (
+    <label className="block text-xs font-bold text-slate-700">
+      {label}
+      <select required={required} disabled={disabled} value={selectValue} onChange={event => onChange(event.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100 disabled:text-slate-400">
+        <option value="">Choisir…</option>
+        {options.map(option => <option key={option} value={option}>{option}</option>)}
+        <option value={OTHER_CHOICE}>Autre — saisir une valeur</option>
+      </select>
+      {isCustom && <input required={required} maxLength={240} value={value === OTHER_CHOICE ? '' : value} onChange={event => onChange(event.target.value)} className="mt-2 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder={customPlaceholder} />}
+      {help && <span className="mt-1 block text-[10px] font-normal leading-relaxed text-slate-500">{help}</span>}
+    </label>
   );
 }
 
@@ -149,7 +188,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
     if (saving) return;
-    if (draft.nextContactAt && !draft.nextAction.trim()) {
+    if (draft.nextContactAt && !cleanSuggestedValue(draft.nextAction)) {
       setError('Précisez ce qu’il faudra faire à la date de relance.');
       return;
     }
@@ -160,13 +199,13 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
         stage: 'a_contacter',
         interest: draft.interest,
         nextContactAt: draft.nextContactAt || undefined,
-        nextAction: draft.nextContactAt ? draft.nextAction.trim() : undefined,
+        nextAction: draft.nextContactAt ? cleanSuggestedValue(draft.nextAction) : undefined,
         source: draft.source,
-        facilityType: draft.facilityType || undefined,
-        contactRole: draft.contactRole || undefined,
+        facilityType: cleanSuggestedValue(draft.facilityType) || undefined,
+        contactRole: cleanSuggestedValue(draft.contactRole) || undefined,
         secondaryPhone: draft.secondaryPhone || undefined,
-        city: draft.city || undefined,
-        neighborhood: draft.neighborhood || undefined,
+        city: cleanSuggestedValue(draft.city) || undefined,
+        neighborhood: cleanSuggestedValue(draft.neighborhood) || undefined,
         address: draft.address || undefined,
         notes: draft.notes || undefined,
       });
@@ -227,7 +266,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   const recordActivity = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selected || saving) return;
-    if (activityDraft.nextContactAt && !activityDraft.nextAction.trim()) {
+    if (activityDraft.nextContactAt && !cleanSuggestedValue(activityDraft.nextAction)) {
       setError('Précisez l’action à effectuer avant de planifier la relance.');
       return;
     }
@@ -237,7 +276,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
       await api.addProspectActivity(selected.id, {
         ...activityDraft,
         nextContactAt: activityDraft.nextContactAt || undefined,
-        nextAction: activityDraft.nextContactAt ? activityDraft.nextAction.trim() : undefined,
+        nextAction: activityDraft.nextContactAt ? cleanSuggestedValue(activityDraft.nextAction) : undefined,
         contactPerson: activityDraft.contactPerson || undefined,
         note: activityDraft.note || undefined,
         sitePhotoPath: photoPath,
@@ -289,19 +328,19 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
         <div className="flex items-start justify-between gap-3"><div><h2 className="text-base font-extrabold text-slate-900">Ajouter une structure à prospecter</h2><p className="mt-0.5 text-xs text-slate-500">Cette fiche est partagée avec l’équipe; elle ne crée pas encore un compte client.</p></div><button type="button" onClick={() => setShowCreate(false)} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Fermer"><X className="h-4 w-4" /></button></div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="text-xs font-bold text-slate-700">Nom de la structure *<input required maxLength={180} value={draft.facilityName} onChange={event => updateField('facilityName', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder="Clinique, pharmacie, laboratoire…" /></label>
-          <label className="text-xs font-bold text-slate-700">Type d’établissement<input list="prospecting-facility-types" maxLength={100} value={draft.facilityType} onChange={event => updateField('facilityType', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder="Choisir ou saisir un type" /><datalist id="prospecting-facility-types">{FACILITY_TYPE_SUGGESTIONS.map(type => <option key={type} value={type} />)}</datalist></label>
-          <label className="text-xs font-bold text-slate-700">Intérêt actuel<select value={draft.interest} onChange={event => updateField('interest', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"><option value="faible">À découvrir</option><option value="moyen">À suivre</option><option value="fort">Intérêt marqué</option></select><span className="mt-1 block text-[10px] font-normal text-slate-500">À découvrir reste sélectionné avant le premier échange.</span></label>
+          <SuggestedTextField label="Type d’établissement" value={draft.facilityType} options={FACILITY_TYPE_SUGGESTIONS} onChange={value => updateField('facilityType', value)} customPlaceholder="Saisissez le type de structure" help="Choisissez CHU, clinique, pharmacie, centre de santé, PMI… ou précisez un autre type." />
+          <label className="text-xs font-bold text-slate-700">Niveau d’intérêt observé<select value={draft.interest} onChange={event => updateField('interest', event.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"><option value="faible">À découvrir · pas encore qualifié</option><option value="moyen">À suivre · intérêt exprimé</option><option value="fort">Intérêt marqué · besoin concret</option></select><span className="mt-1 block text-[10px] font-normal leading-relaxed text-slate-500">C’est une estimation commerciale, pas une interaction. Avant le premier échange, laissez « À découvrir ».</span></label>
           <label className="text-xs font-bold text-slate-700">Origine de la piste<select value={draft.source} onChange={event => updateField('source', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">{Object.entries(SOURCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><span className="mt-1 block text-[10px] font-normal text-slate-500">Permet de savoir comment l’équipe a découvert la structure.</span></label>
           <label className="text-xs font-bold text-slate-700">Nom du contact *<input required maxLength={120} value={draft.contactName} onChange={event => updateField('contactName', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder="Responsable rencontré" /></label>
-          <label className="text-xs font-bold text-slate-700">Fonction du contact<input maxLength={100} value={draft.contactRole} onChange={event => updateField('contactRole', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder="Gérant, directeur, pharmacien…" /></label>
+          <SuggestedTextField label="Fonction du contact" value={draft.contactRole} options={CONTACT_ROLE_SUGGESTIONS} onChange={value => updateField('contactRole', value)} customPlaceholder="Précisez la fonction" help="Exemples : direction, médecin, pharmacien, achats ou secrétariat." />
           <label className="text-xs font-bold text-slate-700">Téléphone principal *<PhoneNumberInput id="prospect-main-phone" required value={draft.phone} onChange={value => updateField('phone', value)} placeholder="77 00 30 04" className="mt-1 text-sm" /></label>
           <label className="text-xs font-bold text-slate-700">Deuxième numéro (facultatif)<PhoneNumberInput id="prospect-secondary-phone" value={draft.secondaryPhone} onChange={value => updateField('secondaryPhone', value)} placeholder="Autre contact" className="mt-1 text-sm" /></label>
-          <label className="text-xs font-bold text-slate-700">Ville<input list="prospecting-gabon-cities" maxLength={100} value={draft.city} onChange={event => { updateField('city', event.target.value); updateField('neighborhood', ''); }} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder="Choisir ou saisir la ville" /><datalist id="prospecting-gabon-cities">{GABON_LOCALITIES.map(locality => <option key={locality.name} value={locality.name}>{locality.province}</option>)}</datalist><span className="mt-1 block text-[10px] font-normal text-slate-500">Villes et communes du Gabon; une autre valeur peut être saisie.</span></label>
-          <label className="text-xs font-bold text-slate-700">Quartier<input list="prospecting-neighborhoods" maxLength={120} value={draft.neighborhood} onChange={event => updateField('neighborhood', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder={draft.city ? 'Choisir ou saisir le quartier' : 'Indiquez d’abord la ville'} /><datalist id="prospecting-neighborhoods">{neighborhoodSuggestions.map(neighborhood => <option key={neighborhood} value={neighborhood} />)}</datalist><span className="mt-1 block text-[10px] font-normal text-slate-500">Suggestions selon la ville, saisie libre si le quartier n’est pas listé.</span></label>
+          <SuggestedTextField label="Ville" value={draft.city} options={GABON_LOCALITIES.map(locality => locality.name)} onChange={value => { updateField('city', value); updateField('neighborhood', ''); }} customPlaceholder="Saisissez la ville ou la commune" help="Choisissez une ville du Gabon ou utilisez « Autre » si elle n’apparaît pas." />
+          <SuggestedTextField label="Quartier" value={draft.neighborhood} options={neighborhoodSuggestions} onChange={value => updateField('neighborhood', value)} customPlaceholder="Saisissez le quartier" disabled={!draft.city || draft.city === OTHER_CHOICE} help={draft.city && draft.city !== OTHER_CHOICE ? 'Choisissez un quartier proposé ou indiquez-en un autre.' : 'Choisissez d’abord la ville.'} />
           <label className="text-xs font-bold text-slate-700 sm:col-span-2 lg:col-span-3">Adresse et repère d’accès<input maxLength={240} value={draft.address} onChange={event => updateField('address', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder="Rue, carrefour, bâtiment voisin ou indication pour retrouver le lieu" /></label>
-          <label className="text-xs font-bold text-slate-700">Prochaine action (facultatif)<input maxLength={240} value={draft.nextAction} onChange={event => updateField('nextAction', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder="Ex. appeler le responsable achats" /><span className="mt-1 block text-[10px] font-normal text-slate-500">Obligatoire si une date de relance est prévue.</span></label>
-          <label className="text-xs font-bold text-slate-700">Date de cette action<input type="date" min={today} value={draft.nextContactAt} onChange={event => updateField('nextContactAt', event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" /><span className="mt-1 block text-[10px] font-normal text-slate-500">Cela peut être un premier appel ou une relance. La date reste visible dans le carnet; aucune alerte automatique n’est envoyée pour l’instant.</span></label>
-          <label className="text-xs font-bold text-slate-700 sm:col-span-2 lg:col-span-3">Observation initiale (facultative)<textarea maxLength={2000} rows={2} value={draft.notes} onChange={event => updateField('notes', event.target.value)} className="mt-1 block w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder="Besoin évoqué, produits recherchés, décisionnaire à joindre, objection, conditions d’accès…" /><span className="mt-1 block text-[10px] font-normal text-slate-500">Une observation n’est pas un échange daté. Après un appel ou une visite, ajoutez un compte rendu dans l’historique.</span></label>
+          <SuggestedTextField label="Prochaine action (facultatif)" value={draft.nextAction} options={NEXT_ACTION_SUGGESTIONS} onChange={value => updateField('nextAction', value)} customPlaceholder="Écrivez l’action à réaliser" required={Boolean(draft.nextContactAt)} help="Choisissez une action proposée ou sélectionnez « Autre » pour écrire la vôtre." />
+          <label className="text-xs font-bold text-slate-700">Date de l’action ou de la relance<input type="date" min={today} value={draft.nextContactAt} onChange={event => updateField('nextContactAt', event.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" /><span className="mt-1 block text-[10px] font-normal leading-relaxed text-slate-500">À cette date, une notification sera envoyée au responsable de la fiche.</span></label>
+          <label className="text-xs font-bold text-slate-700 sm:col-span-2 lg:col-span-3">Note de repérage (facultative)<textarea maxLength={2000} rows={2} value={draft.notes} onChange={event => updateField('notes', event.target.value)} className="mt-1 block w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm" placeholder="Besoin évoqué, produits recherchés, décisionnaire à joindre, objection, conditions d’accès…" /><span className="mt-1 block text-[10px] font-normal text-slate-500">Cette note donne le contexte. Après un appel ou une visite, ajoutez un compte rendu dans l’historique.</span></label>
         </div>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" onClick={() => setShowCreate(false)} className="min-h-10 rounded-xl border border-slate-300 px-4 text-xs font-bold text-slate-700">Fermer</button><button type="submit" disabled={saving} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-xs font-bold text-white disabled:opacity-60">{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}{saving ? 'Enregistrement…' : 'Enregistrer la structure'}</button></div>
       </form>}
@@ -355,7 +394,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
                     <label className="text-[10px] font-bold text-slate-600">Niveau d’intérêt<select disabled={saving} value={selected.interest} onChange={event => void updateProspect({ interest: event.target.value as SalesProspect['interest'] })} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"><option value="faible">À découvrir</option><option value="moyen">À suivre</option><option value="fort">Intérêt marqué</option></select></label>
                     <div><span className="block text-[10px] text-slate-500">Responsable du dossier</span><strong className="text-xs text-slate-900">{selected.ownerName}</strong></div>
                   </div>
-                  {selected.nextContactAt && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2"><p className="text-[10px] font-bold text-amber-950">Prochaine action · {formatDate(selected.nextContactAt)}</p><p className="mt-0.5 text-xs text-amber-950">{selected.nextAction || 'Action à préciser dans le prochain compte rendu.'}</p><p className="mt-1 text-[10px] text-amber-800">Repère interne dans le carnet; aucune notification automatique n’est envoyée.</p></div>}
+                  {selected.nextContactAt && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2"><p className="text-[10px] font-bold text-amber-950">Prochaine action · {formatDate(selected.nextContactAt)}</p><p className="mt-0.5 text-xs text-amber-950">{selected.nextAction || 'Action à préciser dans le prochain compte rendu.'}</p><p className="mt-1 text-[10px] text-amber-800">Une notification est envoyée au responsable à la date prévue.</p></div>}
                   {selected.notes && <p className="mt-3 whitespace-pre-wrap border-t border-slate-100 pt-2.5 text-xs leading-relaxed text-slate-700"><span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Observation initiale</span>{selected.notes}</p>}
                 </div>
               </div>
@@ -380,7 +419,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
             {showActivity && <form onSubmit={recordActivity} className="mt-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 sm:p-4">
               <div className="flex items-center justify-between gap-2"><div><h3 className="text-sm font-extrabold text-slate-900">Compte rendu de contact</h3><p className="mt-0.5 text-[10px] text-slate-500">Notez ce qui a été dit et quand reprendre contact.</p></div><button type="button" onClick={() => setShowActivity(false)} className="rounded-lg p-1.5 text-slate-500 hover:bg-white" aria-label="Fermer"><X className="h-4 w-4" /></button></div>
               <div className="grid gap-3 sm:grid-cols-2"><label className="text-[10px] font-bold text-slate-700">Canal<select value={activityDraft.channel} onChange={event => setActivityDraft(previous => ({ ...previous, channel: event.target.value as ProspectContactChannel }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs">{Object.entries(CHANNEL_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="text-[10px] font-bold text-slate-700">Personne rencontrée<input maxLength={120} value={activityDraft.contactPerson} onChange={event => setActivityDraft(previous => ({ ...previous, contactPerson: event.target.value }))} placeholder={selected.contactName} className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700 sm:col-span-2">Résultat *<input required maxLength={180} value={activityDraft.outcome} onChange={event => setActivityDraft(previous => ({ ...previous, outcome: event.target.value }))} placeholder="Demande de catalogue, rendez-vous fixé, absent…" className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700 sm:col-span-2">Compte rendu<textarea maxLength={2000} rows={3} value={activityDraft.note} onChange={event => setActivityDraft(previous => ({ ...previous, note: event.target.value }))} placeholder="Produits recherchés, besoin, objection, engagement…" className="mt-1 block w-full resize-y rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700">Relancer le<input type="date" min={today} value={activityDraft.nextContactAt} onChange={event => setActivityDraft(previous => ({ ...previous, nextContactAt: event.target.value }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><div className="flex flex-wrap items-end gap-2"><label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"><Camera className="h-3.5 w-3.5" />{photo ? photo.name : 'Ajouter une photo'}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={event => { selectSitePhoto(event.target.files?.[0]); event.currentTarget.value = ''; }} /></label>{coordinates && <span className="text-[10px] text-slate-600">GPS prêt</span>}<button type="button" disabled={locationBusy} onClick={captureLocation} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[10px] font-bold text-slate-700 disabled:opacity-50"><MapPin className="h-3.5 w-3.5" />{locationBusy ? 'Localisation…' : coordinates ? 'Reprendre le GPS' : 'Ajouter le GPS'}</button></div></div>
-              {activityDraft.nextContactAt && <label className="block text-[10px] font-bold text-slate-700">Action à effectuer à cette date *<input required maxLength={240} value={activityDraft.nextAction} onChange={event => setActivityDraft(previous => ({ ...previous, nextAction: event.target.value }))} placeholder="Ex. rappeler le directeur pour valider le devis" className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /><span className="mt-1 block font-normal text-slate-500">Cette action et sa date seront visibles dans le carnet partagé; aucune alerte automatique ne partira.</span></label>}
+              {activityDraft.nextContactAt && <SuggestedTextField label="Action à effectuer à cette date *" value={activityDraft.nextAction} options={NEXT_ACTION_SUGGESTIONS} onChange={value => setActivityDraft(previous => ({ ...previous, nextAction: value }))} customPlaceholder="Écrivez l’action à réaliser" required help="Une notification sera envoyée au responsable à la date prévue." />}
               {photoError && <p role="alert" className="text-[10px] font-semibold text-rose-700">{photoError}</p>}
               {locationMessage && <p role="status" className="text-[10px] text-slate-600">{locationMessage}</p>}
               {photo && <div className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-[10px] text-slate-700"><span className="truncate">{photo.name} · {(photo.size / 1024 / 1024).toFixed(1)} Mo</span><button type="button" onClick={() => { setPhoto(null); setPhotoError(''); }} className="font-bold text-rose-700">Retirer</button></div>}

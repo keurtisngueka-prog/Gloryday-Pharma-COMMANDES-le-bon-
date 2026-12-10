@@ -753,6 +753,8 @@ export default function App() {
       setActiveTab(currentUser?.role === 'client' ? 'catalog' : 'clients-list');
     } else if (notification.type === 'password_recovery' && currentUser?.role === 'Super-Admin') {
       setActiveTab('clients-list');
+    } else if (notification.type === 'prospect_followup' && currentUser && currentUser.role !== 'client') {
+      setActiveTab('clients-list');
     } else if (notification.actionUrl) {
       const target = notification.actionUrl.toLowerCase();
       if (target.includes('#cart') || target.endsWith('/cart')) setActiveTab('cart');
@@ -2048,6 +2050,18 @@ export default function App() {
         isOpen={isHelpCenterOpen}
         role={currentUser?.role ?? 'client'}
         onClose={() => setIsHelpCenterOpen(false)}
+        onNavigate={(destination) => {
+          setIsHelpCenterOpen(false);
+          if (destination === 'client-orders' || destination === 'client-invoices') {
+            clientNotificationSequence.current += 1;
+            setClientNotificationTarget({ sequence: clientNotificationSequence.current, view: destination === 'client-orders' ? 'orders' : 'invoices' });
+            setActiveTab('dashboard');
+          } else if (destination === 'client-profile') {
+            setIsSidebarOpen(true);
+          } else {
+            setActiveTab(destination as AppTab);
+          }
+        }}
       />
 
       {/* Toast Notification Banner */}

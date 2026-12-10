@@ -35,9 +35,6 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
   
   // Map of `${productId}___${variantLabel}` -> quantity
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  // Selected variant per product: productId -> variantLabel
-  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
-
   const getVariantKey = (variant: ProductVariant) => variant.inventoryProductId || variant.label;
 
 
@@ -51,16 +48,6 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
     { id: 'tests', label: '🔬 Réactifs & Tests TDR', match: ['test', 'tdr', 'paludisme', 'vih', 'réactif', 'glycémie'] }
   ];
 
-  // Helper to get chosen variant for a product
-  const getProductVariant = (product: Product): ProductVariant => {
-    const chosenKey = selectedVariants[product.id];
-    if (chosenKey) {
-      const found = product.variants.find(v => getVariantKey(v) === chosenKey);
-      if (found) return found;
-    }
-    return product.variants.find(variant => !variant.availabilityToConfirm) || product.variants[0];
-  };
-
   const getItemKey = (productId: string, variant: ProductVariant) => `${productId}___${getVariantKey(variant)}`;
 
   const setItemQuantity = (product: Product, variant: ProductVariant, qty: number) => {
@@ -69,13 +56,6 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
     setQuantities(prev => ({
       ...prev,
       [key]: validQty
-    }));
-  };
-
-  const handleVariantChange = (product: Product, newVariantLabel: string) => {
-    setSelectedVariants(prev => ({
-      ...prev,
-      [product.id]: newVariantLabel
     }));
   };
 
@@ -112,6 +92,12 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
       return true;
     });
   }, [products, searchQuery, selectedQuickFilter]);
+
+  // Each conditionnement is a separate orderable line in quick entry.
+  const displayedVariants = useMemo(
+    () => filteredProducts.flatMap(product => product.variants.map(variant => ({ product, variant }))),
+    [filteredProducts],
+  );
 
   // Compute selected items statistics
   const selectedEntries = useMemo(() => {
@@ -303,7 +289,7 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
           </div>
 
           <div className="text-xs text-slate-500 font-semibold shrink-0 self-center">
-            {filteredProducts.length} référence(s) affichée(s)
+            {displayedVariants.length} article(s) affiché(s)
           </div>
         </div>
 
@@ -328,14 +314,12 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
 
       {/* Main Tabular View */}
       <div className="space-y-2.5 px-1 py-1 lg:hidden">
-        {filteredProducts.map((product) => {
-          const currentVariant = getProductVariant(product);
+        {displayedVariants.map(({ product, variant: currentVariant }) => {
           const key = getItemKey(product.id, currentVariant);
           const qty = quantities[key] || 0;
           const subtotal = currentVariant.price * qty;
-          const otherSelections = product.variants.filter(variant => getVariantKey(variant) !== getVariantKey(currentVariant) && (quantities[getItemKey(product.id, variant)] || 0) > 0);
           return (
-            <article key={product.id} className={`min-w-0 overflow-hidden rounded-2xl border bg-white p-3 shadow-xs ${qty > 0 ? 'border-emerald-300 ring-1 ring-emerald-100' : 'border-slate-200'}`}>
+            <article key={key} className={`min-w-0 overflow-hidden rounded-2xl border bg-white p-3 shadow-xs ${qty > 0 ? 'border-emerald-300 ring-1 ring-emerald-100' : 'border-slate-200'}`}>
               <div className="flex min-w-0 items-center gap-2.5">
                 <div className="relative h-11 w-11 min-h-11 min-w-11 max-h-11 max-w-11 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
                   <ProductImage product={product} src={product.thumbnailUrl || product.image} className="absolute inset-0 !h-full !w-full" />
@@ -352,14 +336,9 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
               </div>
 
               <div className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-slate-100 pt-2.5">
-                <label className="min-w-0 text-[10px] font-bold text-slate-600">Conditionnement
-                  {product.variants.length > 1 ? <select value={getVariantKey(currentVariant)} onChange={event => handleVariantChange(product, event.target.value)} className="mt-1 block min-h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-800 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-100">
-                    {product.variants.map(variant => {
-                      const selectedQty = quantities[getItemKey(product.id, variant)] || 0;
-                      return <option key={getVariantKey(variant)} value={getVariantKey(variant)}>{variant.label}{variant.otherPackagingAvailable ? ' · autre format en stock' : variant.availabilityToConfirm ? ' · à confirmer' : ''}{selectedQty ? ` · ${selectedQty} au panier` : ''}</option>;
-                    })}
-                  </select> : <span className="mt-1 block min-h-10 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-[11px] font-semibold text-slate-800">{currentVariant.label || 'Standard'}</span>}
-                </label>
+                <div className="min-w-0 text-[10px] font-bold text-slate-600">Conditionnement
+                  <span className="mt-1 flex min-h-10 items-center rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-800">{currentVariant.label || 'Standard'}</span>
+                </div>
                 <div className="pb-1 text-right">
                   <span className="block text-[9px] font-bold uppercase tracking-wide text-slate-500">Prix unitaire</span>
                   <strong className="mt-0.5 block whitespace-nowrap text-[11px] tabular-nums text-slate-900">{currentVariant.price > 0 ? `${currentVariant.price.toLocaleString('fr-FR')} FCFA` : 'Sur devis'}</strong>
@@ -375,11 +354,10 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
                   <strong className="ml-1 min-w-0 truncate text-right text-[10px] tabular-nums text-emerald-800">{currentVariant.price > 0 ? `${subtotal.toLocaleString('fr-FR')} F` : qty > 0 ? 'Sur devis' : '—'}</strong>
                 </div>
               </div>
-              {otherSelections.length > 0 && <div className="mt-2 border-t border-slate-100 pt-2 text-[9px] leading-relaxed text-slate-500">Autres conditionnements déjà sélectionnés : {otherSelections.map(variant => `${variant.label} ×${quantities[getItemKey(product.id, variant)]}`).join(' · ')}. Choisissez-les dans le menu pour ajuster leurs quantités.</div>}
             </article>
           );
         })}
-        {filteredProducts.length === 0 && <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500"><AlertCircle className="mx-auto mb-2 h-7 w-7 text-slate-300" /><p>Aucun article ne correspond aux filtres sélectionnés.</p><button type="button" onClick={() => { setSearchQuery(''); setSelectedQuickFilter('all'); }} className="mt-2 font-bold text-emerald-800">Réinitialiser la recherche</button></div>}
+        {displayedVariants.length === 0 && <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500"><AlertCircle className="mx-auto mb-2 h-7 w-7 text-slate-300" /><p>Aucun article ne correspond aux filtres sélectionnés.</p><button type="button" onClick={() => { setSearchQuery(''); setSelectedQuickFilter('all'); }} className="mt-2 font-bold text-emerald-800">Réinitialiser la recherche</button></div>}
       </div>
 
       <div className="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden lg:block">
@@ -396,7 +374,7 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredProducts.length === 0 ? (
+              {displayedVariants.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-400">
                     <AlertCircle className="w-8 h-8 mx-auto mb-2 text-slate-300" />
@@ -411,8 +389,7 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((product) => {
-                  const currentVariant = getProductVariant(product);
+                displayedVariants.map(({ product, variant: currentVariant }) => {
                   const key = getItemKey(product.id, currentVariant);
                   const qty = quantities[key] || 0;
                   const rowSubtotal = currentVariant.price * qty;
@@ -420,7 +397,7 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
 
                   return (
                     <tr
-                      key={product.id}
+                      key={key}
                       className={`transition-colors ${isSelected ? 'bg-emerald-50/60 font-medium' : 'hover:bg-slate-50/80'}`}
                     >
                       {/* Check / Status Icon */}
@@ -464,25 +441,9 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
                         </div>
                       </td>
 
-                      {/* Variant Selector */}
+                      {/* The packaging is fixed on this separate order line. */}
                       <td className="py-3 px-3">
-                        {product.variants.length > 1 ? (
-                          <select
-                            value={currentVariant.label}
-                            onChange={(e) => handleVariantChange(product, e.target.value)}
-                            className="w-full text-xs py-1.5 px-2 rounded-lg border border-slate-200 bg-white font-semibold text-slate-800 focus:ring-2 focus:ring-emerald-700 focus:outline-none"
-                          >
-                            {product.variants.map((v) => (
-                              <option key={v.label} value={v.label}>
-                                {v.label} {v.price > 0 ? `(${v.price.toLocaleString('fr-FR')} F)` : '(Sur devis)'}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="text-slate-700 font-medium text-xs">
-                            {currentVariant.label || 'Standard'}
-                          </span>
-                        )}
+                        <span className="text-slate-700 font-medium text-xs">{currentVariant.label || 'Standard'}</span>
                       </td>
 
                       {/* Unit Price */}

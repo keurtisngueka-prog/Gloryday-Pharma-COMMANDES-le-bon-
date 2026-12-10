@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { Product } from '../types';
-import { getProductBrand } from '../utils/productBrandMetadata';
+import { getProductBrand, NEUTRAL_PRODUCT_IMAGE_URL } from '../utils/productBrandMetadata';
 
 export function hasKnownProductBrand(product: Product): boolean {
   return Boolean(getProductBrand(product));
@@ -192,7 +192,9 @@ export function ProductImage({ product, src, fallbackSrcs = [], className = '', 
     product.thumbnailUrl,
     ...fallbackSrcs,
     ...(product.galleryImages || [])
-  ].filter((candidate): candidate is string => Boolean(candidate))));
+  ].filter((candidate): candidate is string => typeof candidate === 'string' && candidate.length > 0 &&
+    candidate.split(/[?#]/, 1)[0] !== NEUTRAL_PRODUCT_IMAGE_URL &&
+    !candidate.split(/[?#]/, 1)[0].endsWith(NEUTRAL_PRODUCT_IMAGE_URL))));
   const candidatesKey = imageCandidates.join('\u0000');
   const [failedSources, setFailedSources] = useState<string[]>([]);
 

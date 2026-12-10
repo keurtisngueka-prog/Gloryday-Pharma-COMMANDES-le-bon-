@@ -8581,6 +8581,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const reminderDays = new Set([7, 3, 1, 0]);
     const existingNotificationIds = new Set(store.notifications.map((notification) => notification.id));
     const reminders: AppNotification[] = [];
+    const prospectReminders: AppNotification[] = [];
 
     for (const order of store.orders) {
       if (!order.userId || !order.collectionDueDate || order.status === 'Annul\u00e9e' || getOrderRemainingBalance(order) <= 0) continue;
@@ -8609,9 +8610,33 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       existingNotificationIds.add(id);
     }
 
+    for (const prospect of store.prospects || []) {
+      if (!prospect.ownerId || !prospect.nextContactAt || prospect.stage === 'client' || prospect.stage === 'non_interesse') continue;
+      if (prospect.nextContactAt > today) continue;
+      const id = `prospect-followup-${prospect.id}-${prospect.nextContactAt}`;
+      if (existingNotificationIds.has(id)) continue;
+      const overdue = prospect.nextContactAt < today;
+      prospectReminders.push({
+        id,
+        timestamp: new Date().toISOString(),
+        type: 'prospect_followup',
+        title: overdue ? 'Relance de prospection en retard' : 'Relance de prospection prévue aujourd’hui',
+        message: `${prospect.facilityName} · ${prospect.nextAction || 'Action à préciser'}${overdue ? ` · prévue le ${prospect.nextContactAt.split('-').reverse().join('/')}` : ''}. Ouvrez la fiche pour noter la suite.`,
+        targetRole: 'all',
+        userId: prospect.ownerId,
+        prospectId: prospect.id,
+        actionUrl: '/#clients-list',
+        read: false,
+      });
+      existingNotificationIds.add(id);
+    }
+
+    const allReminders = [...reminders, ...prospectReminders];
+    if (allReminders.length > 0) {
+      store.notifications.unshift(...allReminders);
+      await saveNotificationBatch(store, persistence, allReminders);
+    }
     if (reminders.length > 0) {
-      store.notifications.unshift(...reminders);
-      await saveNotificationBatch(store, persistence, reminders);
       const messagesByClient = new Map<string, string[]>();
       for (const notification of reminders) {
         if (!notification.userId) continue;
@@ -8626,7 +8651,19 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         'notifications Push des \u00e9ch\u00e9ances clients'
       );
     }
-    res.json({ success: true, checkedAt: new Date().toISOString(), remindersCreated: reminders.length });
+    if (prospectReminders.length > 0) {
+      scheduleBackgroundTask(
+        Promise.all(prospectReminders.map((notification) => sendPushForNotification(notification, notification.actionUrl || '/#clients-list'))),
+        'notifications Push des relances de prospection'
+      );
+    }
+    res.json({
+      success: true,
+      checkedAt: new Date().toISOString(),
+      paymentRemindersCreated: reminders.length,
+      prospectRemindersCreated: prospectReminders.length,
+      remindersCreated: allReminders.length,
+    });
   }));
 
   app.post('/api/events/announcement', asyncHandler(async (req, res) => {
