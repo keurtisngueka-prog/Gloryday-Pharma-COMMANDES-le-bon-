@@ -341,6 +341,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     ...((canViewOrders || hasPerm('logistics_view')) ? ['packing'] as AdminSubTab[] : []),
     ...(canViewStock ? ['lots', 'movements'] as AdminSubTab[] : []),
     ...(canViewReceivables ? ['receivables'] as AdminSubTab[] : []),
+    ...(canViewInvoiceArchive ? ['invoices'] as AdminSubTab[] : []),
     ...(canViewFinance ? ['finance'] as AdminSubTab[] : []),
     ...(canViewClients ? ['clients'] as AdminSubTab[] : []),
     ...(hasPerm('messages_view') ? ['messages'] as AdminSubTab[] : []),
