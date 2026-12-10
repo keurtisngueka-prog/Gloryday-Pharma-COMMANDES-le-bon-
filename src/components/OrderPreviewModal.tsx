@@ -145,11 +145,6 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
                         {item.productReference && (
                           <span className="mt-0.5 block font-mono text-[10px] text-slate-500">Réf. produit : {item.productReference}</span>
                         )}
-                        {item.availabilityToConfirm && (
-                          <span className="mt-1 block rounded-md bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900">
-                            {item.otherPackagingAvailable ? 'Un autre conditionnement est en stock; Gloryday confirmera le format demandé avant préparation.' : 'Disponibilité à confirmer par Gloryday avant préparation.'}
-                          </span>
-                        )}
                       </td>
                       <td className="py-2.5 px-3 text-center font-bold text-slate-900">
                         {item.quantity}

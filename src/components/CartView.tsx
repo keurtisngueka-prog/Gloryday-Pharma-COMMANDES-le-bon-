@@ -451,12 +451,6 @@ export const CartView: React.FC<CartViewProps> = ({
                       <span className="font-semibold uppercase tracking-wide text-slate-500">Conditionnement</span>
                       <span className="font-bold text-slate-900">{item.variant || 'Standard'}</span>
                     </div>
-                    {item.availabilityToConfirm && (
-                      <p className="mt-1 inline-flex items-start gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[10px] font-semibold leading-snug text-amber-900">
-                        <span aria-hidden="true">!</span>
-                        {item.otherPackagingAvailable ? 'Un autre conditionnement est en stock; l’équipe confirmera le format demandé. Votre demande reste possible.' : 'Disponibilité à confirmer; votre demande reste possible.'}
-                      </p>
-                    )}
                     <div className="mt-1 text-xs">
                       {item.isQuote ? (
                         <span className="text-[11px] font-bold text-amber-700">Tarif sur devis</span>
