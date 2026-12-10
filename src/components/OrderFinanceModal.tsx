@@ -308,7 +308,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
 
   const handleAddInstallment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManagePayments || paymentSubmitLockRef.current || !installmentReceiptVerified || !installmentRef.trim()) return;
+    if (!canManagePayments || paymentSubmitLockRef.current || !installmentReceiptVerified || (installmentMethod !== 'especes' && !installmentRef.trim())) return;
     const cleanInstallmentAmount = Number(installmentAmount);
     if (!Number.isSafeInteger(cleanInstallmentAmount) || cleanInstallmentAmount <= 0 || cleanInstallmentAmount > remainingDue) {
       setSaveError(`Saisissez un montant entier compris entre 1 et ${remainingDue.toLocaleString('fr-FR')} FCFA.`);
@@ -322,7 +322,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       type: installmentType,
       amount: cleanInstallmentAmount,
       paymentMethod: installmentMethod,
-      transactionReference: installmentRef.trim(),
+      transactionReference: installmentMethod === 'especes' ? '' : installmentRef.trim(),
       verificationConfirmed: true,
       status: 'valide',
       paidAt: new Date().toISOString(),
@@ -427,8 +427,10 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       setSaveError('Votre profil ne peut pas enregistrer le règlement. Demandez l’accès « Gérer les paiements ».');
       return;
     }
-    if (paymentAmount > 0 && (!invoicePaymentConfirmed || !invoicePaymentReference.trim())) {
-      setSaveError('Confirmez la réception réelle des fonds et indiquez le numéro du reçu ou la référence du paiement.');
+    if (paymentAmount > 0 && (!invoicePaymentConfirmed || (invoicePaymentMethod !== 'especes' && !invoicePaymentReference.trim()))) {
+      setSaveError(invoicePaymentMethod === 'especes'
+        ? 'Confirmez que le règlement en espèces a bien été reçu.'
+        : 'Confirmez la réception des fonds et indiquez le numéro du reçu ou la référence du paiement.');
       return;
     }
     const paidInvoiceInstallment: PaymentInstallment | undefined = paymentAmount > 0 ? {
@@ -436,7 +438,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       type: 'solde',
       amount: paymentAmount,
       paymentMethod: invoicePaymentMethod,
-      transactionReference: invoicePaymentReference.trim(),
+      transactionReference: invoicePaymentMethod === 'especes' ? '' : invoicePaymentReference.trim(),
       verificationConfirmed: true,
       status: 'valide',
       paidAt: new Date().toISOString(),
@@ -478,7 +480,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
         'validation_paiement',
         'Règlement intégral de facture',
         order.reference,
-        `Paiement intégral de ${paymentAmount.toLocaleString('fr-FR')} F CFA par ${invoicePaymentMethod} · ${invoicePaymentReference.trim()}`,
+        `Paiement intégral de ${paymentAmount.toLocaleString('fr-FR')} F CFA par ${invoicePaymentMethod}${invoicePaymentReference.trim() ? ` · ${invoicePaymentReference.trim()}` : ''}`,
       );
     }
     } finally {
@@ -840,7 +842,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
           {activeTab === 'installments' && (canViewPayments || canManagePayments || canManageCollectionDate) && (
             <div className="space-y-3">
               {canViewPayments && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
-                Un versement n’est comptabilisé qu’après contrôle de la réception réelle. Pour chaque encaissement manuel, renseignez le numéro de reçu ou la référence vérifiée.
+                Un versement n’est comptabilisé qu’après contrôle de la réception réelle. Pour un paiement autre qu’en espèces, renseignez le reçu ou la référence vérifiée ; en espèces, ce numéro n’est pas requis.
               </p>}
               {canViewPayments && <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between font-mono">
                 <div>
@@ -943,7 +945,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                       <label className="block text-slate-600 mb-0.5">Mode de Paiement</label>
                       <select
                         value={installmentMethod}
-                        onChange={(e: any) => setInstallmentMethod(e.target.value)}
+                        onChange={(e: any) => { setInstallmentMethod(e.target.value); setInstallmentRef(''); setInstallmentReceiptVerified(false); }}
                         className="w-full p-1.5 border border-slate-300 rounded-lg bg-white"
                       >
                         <option value="airtel_money">Airtel Money</option>
@@ -954,27 +956,23 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-slate-600 mb-0.5">{installmentMethod === 'especes' ? 'N° du reçu' : installmentMethod === 'cheque' ? 'N° du chèque' : installmentMethod === 'virement' ? 'Référence du virement' : 'Référence de transaction'}</label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={120}
-                        placeholder={installmentMethod === 'especes' ? 'Ex. REC-2026-0042' : 'Ex. MP260408...'}
-                        value={installmentRef}
-                        onChange={(e) => setInstallmentRef(e.target.value)}
-                        className="w-full p-1.5 border border-slate-300 rounded-lg font-mono bg-white"
-                      />
+                      {installmentMethod === 'especes' ? (
+                        <p className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-[10px] leading-relaxed text-slate-600">Paiement en espèces : aucun numéro de reçu à saisir.</p>
+                      ) : <>
+                        <label className="block text-slate-600 mb-0.5">{installmentMethod === 'cheque' ? 'N° du chèque' : installmentMethod === 'virement' ? 'Référence du virement' : 'Référence de transaction'}</label>
+                        <input type="text" required maxLength={120} placeholder={installmentMethod === 'cheque' ? 'Ex. CHQ-2026-0042' : installmentMethod === 'virement' ? 'Ex. VIR-2026-0042' : 'Ex. MP260408...'} value={installmentRef} onChange={(e) => setInstallmentRef(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white p-1.5 font-mono" />
+                      </>}
                     </div>
                   </div>
 
                   <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] leading-relaxed text-emerald-950">
                     <input type="checkbox" required checked={installmentReceiptVerified} onChange={(e) => setInstallmentReceiptVerified(e.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-800" />
-                    <span>Je confirme avoir vérifié le reçu ou le relevé et que ce montant a réellement été encaissé.</span>
+                    <span>Je confirme que ce montant a réellement été encaissé (ou que le reçu/relevé a été vérifié).</span>
                   </label>
 
                   <button
                     type="submit"
-                    disabled={isSaving || !installmentReceiptVerified || !installmentRef.trim()}
+                    disabled={isSaving || !installmentReceiptVerified || (installmentMethod !== 'especes' && !installmentRef.trim())}
                     className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl cursor-pointer shadow-xs mt-1"
                   >
                     {isSaving ? 'Enregistrement…' : 'Valider l’encaissement'}
@@ -1189,11 +1187,15 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                         <div className="rounded-lg bg-white px-2.5 py-2 text-xs text-slate-700">Montant automatique à enregistrer : <strong className="text-emerald-900">{fullInvoicePaymentAmount.toLocaleString('fr-FR')} F CFA</strong></div>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <label className="block text-[10px] font-bold text-slate-600">Mode de règlement
-                            <select value={invoicePaymentMethod} onChange={(event) => setInvoicePaymentMethod(event.target.value as PaymentInstallment['paymentMethod'])} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs">{Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+                            <select value={invoicePaymentMethod} onChange={(event) => { const method = event.target.value as PaymentInstallment['paymentMethod']; setInvoicePaymentMethod(method); setInvoicePaymentReference(''); setInvoicePaymentConfirmed(false); }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs">{Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
                           </label>
-                          <label className="block text-[10px] font-bold text-slate-600">N° reçu / référence
-                            <input required={payInvoiceInFull && fullInvoicePaymentAmount > 0} maxLength={120} value={invoicePaymentReference} onChange={(event) => setInvoicePaymentReference(event.target.value)} placeholder="N° de reçu ou transaction" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs" />
-                          </label>
+                          {invoicePaymentMethod === 'especes' ? (
+                            <p className="self-end rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[10px] leading-relaxed text-slate-600">En espèces, aucun numéro de reçu ou référence n’est requis.</p>
+                          ) : (
+                            <label className="block text-[10px] font-bold text-slate-600">{invoicePaymentMethod === 'cheque' ? 'N° du chèque' : invoicePaymentMethod === 'virement' ? 'Référence du virement' : 'N° reçu / référence'}
+                              <input required={payInvoiceInFull && fullInvoicePaymentAmount > 0} maxLength={120} value={invoicePaymentReference} onChange={(event) => setInvoicePaymentReference(event.target.value)} placeholder={invoicePaymentMethod === 'cheque' ? 'Ex. CHQ-2026-0042' : invoicePaymentMethod === 'virement' ? 'Ex. VIR-2026-0042' : 'N° de reçu ou transaction'} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs" />
+                            </label>
+                          )}
                         </div>
                         <label className="flex items-start gap-2 text-[10px] leading-4 text-slate-700"><input type="checkbox" checked={invoicePaymentConfirmed} onChange={(event) => setInvoicePaymentConfirmed(event.target.checked)} className="mt-0.5 accent-emerald-700" /><span>Je confirme que le paiement a été reçu et vérifié.</span></label>
                       </>}

@@ -736,6 +736,7 @@ export interface ClientRecord {
 
 export type ProspectStage = 'a_contacter' | 'contacte' | 'a_relancer' | 'interesse' | 'client' | 'non_interesse';
 export type ProspectContactChannel = 'telephone' | 'visite' | 'whatsapp' | 'email' | 'autre';
+export type ProspectSource = 'a_preciser' | 'visite_terrain' | 'appel_entrant' | 'recommandation' | 'reseaux' | 'autre';
 
 export interface ProspectActivity {
   id: string;
@@ -745,6 +746,7 @@ export interface ProspectActivity {
   outcome: string;
   note?: string;
   nextContactAt?: string;
+  nextAction?: string;
   sitePhotoPath?: string;
   sitePhotoUrl?: string;
   coordinates?: Coordinates;
@@ -764,13 +766,18 @@ export interface SalesProspect {
   city?: string;
   neighborhood?: string;
   address?: string;
+  source?: ProspectSource;
   stage: ProspectStage;
   interest: 'faible' | 'moyen' | 'fort';
   ownerId: string;
   ownerName: string;
   lastContactAt?: string;
   nextContactAt?: string;
+  nextAction?: string;
   notes?: string;
+  clientRecordId?: string;
+  convertedAt?: string;
+  convertedByName?: string;
   activities: ProspectActivity[];
   createdAt: string;
   updatedAt: string;

@@ -415,6 +415,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   };
 
   useEffect(() => {
+    if (!remainderChoiceOrderId) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(`remainder-choice-note-${remainderChoiceOrderId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [remainderChoiceOrderId]);
+
+  useEffect(() => {
     if (!notificationTarget || notificationTarget.sequence === lastNotificationSequenceHandled.current) return;
     setStatusFilter('all');
     setViewMode(notificationTarget.view === 'orders' ? 'list' : notificationTarget.view);
@@ -2204,7 +2212,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                       <span>{label}{value === 'request_equivalent' && <span className="block text-[10px] text-slate-600">Aucun remplacement ne sera fait sans votre accord.</span>}</span>
                                     </label>
                                   ))}
-                                  <textarea rows={2} maxLength={500} value={remainderChoiceNote} onChange={(event) => setRemainderChoiceNote(event.target.value)} placeholder="Précision facultative pour l’équipe" className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-[11px] outline-none focus:border-amber-500" />
+                                  <textarea id={`remainder-choice-note-${order.id}`} rows={2} maxLength={500} value={remainderChoiceNote} onChange={(event) => setRemainderChoiceNote(event.target.value)} placeholder="Précision facultative pour l’équipe" className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-[11px] outline-none focus:border-amber-500" />
                                   <p className="text-[10px] text-amber-900">C’est une demande : l’équipe confirme avant toute annulation ou tout remplacement. Votre commande ne change pas automatiquement.</p>
                                   <div className="flex flex-wrap gap-2">
                                     <button type="button" disabled={savingRemainderOrderId === order.id} onClick={() => void submitRemainderChoice(order)} className="rounded-lg bg-amber-800 px-3 py-2 text-[11px] font-bold text-white hover:bg-amber-900 disabled:opacity-60">{savingRemainderOrderId === order.id ? 'Envoi…' : 'Transmettre mon choix'}</button>

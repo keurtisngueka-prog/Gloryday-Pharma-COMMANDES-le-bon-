@@ -492,8 +492,12 @@ export const api = {
     return request<SalesProspect>('/api/prospects', { method: 'POST', body: JSON.stringify(data) });
   },
 
-  async updateProspect(prospectId: string, data: Partial<Pick<SalesProspect, 'facilityName' | 'facilityType' | 'contactName' | 'contactRole' | 'phone' | 'secondaryPhone' | 'city' | 'neighborhood' | 'address' | 'stage' | 'interest' | 'nextContactAt' | 'notes'>>): Promise<SalesProspect> {
+  async updateProspect(prospectId: string, data: Partial<Pick<SalesProspect, 'facilityName' | 'facilityType' | 'contactName' | 'contactRole' | 'phone' | 'secondaryPhone' | 'city' | 'neighborhood' | 'address' | 'stage' | 'interest' | 'nextContactAt' | 'nextAction' | 'notes'>>): Promise<SalesProspect> {
     return request<SalesProspect>(`/api/prospects/${encodeURIComponent(prospectId)}`, { method: 'PATCH', body: JSON.stringify(data) });
+  },
+
+  async convertProspectToClient(prospectId: string): Promise<{ prospect: SalesProspect; clientRecord: ClientRecord }> {
+    return request<{ prospect: SalesProspect; clientRecord: ClientRecord }>(`/api/prospects/${encodeURIComponent(prospectId)}/convert`, { method: 'POST', body: JSON.stringify({ confirmed: true }) });
   },
 
   async addProspectActivity(prospectId: string, data: Omit<ProspectActivity, 'id' | 'contactedAt' | 'sitePhotoUrl' | 'createdById' | 'createdByName'>): Promise<ProspectActivity> {

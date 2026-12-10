@@ -208,70 +208,68 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
   };
 
   return (
-    <div className="min-w-0 w-full max-w-full space-y-5 overflow-x-hidden pb-48 md:pb-32">
+    <div className="min-w-0 w-full max-w-full space-y-3 overflow-x-hidden pb-48 md:pb-32">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-emerald-950 text-white rounded-3xl p-4 sm:p-6 shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 right-0 -mt-10 -mr-10 w-56 h-56 bg-emerald-400/10 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-950 via-emerald-900 to-emerald-950 p-3 text-white shadow-md sm:p-4">
+        <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-emerald-400/10 blur-3xl"></div>
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold uppercase tracking-wider mb-2">
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              Saisie Tabulaire Express pour Établissements de Santé
+            <div className="mb-1 inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+              <FileSpreadsheet className="h-3.5 w-3.5" /> Saisie rapide
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              Tableau de Commande Rapide (Bulk Order)
-            </h1>
-            <p className="text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-              Majors de bloc opératoire, surveillants généraux et pharmaciens : saisissez directement les quantités nécessaires sans ouvrir chaque fiche produit.
-            </p>
+            <h1 className="text-lg font-black tracking-tight text-white sm:text-xl">Choisir les produits</h1>
+            <p className="mt-0.5 text-[11px] leading-snug text-emerald-100">Recherchez un article, choisissez son conditionnement et la quantité.</p>
           </div>
 
           {/* Quick Stats Pill */}
-          <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 flex items-center gap-4 shrink-0">
+          <div className="flex shrink-0 items-center gap-3 rounded-xl border border-white/15 bg-white/10 px-3 py-2 backdrop-blur-md">
             <div>
-              <span className="text-[10px] text-slate-300 uppercase font-semibold block">Articles Saisis</span>
-              <span className="text-xl font-black text-white">{totalSelectedLines} <span className="text-xs font-normal text-slate-300">({totalSelectedUnits} u)</span></span>
+              <span className="block text-[9px] font-semibold uppercase text-slate-300">Articles</span>
+              <span className="text-sm font-black text-white">{totalSelectedLines} <span className="text-[10px] font-normal text-slate-300">({totalSelectedUnits} u)</span></span>
             </div>
-            <div className="w-px h-8 bg-white/20"></div>
+            <div className="h-7 w-px bg-white/20"></div>
             <div>
-              <span className="text-[10px] text-slate-300 uppercase font-semibold block">Estimation</span>
-              <span className="text-xl font-black text-emerald-400">{totalEstimatedAmount.toLocaleString('fr-FR')} <span className="text-xs font-bold text-slate-300">FCFA</span></span>
+              <span className="block text-[9px] font-semibold uppercase text-slate-300">Estimation</span>
+              <span className="text-sm font-black text-emerald-300">{totalEstimatedAmount.toLocaleString('fr-FR')} <span className="text-[10px] font-bold text-slate-300">F</span></span>
             </div>
           </div>
         </div>
 
         {/* Quick Presets Buttons */}
-        <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-400 font-semibold text-[11px] uppercase tracking-wider flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            Pré-remplissage rapide :
-          </span>
+        <div className="relative z-10 mt-2.5 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2.5 text-xs">
+          <details className="min-w-0 flex-1">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-bold text-emerald-100 hover:bg-white/10">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" /> Kits préremplis (facultatif)
+            </summary>
+            <div className="mt-2 flex flex-wrap gap-1.5">
           <button
             type="button"
             onClick={() => applyPreset('bloc')}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold transition-colors cursor-pointer border border-white/10"
+            className="rounded-lg border border-white/10 bg-white/10 px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-white/20"
           >
-            🩺 Kit Bloc Opératoire (Gants + Compresses)
+            🩺 Bloc opératoire
           </button>
           <button
             type="button"
             onClick={() => applyPreset('perfusion')}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold transition-colors cursor-pointer border border-white/10"
+            className="rounded-lg border border-white/10 bg-white/10 px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-white/20"
           >
-            💧 Kit Perfusion & Cathéters
+            💧 Perfusion
           </button>
           <button
             type="button"
             onClick={() => applyPreset('urgence')}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold transition-colors cursor-pointer border border-white/10"
+            className="rounded-lg border border-white/10 bg-white/10 px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-white/20"
           >
-            ⚡ Pack Réassort Urgences
+            ⚡ Urgences
           </button>
+            </div>
+          </details>
           {totalSelectedLines > 0 && (
             <button
               type="button"
               onClick={handleClearAll}
-              className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold transition-colors cursor-pointer border border-rose-500/30 ml-auto flex items-center gap-1"
+              className="ml-auto inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/20 px-2.5 py-1.5 text-[10px] font-bold text-rose-200 transition-colors hover:bg-rose-500/30"
             >
               <RotateCcw className="w-3 h-3" />
               Réinitialiser les quantités
@@ -281,7 +279,7 @@ export const BulkOrderView: React.FC<BulkOrderViewProps> = ({
       </div>
 
       {/* Search and Filters Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+      <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
         <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
           {/* Search Box */}
           <div className="relative flex-1">

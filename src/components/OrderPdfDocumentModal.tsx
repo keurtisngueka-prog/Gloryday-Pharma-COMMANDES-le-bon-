@@ -13,6 +13,7 @@ interface OrderPdfDocumentModalProps {
   order: Order;
   pdfDataUrl?: string;
   onClose: () => void;
+  isClientView?: boolean;
 }
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -27,10 +28,12 @@ const PAYMENT_LABELS: Record<string, string> = {
 export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
   order,
   pdfDataUrl,
-  onClose
+  onClose,
+  isClientView = false
 }) => {
   const [docMode, setDocMode] = useState<'order' | 'visa'>('order');
-  const [applyCss, setApplyCss] = useState(order.proformaCssApplied === true);
+  const [staffApplyCss, setStaffApplyCss] = useState(order.proformaCssApplied === true);
+  const applyCss = isClientView || staffApplyCss;
   const [downloadingOrder, setDownloadingOrder] = useState(false);
   const [downloadingVisa, setDownloadingVisa] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -124,11 +127,14 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
               </button>
             </div>
 
-            {docMode === 'order' && (
+            {docMode === 'order' && !isClientView && (
               <label className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] font-semibold text-emerald-900">
-                <input type="checkbox" checked={applyCss} onChange={(event) => setApplyCss(event.target.checked)} className="accent-emerald-700" />
+                <input type="checkbox" checked={staffApplyCss} onChange={(event) => setStaffApplyCss(event.target.checked)} className="accent-emerald-700" />
                 CSS 1 % sur proforma
               </label>
+            )}
+            {docMode === 'order' && isClientView && (
+              <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] font-semibold text-emerald-900">CSS 1 % incluse</span>
             )}
 
             <button
@@ -230,14 +236,8 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                   </div>
                   <div className="text-slate-600 flex items-center gap-1">
                     <Phone className="w-3 h-3 text-slate-400" />
-                    <span>Téléphone : <strong className="text-slate-800 font-mono">{order.customer.phone}</strong></span>
+                    <span>Téléphone : <strong className="text-slate-800 font-mono">{[order.customer.phone, order.customer.secondaryPhone].filter(Boolean).join(' | ')}</strong></span>
                   </div>
-                  {order.customer.secondaryPhone && (
-                    <div className="text-slate-600 flex items-center gap-1">
-                      <Phone className="w-3 h-3 text-slate-400" />
-                      <span>Deuxième téléphone : <strong className="text-slate-800 font-mono">{order.customer.secondaryPhone}</strong></span>
-                    </div>
-                  )}
                 </div>
 
                 <div className="space-y-1">

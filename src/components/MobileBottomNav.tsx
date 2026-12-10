@@ -32,6 +32,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 }) => {
   const [isBumping, setIsBumping] = useState(false);
   const prevCountRef = useRef(cartCount);
+  const navigateToTab = (tab: string) => {
+    setActiveTab(tab);
+    window.requestAnimationFrame(() => {
+      document.scrollingElement?.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+    });
+  };
 
   useEffect(() => {
     if (cartCount > prevCountRef.current) {
@@ -70,7 +76,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               <button
                 key={tab.route}
                 type="button"
-                onClick={() => setActiveTab(tab.route)}
+                onClick={() => navigateToTab(tab.route)}
                 aria-current={isCurrent ? 'page' : undefined}
                 className={`flex min-h-[44px] h-full flex-col items-center justify-center transition-colors ${isCurrent ? 'font-bold text-[#176645]' : 'font-medium text-slate-500 hover:text-slate-900'}`}
               >
@@ -95,7 +101,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         {/* Tab 1: Catalogue */}
         <button
           type="button"
-          onClick={() => setActiveTab(isAdminSpace ? 'admin' : 'catalog')}
+          onClick={() => navigateToTab(isAdminSpace ? 'admin' : 'catalog')}
           aria-current={isAdminSpace ? (activeTab === 'admin' ? 'page' : undefined) : (activeTab === 'catalog' ? 'page' : undefined)}
           className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
             (isAdminSpace ? activeTab === 'admin' : activeTab === 'catalog')
@@ -117,7 +123,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         {/* Tab 2: quick order for clients; packs remain reachable from the catalogue */}
         <button
           type="button"
-          onClick={() => setActiveTab(isClientSpace ? 'bulk-order' : isAdminSpace ? 'admin-orders' : 'packs')}
+          onClick={() => navigateToTab(isClientSpace ? 'bulk-order' : isAdminSpace ? 'admin-orders' : 'packs')}
           aria-current={isAdminSpace ? (activeTab === 'admin-orders' ? 'page' : undefined) : (activeTab === (isClientSpace ? 'bulk-order' : 'packs') ? 'page' : undefined)}
           className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
             activeTab === (isClientSpace ? 'bulk-order' : isAdminSpace ? 'admin-orders' : 'packs')
@@ -140,7 +146,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         {isAdminSpace ? (
           <button
             type="button"
-            onClick={() => setActiveTab('admin-messages')}
+            onClick={() => navigateToTab('admin-messages')}
             aria-current={activeTab === 'admin-messages' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${activeTab === 'admin-messages' ? 'text-[#176645] font-bold' : 'text-slate-500 hover:text-slate-900 font-medium'}`}
           >
@@ -149,7 +155,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           </button>
         ) : <button
           type="button"
-          onClick={() => setActiveTab('cart')}
+          onClick={() => navigateToTab('cart')}
           className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-all duration-300 cursor-pointer relative ${
             isBumping ? 'scale-110' : ''
           } ${
@@ -183,7 +189,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         {isClientSpace ? (
           <button
             type="button"
-            onClick={() => onSelectClientSpace ? onSelectClientSpace() : setActiveTab('dashboard')}
+              onClick={() => onSelectClientSpace ? onSelectClientSpace() : navigateToTab('dashboard')}
             aria-current={activeTab === 'dashboard' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
               activeTab === 'dashboard'
@@ -214,7 +220,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             {/* Staff tab 4: Commandes */}
             <button
               type="button"
-              onClick={() => setActiveTab('dashboard')}
+              onClick={() => navigateToTab('dashboard')}
               className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
                 activeTab === 'dashboard'
                   ? 'text-[#176645] font-bold'

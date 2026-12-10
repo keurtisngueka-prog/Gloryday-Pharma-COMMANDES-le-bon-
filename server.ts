@@ -75,6 +75,7 @@ import type {
   SalesProspect,
   ProspectActivity,
   ProspectContactChannel,
+  ProspectSource,
   ProspectStage,
   Coordinates
 } from './src/types.js';
@@ -3800,6 +3801,13 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'Renseignez le nom de l’établissement, le contact et son téléphone.' });
       return;
     }
+    const nextContactAt = /^\d{4}-\d{2}-\d{2}$/.test(String(body.nextContactAt || '')) ? String(body.nextContactAt) : undefined;
+    const nextAction = String(body.nextAction || '').trim().slice(0, 240) || undefined;
+    if (nextContactAt && !nextAction) {
+      res.status(400).json({ error: 'Précisez l’action à faire avant d’enregistrer une date de relance.' });
+      return;
+    }
+    const allowedSources: ProspectSource[] = ['a_preciser', 'visite_terrain', 'appel_entrant', 'recommandation', 'reseaux', 'autre'];
     const now = new Date().toISOString();
     const prospect: SalesProspect = {
       id: randomUUID(),
@@ -3812,11 +3820,13 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       city: String(body.city || '').trim().slice(0, 100) || undefined,
       neighborhood: String(body.neighborhood || '').trim().slice(0, 120) || undefined,
       address: String(body.address || '').trim().slice(0, 240) || undefined,
-      stage: body.nextContactAt ? 'a_relancer' : 'a_contacter',
+      source: allowedSources.includes(body.source) ? body.source as ProspectSource : 'a_preciser',
+      stage: 'a_contacter',
       interest: ['faible', 'moyen', 'fort'].includes(body.interest) ? body.interest : 'moyen',
       ownerId: user.id,
       ownerName: user.contactName || user.facilityName || 'Équipe Gloryday',
-      nextContactAt: /^\d{4}-\d{2}-\d{2}$/.test(String(body.nextContactAt || '')) ? String(body.nextContactAt) : undefined,
+      nextContactAt,
+      nextAction,
       notes: String(body.notes || '').trim().slice(0, 2000) || undefined,
       activities: [],
       createdAt: now,
@@ -3840,12 +3850,36 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       return;
     }
     const body = req.body || {};
-    const textFields = ['facilityName', 'facilityType', 'contactName', 'contactRole', 'phone', 'secondaryPhone', 'city', 'neighborhood', 'address', 'notes'] as const;
-    const limits: Record<(typeof textFields)[number], number> = { facilityName: 180, facilityType: 100, contactName: 120, contactRole: 100, phone: 40, secondaryPhone: 40, city: 100, neighborhood: 120, address: 240, notes: 2000 };
+    if (body.stage === 'client') {
+      res.status(409).json({ error: 'Le statut client ne se modifie pas manuellement : utilisez la conversion après accord commercial.' });
+      return;
+    }
+    if (body.stage === 'contacte' || body.stage === 'a_relancer') {
+      res.status(409).json({ error: 'Les statuts « contacté » et « relance planifiée » proviennent d’un compte rendu enregistré.' });
+      return;
+    }
+    if (body.stage === 'interesse' && !(prospect.activities || []).length) {
+      res.status(409).json({ error: 'Consignez d’abord un échange réel avant de marquer le besoin comme confirmé.' });
+      return;
+    }
+    const textFields = ['facilityName', 'facilityType', 'contactName', 'contactRole', 'phone', 'secondaryPhone', 'city', 'neighborhood', 'address', 'notes', 'nextAction'] as const;
+    const limits: Record<(typeof textFields)[number], number> = { facilityName: 180, facilityType: 100, contactName: 120, contactRole: 100, phone: 40, secondaryPhone: 40, city: 100, neighborhood: 120, address: 240, notes: 2000, nextAction: 240 };
     for (const field of textFields) if (field in body) (prospect[field] as string | undefined) = String(body[field] || '').trim().slice(0, limits[field]) || undefined;
-    if (typeof body.stage === 'string' && ['a_contacter', 'contacte', 'a_relancer', 'interesse', 'client', 'non_interesse'].includes(body.stage)) prospect.stage = body.stage as ProspectStage;
+    if (typeof body.stage === 'string' && ['a_contacter', 'interesse', 'non_interesse'].includes(body.stage)) prospect.stage = body.stage as ProspectStage;
     if (typeof body.interest === 'string' && ['faible', 'moyen', 'fort'].includes(body.interest)) prospect.interest = body.interest as SalesProspect['interest'];
-    if ('nextContactAt' in body) prospect.nextContactAt = /^\d{4}-\d{2}-\d{2}$/.test(String(body.nextContactAt || '')) ? String(body.nextContactAt) : undefined;
+    if ('nextContactAt' in body) {
+      prospect.nextContactAt = /^\d{4}-\d{2}-\d{2}$/.test(String(body.nextContactAt || '')) ? String(body.nextContactAt) : undefined;
+      if (!prospect.nextContactAt) prospect.nextAction = undefined;
+      else if ('nextAction' in body) prospect.nextAction = String(body.nextAction || '').trim().slice(0, 240) || undefined;
+      if (prospect.nextContactAt && !prospect.nextAction) {
+        res.status(400).json({ error: 'Précisez l’action à faire avant d’enregistrer une date de relance.' });
+        return;
+      }
+    }
+    if (prospect.stage === 'non_interesse') {
+      prospect.nextContactAt = undefined;
+      prospect.nextAction = undefined;
+    }
     prospect.updatedAt = new Date().toISOString();
     appendStaffLog(user, {
       category: 'system', severity: 'info', actionLabel: 'Fiche de prospection mise à jour',
@@ -3854,6 +3888,105 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     });
     await saveStore(store, persistence);
     res.json(prospect);
+  }));
+
+  app.post('/api/prospects/:id/convert', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    if (user.role !== 'Super-Admin' && !user.permissions?.includes('clients_manage')) {
+      res.status(403).json({ error: 'La conversion en fiche client nécessite la permission de gérer les clients.' });
+      return;
+    }
+    const prospect = (store.prospects || []).find((item) => item.id === req.params.id);
+    if (!prospect) {
+      res.status(404).json({ error: 'La fiche de prospection est introuvable.' });
+      return;
+    }
+    if (prospect.stage === 'non_interesse') {
+      res.status(409).json({ error: 'Réactivez d’abord ce dossier avant de le convertir en client.' });
+      return;
+    }
+    const linkedRecord = (store.clientRecords || []).find((record) => record.id === prospect.clientRecordId);
+    if (linkedRecord) {
+      res.json({ prospect, clientRecord: linkedRecord });
+      return;
+    }
+    if (req.body?.confirmed !== true) {
+      res.status(400).json({ error: 'Confirmez explicitement l’accord commercial de la structure avant sa conversion.' });
+      return;
+    }
+    if (prospect.stage !== 'interesse' && prospect.stage !== 'client') {
+      res.status(409).json({ error: 'Avant conversion, enregistrez le besoin confirmé puis vérifiez que la structure a accepté de devenir cliente.' });
+      return;
+    }
+
+    const normalizedName = normalizeClientName(prospect.facilityName);
+    const normalizedPhone = normalizeClientPhone(prospect.phone);
+    const matchingRecords = (store.clientRecords || []).filter((record) =>
+      normalizeClientName(record.facilityName) === normalizedName
+      || normalizeClientPhone(record.companyPhone) === normalizedPhone
+    );
+    const exactRecord = matchingRecords.find((record) =>
+      normalizeClientName(record.facilityName) === normalizedName
+      && normalizeClientPhone(record.companyPhone) === normalizedPhone
+    );
+    if (matchingRecords.length > 0 && !exactRecord) {
+      res.status(409).json({ error: 'Une fiche porte déjà le même nom ou numéro, avec des coordonnées différentes. Vérifiez-la dans Clients & structures avant conversion pour éviter un doublon.' });
+      return;
+    }
+
+    const matchingAccounts = store.accounts.filter(({ user: account }) => account.role === 'client' && (
+      normalizeClientName(account.facilityName) === normalizedName
+      || normalizeClientPhone(account.companyPhone || account.phone || '') === normalizedPhone
+    ));
+    const exactAccount = matchingAccounts.find(({ user: account }) =>
+      normalizeClientName(account.facilityName) === normalizedName
+      && normalizeClientPhone(account.companyPhone || account.phone || '') === normalizedPhone
+    );
+    if (matchingAccounts.length > 0 && !exactAccount) {
+      res.status(409).json({ error: 'Un compte porte déjà le même nom ou numéro, avec des coordonnées différentes. Vérifiez le compte avant conversion pour éviter un doublon.' });
+      return;
+    }
+
+    const allowedFacilityTypes: FacilityType[] = ['CHU', 'Clinique', 'Clinique médicale', 'Polyclinique', 'Hôpital', 'Centre de santé', 'PMI', 'Laboratoire', 'Pharmacie', 'Cabinet médical', 'Autre'];
+    const facilityType = allowedFacilityTypes.includes(prospect.facilityType as FacilityType)
+      ? prospect.facilityType as FacilityType
+      : 'Autre';
+    const now = new Date().toISOString();
+    const clientRecord: ClientRecord = exactRecord || {
+      id: `client-${randomUUID()}`,
+      facilityName: prospect.facilityName,
+      facilityType,
+      facilityTypeOther: facilityType === 'Autre' ? prospect.facilityType : undefined,
+      contactName: prospect.contactName || 'Contact achats',
+      directorName: /directeur|directrice|gérant|gérante|responsable/i.test(prospect.contactRole || '') ? prospect.contactName : undefined,
+      companyPhone: prospect.phone,
+      secondaryPhone: prospect.secondaryPhone,
+      city: prospect.city,
+      deliveryAddress: [prospect.address, prospect.neighborhood, prospect.city].filter(Boolean).join(', ') || undefined,
+      linkedUserId: exactAccount?.user.id,
+      assignedToCommercialId: store.accounts.find((account) => account.user.id === prospect.ownerId && account.user.role === 'Commercial')
+        ? prospect.ownerId
+        : user.role === 'Commercial' ? user.id : undefined,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (exactRecord && exactAccount && !clientRecord.linkedUserId) clientRecord.linkedUserId = exactAccount.user.id;
+    if (!exactRecord) {
+      store.clientRecords ||= [];
+      store.clientRecords.unshift(clientRecord);
+    }
+    prospect.clientRecordId = clientRecord.id;
+    prospect.stage = 'client';
+    prospect.convertedAt = now;
+    prospect.convertedByName = user.contactName || user.facilityName || 'Équipe Gloryday';
+    prospect.updatedAt = now;
+    appendStaffLog(user, {
+      category: 'system', severity: 'info', actionLabel: 'Prospection convertie en fiche client',
+      targetType: 'settings', targetId: prospect.id, targetLabel: prospect.facilityName,
+      details: `Fiche client ${clientRecord.id} créée ou rattachée depuis la prospection. Aucun compte de connexion n’a été créé.`,
+    });
+    await saveStore(store, persistence);
+    res.status(exactRecord ? 200 : 201).json({ prospect, clientRecord });
   }));
 
   app.post('/api/prospects/:id/activities', asyncHandler(async (req, res) => {
@@ -3882,12 +4015,18 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       : undefined;
     const contactedAt = new Date().toISOString();
     const nextContactAt = /^\d{4}-\d{2}-\d{2}$/.test(String(body.nextContactAt || '')) ? String(body.nextContactAt) : undefined;
+    const nextAction = String(body.nextAction || '').trim().slice(0, 240) || undefined;
+    if (nextContactAt && !nextAction) {
+      res.status(400).json({ error: 'Précisez la prochaine action avant d’enregistrer une date de relance.' });
+      return;
+    }
     const activity: ProspectActivity = {
       id: randomUUID(), contactedAt, channel,
       contactPerson: String(body.contactPerson || '').trim().slice(0, 120) || undefined,
       outcome,
       note: String(body.note || '').trim().slice(0, 2000) || undefined,
       nextContactAt,
+      nextAction,
       sitePhotoPath: path || undefined,
       coordinates,
       createdById: user.id,
@@ -3896,7 +4035,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     prospect.activities = [...(prospect.activities || []), activity].slice(-100);
     prospect.lastContactAt = contactedAt;
     prospect.nextContactAt = nextContactAt;
-    prospect.stage = nextContactAt ? 'a_relancer' : 'contacte';
+    prospect.nextAction = nextContactAt ? nextAction : undefined;
+    if (prospect.stage !== 'client') {
+      prospect.stage = nextContactAt ? 'a_relancer' : prospect.stage === 'interesse' ? 'interesse' : 'contacte';
+    }
     prospect.updatedAt = contactedAt;
     await saveStore(store, persistence);
     res.status(201).json(activity);
@@ -5310,7 +5452,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'Le choix d’application de la CSS sur la proforma est invalide.' });
       return;
     }
-    const proformaCssApplied = req.body?.proformaCssApplied === true;
+    // Client proformas always include the CSS; only staff-created proformas can opt out.
+    const proformaCssApplied = !isStaffOrderCreation || req.body?.proformaCssApplied === true;
     const requestedItems = req.body?.items;
     if (!clientProfile || (isStaffOrderCreation && !clientRecordId) || !Array.isArray(requestedItems) || requestedItems.length === 0 || requestedItems.length > 100) {
       res.status(400).json({ error: 'Informations client et articles requis.' });

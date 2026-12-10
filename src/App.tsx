@@ -2038,6 +2038,7 @@ export default function App() {
         <OrderPdfDocumentModal
           order={previewPdfOrder.order}
           pdfDataUrl={previewPdfOrder.dataUrl}
+          isClientView={currentUser?.role === 'client'}
           onClose={() => setPreviewPdfOrder(null)}
         />
       )}

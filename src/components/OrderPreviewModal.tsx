@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { FileText, ArrowLeft, CheckCircle2, Building2, MapPin, Phone } from 'lucide-react';
 import { CartItem, CustomerInfo } from '../types';
 import { calculateCartVolumeSummary, calculateItemVolumePrice } from '../utils/volumeDiscount';
@@ -20,7 +20,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
   onBackToEdit,
   isSubmitting
 }) => {
-  const [applyCss, setApplyCss] = useState(false);
+  const applyCss = true;
   const quoteItems = items.filter(it => it.isQuote);
   const volumeSummary = calculateCartVolumeSummary(items);
   const deliveryFee = customer.deliveryFee || 0;
@@ -77,7 +77,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
               <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Établissement</span>
               <p className="font-bold text-slate-900">{customer.facilityName}</p>
               <p className="text-slate-600">{customer.contactName}</p>
-              <p className="text-slate-600">{customer.phone}</p>
+              <p className="text-slate-600">{[customer.phone, customer.secondaryPhone].filter(Boolean).join(' | ')}</p>
               {customer.customerOrderNumber && (
                 <p className="mt-1 text-slate-700"><strong>NB commande client :</strong> {customer.customerOrderNumber}</p>
               )}
@@ -172,10 +172,10 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
             <div className="text-xs text-slate-500 space-y-0.5">
               <p>• Prix en FCFA hors taxes — Non soumis à la TVA (Sans TVA)</p>
               <p>• Validité de l'offre : 15 jours</p>
-              <label className="mt-2 flex max-w-md cursor-pointer items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-[11px] text-emerald-950">
-                <input type="checkbox" checked={applyCss} onChange={(event) => setApplyCss(event.target.checked)} className="mt-0.5 accent-emerald-700" />
-                <span><strong className="block">Appliquer la CSS de 1 % sur la proforma</strong><span className="font-normal text-emerald-800">Optionnelle; calculée sur les articles, hors frais de livraison. TVA : 0 % non appliquée.</span></span>
-              </label>
+              <p className="mt-2 max-w-md rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-[11px] text-emerald-950">
+                <strong className="block">CSS 1 % incluse sur la proforma</strong>
+                <span className="font-normal text-emerald-800">Calculée sur les articles, hors frais de livraison. TVA : 0 % non appliquée.</span>
+              </p>
               {volumeSummary.totalSavings > 0 && (
                 <p className="text-emerald-700 font-bold">
                   ✨ Remise volume appliquée : -{volumeSummary.totalSavings.toLocaleString('fr-FR')} F CFA
@@ -189,7 +189,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
                   Livraison : {customer.deliveryFeePending ? 'à confirmer' : `${deliveryFee.toLocaleString('fr-FR')} F CFA`}
                 </span>
               )}
-              {applyCss && <span className="mb-0.5 block text-[10px] text-slate-600">CSS 1 % : {cssAmount.toLocaleString('fr-FR')} F CFA</span>}
+              <span className="mb-0.5 block text-[10px] text-slate-600">CSS 1 % : {cssAmount.toLocaleString('fr-FR')} F CFA</span>
               <span className="text-xl font-black text-slate-900 tabular-nums">
                 {grandTotal.toLocaleString('fr-FR')} F CFA
               </span>

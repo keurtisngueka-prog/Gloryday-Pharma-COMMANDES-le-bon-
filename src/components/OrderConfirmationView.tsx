@@ -398,6 +398,7 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
         <OrderPdfDocumentModal
           order={order}
           pdfDataUrl={pdfDataUrl}
+          isClientView={true}
           onClose={() => setIsPdfPreviewOpen(false)}
         />
       )}
