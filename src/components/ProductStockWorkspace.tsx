@@ -94,7 +94,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
           ))}
         </div>
 
-        <div className="hidden grid-cols-[minmax(10rem,1.4fr)_minmax(7rem,0.9fr)_4.5rem_minmax(5.5rem,0.8fr)_minmax(6rem,0.8fr)] gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2.5 text-[10px] font-black uppercase tracking-wide text-slate-500 xl:grid xl:gap-2.5 xl:px-4">
+        <div className="hidden grid-cols-[minmax(15rem,1.7fr)_minmax(9rem,1.2fr)_4.5rem_minmax(5.5rem,0.8fr)_minmax(6rem,0.8fr)] gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2.5 text-[10px] font-black uppercase tracking-wide text-slate-500 xl:grid xl:gap-2.5 xl:px-4">
           <span>Produit</span><span>Conditionnement</span><span>Stock</span><span>Prix</span><span>État</span>
         </div>
 
@@ -104,8 +104,6 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
               const quantity = product.quantityAvailable ?? product.stockQuantity ?? 0;
               const isSelected = selected?.id === product.id;
               const firstPrice = product.variants.find(variant => variant.price > 0)?.price || 0;
-              const visibleVariants = product.variants.slice(0, 2);
-              const hiddenVariantCount = product.variants.length - visibleVariants.length;
               const statusText = stockLabel(product, quantity);
               return (
                 <button
@@ -113,22 +111,21 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                   type="button"
                   onClick={() => { setSelectedId(product.id); setMobileDetailOpen(true); }}
                   aria-pressed={isSelected}
-                  className={`grid w-full grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_auto] gap-x-3 gap-y-2.5 px-3 py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-700 sm:px-4 xl:grid-cols-[minmax(10rem,1.4fr)_minmax(7rem,0.9fr)_4.5rem_minmax(5.5rem,0.8fr)_minmax(6rem,0.8fr)] xl:grid-rows-1 xl:items-center xl:gap-2.5 ${isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'}`}
+                  className={`grid w-full grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_auto] gap-x-3 gap-y-2.5 px-3 py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-700 sm:px-4 xl:grid-cols-[minmax(15rem,1.7fr)_minmax(9rem,1.2fr)_4.5rem_minmax(5.5rem,0.8fr)_minmax(6rem,0.8fr)] xl:grid-rows-1 xl:items-center xl:gap-2.5 ${isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'}`}
                 >
                   <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5">
-                    <ProductImage product={product} src={product.thumbnailUrl || product.image} className="h-10 w-10 min-h-10 min-w-10 max-h-10 max-w-10 shrink-0 rounded-lg border border-slate-200 bg-white" />
+                    <ProductImage product={product} src={product.thumbnailUrl || product.image} className="h-12 w-12 min-h-12 min-w-12 max-h-12 max-w-12 shrink-0 rounded-lg border border-slate-200 bg-white" />
                     <span className="min-w-0">
-                      <strong title={productDisplayName(product)} className={`line-clamp-2 break-words text-xs font-black leading-snug sm:text-sm ${product.name?.trim() ? 'text-slate-900' : 'text-amber-800'}`}>{productDisplayName(product)}</strong>
-                      <small className="mt-0.5 block truncate text-[10px] text-slate-500">{product.brand || getProductBrand(product) || product.category} · {formatProductReference(product.reference) || 'Réf. à créer'}</small>
+                      <strong title={productDisplayName(product)} className={`line-clamp-3 break-words text-sm font-black leading-snug sm:text-base ${product.name?.trim() ? 'text-slate-950' : 'text-amber-800'}`}>{productDisplayName(product)}</strong>
+                      <small className="mt-1 block truncate text-[11px] font-medium text-slate-600">{product.brand || getProductBrand(product) || product.category} · {formatProductReference(product.reference) || 'Réf. à créer'}</small>
                     </span>
                   </span>
-                  <span className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1">
-                    {visibleVariants.map((variant, index) => (
-                      <span key={`${variant.label}-${index}`} title={variant.label} className={`max-w-full truncate rounded-md border px-2 py-1 text-[10px] font-semibold leading-tight ${index === 0 ? 'border-emerald-100 bg-emerald-50 text-emerald-950' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+                  <span aria-label={`Conditionnements de ${productDisplayName(product)}`} className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1">
+                    {product.variants.map((variant, index) => (
+                      <span key={`${variant.label}-${index}`} title={variant.label} className="max-w-full whitespace-normal break-words rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-extrabold leading-tight text-emerald-950">
                         {variant.label}
                       </span>
                     ))}
-                    {hiddenVariantCount > 0 && <span className="shrink-0 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600">+{hiddenVariantCount}</span>}
                   </span>
                   <span className="col-start-1 row-start-3 flex items-baseline gap-1.5 text-[11px] font-black tabular-nums text-slate-900 xl:col-start-3 xl:row-start-1"><small className="text-[9px] font-bold uppercase tracking-wide text-slate-500 xl:hidden">Stock</small>{quantity.toLocaleString('fr-FR')} u.</span>
                   <span className="col-start-2 row-start-3 flex items-baseline justify-self-end gap-1.5 text-[11px] font-black tabular-nums text-slate-900 xl:col-start-4 xl:row-start-1 xl:justify-self-start"><small className="text-[9px] font-bold uppercase tracking-wide text-slate-500 xl:hidden">Prix</small>{firstPrice ? money(firstPrice) : 'Sur devis'}</span>
@@ -164,8 +161,8 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                 </button>
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-black uppercase tracking-wide text-emerald-800">Fiche produit</p>
-                  <h3 className={`mt-1 break-words text-base font-black leading-snug ${selected.name?.trim() ? 'text-slate-900' : 'text-amber-800'}`}>{productDisplayName(selected)}</h3>
-                  <p className="mt-1 truncate text-xs text-slate-500">{brand} · {formatProductReference(selected.reference) || 'Référence à créer'}</p>
+                  <h3 className={`mt-1 break-words text-lg font-black leading-tight sm:text-xl ${selected.name?.trim() ? 'text-slate-950' : 'text-amber-800'}`}>{productDisplayName(selected)}</h3>
+                  <p className="mt-1.5 truncate text-sm font-medium text-slate-600">{brand} · {formatProductReference(selected.reference) || 'Référence à créer'}</p>
                 </div>
                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${statusText === 'Disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>{statusText}</span>
               </header>
