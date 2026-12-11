@@ -46,6 +46,7 @@ import {
   getNeighborhoodById 
 } from '../data/librevilleZones';
 import { api } from '../api';
+import { playAppSound } from '../utils/appSound';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { MobilePaymentModal } from './MobilePaymentModal';
 import { ClientProfileModal, type ClientProfileSection } from './ClientProfileModal';
@@ -633,6 +634,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const handleSaveMobilePayment = async (details: MobilePaymentDetails) => {
     if (!selectedPaymentOrder) return;
     await api.updateOrderMobilePayment(selectedPaymentOrder.id, details);
+    playAppSound('payment');
     await refreshOrders();
   };
 
@@ -2199,7 +2201,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           </p>
                           {currentUser?.role === 'client' && (
                             <div className="mt-2 border-t border-amber-200 pt-2">
-                              {latestRemainderRequest && <p className="mb-2 text-[11px] text-amber-900">Votre dernière demande : <strong>{remainderChoiceLabels[latestRemainderRequest.choice]}</strong> · {latestRemainderRequest.status === 'pending' ? 'en attente de traitement par l’équipe' : 'traitée par l’équipe'}.</p>}
+                              {latestRemainderRequest && <p className="mb-2 text-[11px] text-amber-900">{latestRemainderRequest.source === 'telephone' ? 'Suite à votre échange avec l’équipe :' : 'Votre dernière demande :'} <strong>{remainderChoiceLabels[latestRemainderRequest.choice]}</strong> · {latestRemainderRequest.status === 'pending' ? 'en attente de traitement par l’équipe' : latestRemainderRequest.source === 'telephone' ? 'accord enregistré; le reliquat reste suivi' : 'traitée par l’équipe'}.</p>}
                               {remainderChoiceFeedback?.orderId === order.id && <p role={remainderChoiceFeedback.type === 'error' ? 'alert' : 'status'} className={`mb-2 text-[11px] font-semibold ${remainderChoiceFeedback.type === 'error' ? 'text-rose-700' : 'text-emerald-800'}`}>{remainderChoiceFeedback.message}</p>}
                               {latestRemainderRequest?.status === 'pending' ? (
                                 <p className="rounded-lg border border-amber-200 bg-white/80 p-2 text-[11px] text-amber-950">Votre demande est déjà en cours de traitement. Pour ajouter une précision, utilisez « Message sur la commande ».</p>

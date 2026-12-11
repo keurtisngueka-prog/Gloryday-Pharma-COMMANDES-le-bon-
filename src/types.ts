@@ -242,6 +242,8 @@ export type ClientRemainderChoice = 'continue_partial' | 'wait_for_restock' | 'c
 export interface ClientRemainderRequest {
   id: string;
   choice: ClientRemainderChoice;
+  /** Records whether the client chose in-app or staff documented consent by phone. */
+  source?: 'client' | 'telephone';
   note?: string;
   requestedAt: string;
   requestedByName: string;

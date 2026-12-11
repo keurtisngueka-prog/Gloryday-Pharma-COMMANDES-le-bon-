@@ -232,6 +232,7 @@ interface AdminDashboardProps {
   isDarkTheme?: boolean;
   onActiveSectionChange?: (section: AdminSubTab) => void;
   onUpdateStatus: (orderId: string, status: OrderStatus, reason?: string) => Promise<void>;
+  onRecordPhonePartialAgreement: (orderId: string) => Promise<Order>;
   onDecideClientOrderChangeRequest: (orderId: string, request: ClientOrderChangeRequest, decision: 'accepted' | 'rejected' | 'needs_info' | 'completed', responseNote: string) => Promise<void>;
   onVerifyMobilePayment: (orderId: string, decision: MobilePaymentVerificationDecision) => Promise<void>;
   onCreatePack: (pack: Omit<Pack, 'id'>) => Promise<void>;
@@ -266,6 +267,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   isDarkTheme = false,
   onActiveSectionChange,
   onUpdateStatus,
+  onRecordPhonePartialAgreement,
   onDecideClientOrderChangeRequest,
   onVerifyMobilePayment,
   onCreatePack,
@@ -450,6 +452,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         message: confirmed
           ? 'Commande confirmée, mais la préparation n’a pas démarré. Utilisez le bouton « Démarrer la préparation ».'
           : 'La commande n’a pas pu être confirmée. Vérifiez la connexion puis réessayez.',
+      });
+    } finally {
+      processingOrderLockRef.current = false;
+      setProcessingOrderId(null);
+    }
+  };
+
+  const handleRecordPhonePartialAgreement = async (order: Order) => {
+    if (processingOrderLockRef.current) return;
+    const confirmed = window.confirm(
+      `Confirmez-vous que ${order.customer.contactName || order.customer.facilityName} a accepté par téléphone la remise des quantités déjà prêtes, avec le reste conservé en reliquat ? Aucune quantité ne sera annulée.`
+    );
+    if (!confirmed) return;
+    processingOrderLockRef.current = true;
+    setProcessingOrderId(order.id);
+    setOrderStatusError(null);
+    try {
+      await onRecordPhonePartialAgreement(order.id);
+    } catch (error) {
+      setOrderStatusError({
+        orderId: order.id,
+        message: error instanceof Error ? error.message : 'L’accord téléphonique n’a pas pu être enregistré. Réessayez.',
       });
     } finally {
       processingOrderLockRef.current = false;
@@ -1605,6 +1629,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 const insufficientStockLines = unresolvedDeferredLines.filter(({ availableAtOrder }) => Number(availableAtOrder) > 0).length;
                 const stockRecheckLines = unresolvedDeferredLines.filter(({ availableAtOrder }) => availableAtOrder === undefined).length;
                 const totalRestockNeed = unresolvedDeferredLines.reduce((sum, line) => sum + line.restockNeed, 0);
+                const partialReadyQuantity = deferredLines.reduce((sum, line) => sum + Math.min(line.allocatedReady, line.remaining), 0);
                 const latestRemainderRequest = order.clientRemainderRequests?.[order.clientRemainderRequests.length - 1];
                 const canPrepareAcceptedPartial = latestRemainderRequest?.status === 'reviewed'
                   && latestRemainderRequest.choice === 'continue_partial'
@@ -1762,8 +1787,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </li>
                           ))}
                         </ul>
-                        {latestRemainderRequest && <p className="mt-2 border-t border-amber-200 pt-2 text-[10px] text-amber-950">Choix client : <strong>{latestRemainderRequest.choice === 'continue_partial' ? 'recevoir les disponibles puis le reliquat' : latestRemainderRequest.choice === 'wait_for_restock' ? 'attendre le réapprovisionnement' : latestRemainderRequest.choice === 'cancel_remaining' ? 'demander l’annulation du reliquat' : 'demander un équivalent'}</strong> · {latestRemainderRequest.status === 'pending' ? 'à traiter' : 'traité'}{latestRemainderRequest.note ? ` · ${latestRemainderRequest.note}` : ''}</p>}
-                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-900">La réception liée affecte automatiquement les unités à cette commande. Pour réduire la quantité demandée, enregistrez d’abord l’accord du client.</p>
+                        {latestRemainderRequest && <p className="mt-2 border-t border-amber-200 pt-2 text-[10px] text-amber-950">{latestRemainderRequest.source === 'telephone' ? 'Accord téléphonique :' : 'Choix client :'} <strong>{latestRemainderRequest.choice === 'continue_partial' ? 'préparer les quantités affectées et garder le reste en reliquat' : latestRemainderRequest.choice === 'wait_for_restock' ? 'attendre le réapprovisionnement' : latestRemainderRequest.choice === 'cancel_remaining' ? 'demander l’annulation du reliquat' : 'demander un équivalent'}</strong> · {latestRemainderRequest.status === 'pending' ? 'à traiter' : 'traité'}{latestRemainderRequest.note ? ` · ${latestRemainderRequest.note}` : ''}</p>}
+                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-900">La réception liée affecte les unités à cette commande. Avec l’accord du client, préparez les quantités prêtes et conservez le reste au suivi comme reliquat. Une clôture du reliquat réduit la commande seulement si le client accepte de ne plus recevoir le reste.</p>
+                        {partialReadyQuantity > 0 && totalRestockNeed > 0 && !canPrepareAcceptedPartial && (hasPerm('logistics_manage') || hasPerm('orders_manage')) && (
+                          <button type="button" disabled={processingOrderId === order.id} onClick={() => void handleRecordPhonePartialAgreement(order)} className="mt-2 min-h-10 w-full rounded-lg bg-emerald-800 px-3 py-2 text-left text-[11px] font-bold text-white hover:bg-emerald-900 disabled:cursor-wait disabled:opacity-60 sm:w-auto sm:text-center">
+                            {processingOrderId === order.id ? 'Enregistrement…' : `Accord téléphonique confirmé · préparer les ${partialReadyQuantity} prêts`}
+                          </button>
+                        )}
                         {hasPerm('logistics_manage') && onOpenFinanceModal && (
                           <button type="button" onClick={() => onOpenFinanceModal(order, 'partial')} className="mt-2 min-h-10 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-left text-[11px] font-bold text-amber-950 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 sm:w-auto sm:text-center">
                             Ajuster après accord du client →

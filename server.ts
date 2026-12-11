@@ -575,7 +575,7 @@ async function saveDirectMessage(
   store: ServerStore,
   persistence: SupabaseStorePersistence | null,
   message: DirectMessage,
-  notification: AppNotification | null
+  notification: AppNotification | AppNotification[] | null
 ): Promise<void> {
   if (persistence) await persistence.persistDirectMessage(message, notification, store);
   if (persistence && process.env.VERCEL) return;
@@ -998,6 +998,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         'orders_finance_manage', 'orders_invoice_correct', 'payments_manage', 'receivables_payments_manage',
         'receivables_reminders_manage', 'logistics_manage',
       ].some(permission => hasPerm(permission as StaffPermission));
+      else if (route.endsWith('/phone-partial-agreement')) allowed = method === 'POST' && role !== 'client' && (hasPerm('logistics_manage') || hasPerm('orders_manage'));
       else if (route.endsWith('/discount')) allowed = role !== 'client' && ['GET', 'PATCH'].includes(method);
       else if (route.endsWith('/payment')) allowed = hasPerm('payments_manage') || hasPerm('receivables_payments_manage');
       else if (route.includes('/mobile-payment')) allowed = role === 'client' || hasPerm('payments_manage');
@@ -4921,9 +4922,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       return;
     }
     store.messages.unshift(msg);
-    let messagePushNotification: AppNotification | null = null;
+    const messagePushNotifications: AppNotification[] = [];
     if (recipientId && recipientId !== 'staff' && (msg.channel === 'in_app' || msg.channel === 'both')) {
-      messagePushNotification = {
+      messagePushNotifications.push({
         id: `notif-${randomUUID()}`,
         timestamp: msg.createdAt,
         type: 'admin_message',
@@ -4935,34 +4936,42 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         orderId: msg.orderId,
         orderReference: msg.orderReference,
         actionUrl: '/#dashboard',
-      };
-      store.notifications.unshift(messagePushNotification);
-    } else if (user.role === 'client' && msg.channel === 'in_app') {
-      messagePushNotification = {
-        id: `notif-${randomUUID()}`,
-        timestamp: msg.createdAt,
-        type: 'admin_message',
-        title: msg.orderReference ? `Message client · ${msg.orderReference}` : msg.subject,
-        message: msg.content
-          ? `${msg.senderName} : ${msg.content}`
-          : `${msg.senderName} a joint une photo à une commande.`,
-        targetRole: 'Super-Admin',
-        read: false,
-        orderId: msg.orderId,
-        orderReference: msg.orderReference,
-        actionUrl: '/#admin',
-      };
-      store.notifications.unshift(messagePushNotification);
+      });
+    } else if (user.role === 'client' && (msg.channel === 'in_app' || msg.channel === 'both')) {
+      const messageRecipientAccounts = store.accounts.filter((account) => {
+        const recipient = account.user;
+        if (recipient.role === 'client') return false;
+        const canReadMessages = recipient.role === 'Super-Admin' || recipient.permissions?.includes('messages_view') === true;
+        const isAssignedCommercial = recipient.role !== 'Commercial' || user.assignedToCommercialId === recipient.id;
+        return canReadMessages && isAssignedCommercial;
+      });
+      for (const account of messageRecipientAccounts) {
+        messagePushNotifications.push({
+          id: `notif-${randomUUID()}`,
+          timestamp: msg.createdAt,
+          type: 'admin_message',
+          title: msg.orderReference ? `Message client · ${msg.orderReference}` : msg.subject,
+          message: msg.content
+            ? `${msg.senderName} : ${msg.content}`
+            : `${msg.senderName} a joint une photo à une commande.`,
+          targetRole: account.user.role,
+          userId: account.user.id,
+          read: false,
+          orderId: msg.orderId,
+          orderReference: msg.orderReference,
+          actionUrl: '/#admin-messages',
+        });
+      }
     }
-    await saveDirectMessage(store, persistence, msg, messagePushNotification);
-    if (messagePushNotification?.userId) {
-      await sendPushForNotification(messagePushNotification, messagePushNotification.actionUrl || '/#dashboard');
-    } else if (messagePushNotification) {
-      const adminUserIds = store.accounts.filter((account) => account.user.role === 'Super-Admin').map((account) => account.user.id);
-      scheduleBackgroundTask(
-        sendPushNotifications(adminUserIds, messagePushNotification.title || 'Message client', messagePushNotification.message, messagePushNotification.actionUrl || '/#admin'),
-        `message client ${msg.orderReference || msg.id}`
-      );
+    if (messagePushNotifications.length) store.notifications.unshift(...messagePushNotifications);
+    await saveDirectMessage(store, persistence, msg, messagePushNotifications);
+    for (const notification of messagePushNotifications) {
+      if (notification.userId) {
+        scheduleBackgroundTask(
+          sendPushForNotification(notification, notification.actionUrl || '/#dashboard'),
+          `message ${msg.orderReference || msg.id} · ${notification.userId}`
+        );
+      }
     }
     res.status(201).json(msg);
   }));
@@ -5066,6 +5075,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const request: ClientRemainderRequest = {
       id: `remainder-${randomUUID()}`,
       choice: choice as ClientRemainderRequest['choice'],
+      source: 'client',
       note: typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) || undefined : undefined,
       requestedAt: new Date().toISOString(),
       requestedByName: user.contactName || user.facilityName,
@@ -5113,6 +5123,116 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       `choix client pour la commande ${order.reference}`
     );
     res.json(redactOrderForClient(order));
+  }));
+
+  app.post('/api/orders/:id/phone-partial-agreement', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    if (user.role === 'client' || !(user.role === 'Super-Admin' || user.permissions?.some((permission) => ['logistics_manage', 'orders_manage'].includes(permission)) === true)) {
+      res.status(403).json({ error: 'La gestion des commandes ou de la logistique est requise pour enregistrer cet accord.' });
+      return;
+    }
+    if (persistence) {
+      const freshOrder = await persistence.loadOrderById(req.params.id);
+      if (!freshOrder) {
+        res.status(404).json({ error: 'Commande introuvable.' });
+        return;
+      }
+      const existingOrderIndex = store.orders.findIndex((item) => item.id === freshOrder.id);
+      if (existingOrderIndex >= 0) store.orders[existingOrderIndex] = freshOrder;
+      else store.orders.unshift(freshOrder);
+    }
+
+    const orderIndex = store.orders.findIndex((item) => item.id === req.params.id || item.reference === req.params.id);
+    const order = store.orders[orderIndex];
+    if (!order) {
+      res.status(404).json({ error: 'Commande introuvable.' });
+      return;
+    }
+    if (order.status === 'Annulée' || order.status === 'Livrée') {
+      res.status(409).json({ error: 'Cette commande est terminée; son reliquat ne peut plus être modifié.' });
+      return;
+    }
+
+    const currentRequests = order.clientRemainderRequests || [];
+    if (currentRequests.some((request) => request.choice === 'continue_partial' && request.status === 'reviewed')) {
+      res.json(redactOrderFinancialFields(order, user));
+      return;
+    }
+    if (currentRequests.some((request) => request.status === 'pending')) {
+      res.status(409).json({ error: 'Une demande de reliquat du client attend déjà une réponse. Traitez-la avant d’ajouter l’accord téléphonique.' });
+      return;
+    }
+
+    const hasReadyDeferredQuantity = order.items.some((item, itemIndex) => {
+      if (!item.isDeferredStock || item.isQuote) return false;
+      const delivered = (order.deliveryFulfillments || []).reduce((sum, fulfillment) => sum + fulfillment.lines
+        .filter((line) => line.itemIndex === itemIndex)
+        .reduce((lineSum, line) => lineSum + line.quantity, 0), 0);
+      return item.quantity > delivered && getOrderAllocatedStockRemaining(order, itemIndex) > 0;
+    });
+    if (!hasReadyDeferredQuantity) {
+      res.status(409).json({ error: 'Aucune unité réapprovisionnée n’est encore affectée à cette commande. Enregistrez d’abord la réception liée.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const staffName = user.contactName || user.facilityName || user.phone || 'Collaborateur Gloryday';
+    const clientName = order.customer.contactName || order.customer.facilityName || 'Client';
+    const request: ClientRemainderRequest = {
+      id: `remainder-${randomUUID()}`,
+      choice: 'continue_partial',
+      source: 'telephone',
+      note: 'Accord recueilli par téléphone pour préparer les quantités déjà affectées et conserver le reste en reliquat.',
+      requestedAt: now,
+      requestedByName: clientName,
+      status: 'reviewed',
+      reviewedAt: now,
+      reviewedByName: staffName,
+      responseNote: 'Accord téléphonique enregistré. La remise peut être préparée en plusieurs étapes; le reliquat reste ouvert.',
+    };
+    const previousOrder = JSON.parse(JSON.stringify(order)) as Order;
+    const previousNotifications = [...store.notifications];
+    const previousStaffLogs = [...(store.staffLogs || [])];
+    order.clientRemainderRequests = [...currentRequests, request].slice(-20);
+    const notification: AppNotification | null = order.userId ? {
+      id: `notif-${randomUUID()}`,
+      timestamp: now,
+      type: 'admin_message',
+      title: `Organisation de la remise · ${order.reference}`,
+      orderId: order.id,
+      orderReference: order.reference,
+      message: 'À la suite de votre échange avec Gloryday Pharma, la remise de votre commande sera organisée en plusieurs étapes. Le suivi de votre commande indiquera les articles remis et le reliquat restant.',
+      targetRole: 'client',
+      userId: order.userId,
+      read: false,
+      actionUrl: '/#dashboard',
+    } : null;
+    if (notification) store.notifications.unshift(notification);
+    const staffLog = appendStaffLog(user, {
+      category: 'orders',
+      severity: 'info',
+      actionLabel: 'Accord téléphonique de remise partielle',
+      targetType: 'order',
+      targetId: order.id,
+      targetLabel: `${order.reference} · ${order.customer.facilityName}`,
+      details: `Accord recueilli auprès de ${clientName}. Préparer les quantités affectées à la commande; conserver le reste en reliquat. Aucune quantité, facture ou ligne de commande n’a été réduite.`,
+    });
+
+    try {
+      if (persistence) {
+        await persistence.persistOrderFinance({ order, notifications: notification ? [notification] : [], staffLog });
+        if (!process.env.VERCEL) saveStoreLocal(store);
+      } else {
+        saveStoreLocal(store);
+      }
+    } catch (error) {
+      store.orders[orderIndex] = previousOrder;
+      store.notifications = previousNotifications;
+      store.staffLogs = previousStaffLogs;
+      throw error;
+    }
+    if (notification) scheduleBackgroundTask(sendPushForNotification(notification), `accord téléphonique de remise partielle ${order.reference}`);
+    res.json(redactOrderFinancialFields(order, user));
   }));
 
   app.post('/api/orders/:id/change-requests', asyncHandler(async (req, res) => {

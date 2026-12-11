@@ -711,6 +711,13 @@ export const api = {
     });
   },
 
+  async recordPhonePartialAgreement(orderId: string): Promise<Order> {
+    return request<Order>(`/api/orders/${encodeURIComponent(orderId)}/phone-partial-agreement`, {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+  },
+
   async submitClientOrderChangeRequest(
     orderId: string,
     type: import('./types').ClientOrderChangeRequestType,

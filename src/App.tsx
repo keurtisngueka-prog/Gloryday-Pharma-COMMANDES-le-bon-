@@ -39,6 +39,7 @@ import { matchesProductSearch, scoreProductSearch } from './utils/search';
 import { createPushSubscription, getExistingPushSubscription, getPushSupportStatus } from './utils/pushNotifications';
 import type { PushNotificationStatus } from './utils/pushNotifications';
 import { generateOrderPdf } from './utils/pdfGenerator';
+import { playAppSound, unlockAppSounds } from './utils/appSound';
 import { getStoredDrafts, replaceStoredDrafts, deleteDraft } from './utils/draftsStorage';
 import { CATEGORIES, CONSUMABLE_SUBCATEGORIES, MEDICAL_SPECIALTIES } from './data/initialProducts';
 import { getProductSpecialty } from './utils/specialties';
@@ -263,6 +264,20 @@ export default function App() {
     try { localStorage.setItem('gloryday_theme_preference', isDarkTheme ? 'dark' : 'light'); }
     catch { /* Theme remains available for this session if storage is blocked. */ }
   }, [isDarkTheme]);
+
+  useEffect(() => {
+    const unlock = () => {
+      unlockAppSounds();
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isBrandIntroVisible) return;
@@ -679,7 +694,10 @@ export default function App() {
             const latestNewEvent = [...events]
               .filter(event => Number.isFinite(Date.parse(event.timestamp)) && Date.parse(event.timestamp) > cursor)
               .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))[0];
-            if (latestNewEvent) setNotificationToast(latestNewEvent);
+            if (latestNewEvent) {
+              setNotificationToast(latestNewEvent);
+              if (latestNewEvent.type === 'admin_message') playAppSound('message');
+            }
           }
           const latestTimestamp = Math.max(...events.map(event => Date.parse(event.timestamp)).filter(Number.isFinite));
           if (Number.isFinite(latestTimestamp)) {
@@ -708,7 +726,7 @@ export default function App() {
     };
 
     void pollNotifications();
-    const interval = setInterval(pollNotifications, 20000);
+    const interval = setInterval(pollNotifications, 10000);
     return () => {
       cancelled = true;
       clearInterval(interval);
@@ -1034,6 +1052,7 @@ export default function App() {
       // createOrder resolves only after the API has returned its saved order; PDF work starts after that confirmation.
       const idempotencyKey = await getOrderSubmissionKey(currentCartItems);
       const newOrder = await api.createOrder(pendingCustomerInfo, currentCartItems, idempotencyKey, proformaCssApplied);
+      playAppSound('success');
       try {
         localStorage.setItem(getCartStorageKey(currentUser), JSON.stringify([]));
       } catch {
@@ -1107,6 +1126,7 @@ export default function App() {
       // Keep the draft until the API confirms persistence, then prepare its PDF.
       const idempotencyKey = await getOrderSubmissionKey(draft.items);
       const newOrder = await api.createOrder(completeCustomerInfo, draft.items, idempotencyKey);
+      playAppSound('success');
       deleteDraft(draft.id, currentUser?.phone);
       clearOrderSubmissionKey();
       setDraftsCount(getStoredDrafts(currentUser?.phone).length);
@@ -1158,6 +1178,12 @@ export default function App() {
     }
   };
 
+  const handleAdminRecordPhonePartialAgreement = async (orderId: string) => {
+    const updatedOrder = await api.recordPhonePartialAgreement(orderId);
+    setOrders(previous => previous.map(order => order.id === updatedOrder.id ? updatedOrder : order));
+    return updatedOrder;
+  };
+
   const handleAdminDecideClientOrderChangeRequest = async (
     orderId: string,
     changeRequest: ClientOrderChangeRequest,
@@ -1177,6 +1203,7 @@ export default function App() {
 
   const handleAdminVerifyMobilePayment = async (orderId: string, decision: MobilePaymentVerificationDecision) => {
     const updatedOrder = await api.verifyOrderMobilePayment(orderId, decision);
+    if (decision.approved && decision.verificationConfirmed) playAppSound('payment');
     setOrders(previous => previous.map(order =>
       order.id === updatedOrder.id ? updatedOrder : order
     ));
@@ -1528,6 +1555,7 @@ export default function App() {
                     quotes={quotes}
                     currentUser={currentUser}
                     onUpdateStatus={handleAdminUpdateStatus}
+                    onRecordPhonePartialAgreement={handleAdminRecordPhonePartialAgreement}
                     onDecideClientOrderChangeRequest={handleAdminDecideClientOrderChangeRequest}
                     onVerifyMobilePayment={handleAdminVerifyMobilePayment}
                     onOrderCreated={handleAdminOrderCreated}

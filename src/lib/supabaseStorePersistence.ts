@@ -1388,11 +1388,13 @@ export class SupabaseStorePersistence {
 
   async persistDirectMessage(
     message: DirectMessage,
-    notification: AppNotification | null,
+    notification: AppNotification | AppNotification[] | null,
     store: PersistentServerStore
   ): Promise<void> {
     const messageSnapshot = clone(message);
-    const notificationSnapshot = notification ? clone(notification) : null;
+    const notificationSnapshots = notification
+      ? clone(Array.isArray(notification) ? notification : [notification])
+      : [];
     const operation = this.queue.then(async () => {
       if (!this.baseline) throw new Error('Supabase doit être initialisé avant la première sauvegarde.');
 
@@ -1424,7 +1426,7 @@ export class SupabaseStorePersistence {
       }, { onConflict: 'id' });
       assertNoError(`enregistrement du message ${messageSnapshot.id}`, messageError);
 
-      if (notificationSnapshot) {
+      for (const notificationSnapshot of notificationSnapshots) {
         const { error: notificationError } = await this.client.from('notifications').upsert({
           id: notificationSnapshot.id,
           user_id: await this.profileIdFor(notificationSnapshot.userId, store),
@@ -1441,9 +1443,7 @@ export class SupabaseStorePersistence {
 
       const nextBaseline = clone(this.baseline);
       nextBaseline.messages = mergeById(nextBaseline.messages || [], [messageSnapshot], (item) => item.id);
-      if (notificationSnapshot) {
-        nextBaseline.notifications = mergeById(nextBaseline.notifications || [], [notificationSnapshot], (item) => item.id);
-      }
+      if (notificationSnapshots.length) nextBaseline.notifications = mergeById(nextBaseline.notifications || [], notificationSnapshots, (item) => item.id);
       this.baseline = nextBaseline;
     });
     this.queue = operation.catch(() => undefined);
