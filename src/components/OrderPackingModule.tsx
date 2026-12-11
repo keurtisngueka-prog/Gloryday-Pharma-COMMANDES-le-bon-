@@ -28,7 +28,6 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
   const [filter, setFilter] = useState<QueueFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
-  const [referenceChecked, setReferenceChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -42,12 +41,11 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
   const selected = queue.find(order => order.id === selectedId) || queue[0] || null;
 
   const startPreparation = async () => {
-    if (!selected || !canManage || selected.status !== 'Confirmée' || !referenceChecked || busy) return;
+    if (!selected || !canManage || selected.status !== 'Confirmée' || busy) return;
     setBusy(true);
     setError('');
     try {
       await onUpdateStatus(selected.id, 'En préparation');
-      setReferenceChecked(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'La préparation n’a pas pu être lancée.');
     } finally {
@@ -67,7 +65,7 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-emerald-800">Logistique · préparation</p>
           <h2 className="mt-1 text-base font-black text-slate-900">Colisage / Commandes à préparer</h2>
-          <p className="mt-1 text-xs text-slate-500">Commandé, déjà remis et reliquat restent visibles ensemble. Le stock réellement livré se confirme dans la remise.</p>
+              <p className="mt-1 text-xs text-slate-500">Vérifiez les quantités dans le tableau, puis démarrez la préparation en un clic. La remise réelle se saisit à l’étape suivante.</p>
         </div>
         {selected && <div className="flex flex-wrap gap-2 text-[10px] font-bold"><span className={`rounded-full px-3 py-1.5 ${selected.status === 'Confirmée' ? 'bg-amber-100 text-amber-950' : 'bg-emerald-100 text-emerald-950'}`}>{selected.status === 'Confirmée' ? 'À préparer' : 'En préparation'}</span><span className="rounded-full bg-slate-100 px-3 py-1.5 text-slate-700">{selected.items.length} article(s)</span></div>}
       </header>
@@ -87,7 +85,7 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
             </div>
           </div>
           <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
-            {queue.map(order => <button key={order.id} type="button" onClick={() => { setSelectedId(order.id); setReferenceChecked(false); setError(''); setMobileDetailOpen(true); }} aria-pressed={selected?.id === order.id} className={`w-full px-4 py-3 text-left transition ${selected?.id === order.id ? 'bg-emerald-50 ring-inset ring-1 ring-emerald-300' : 'hover:bg-white'}`}>
+            {queue.map(order => <button key={order.id} type="button" onClick={() => { setSelectedId(order.id); setError(''); setMobileDetailOpen(true); }} aria-pressed={selected?.id === order.id} className={`w-full px-4 py-3 text-left transition ${selected?.id === order.id ? 'bg-emerald-50 ring-inset ring-1 ring-emerald-300' : 'hover:bg-white'}`}>
               <div className="flex items-center justify-between gap-2"><strong className="text-xs font-black text-slate-900">{order.reference} · {order.customer.facilityName}</strong><span className={`h-2 w-2 shrink-0 rounded-full ${order.status === 'Confirmée' ? 'bg-amber-500' : 'bg-emerald-700'}`} /></div>
               <p className="mt-1 text-[10px] text-slate-600">{order.items.length} article(s) · {order.status === 'Confirmée' ? 'en attente de préparation' : 'préparation commencée'}</p>
               {order.customerOrderNumber && <p className="mt-1 text-[9px] font-semibold text-slate-500">NB client : {order.customerOrderNumber}</p>}
@@ -125,12 +123,8 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
               <div className="mt-2 space-y-1 text-[9px] text-slate-600"><p>NB client : <strong>{selected.customerOrderNumber || 'Non renseigné'}</strong></p><p>Documents émis : <strong>{selected.invoices?.length || 0} facture(s)</strong></p></div>
               <div className="mt-2 flex flex-wrap gap-2">{onViewOrderPdf && <button type="button" onClick={() => onViewOrderPdf(selected)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[9px] font-bold text-emerald-900">Ouvrir les documents</button>}{onOpenDelivery && <button type="button" disabled={!canManage || selected.status !== 'En préparation'} onClick={() => onOpenDelivery(selected)} className="rounded-lg bg-white px-2.5 py-2 text-[9px] font-bold text-emerald-900 disabled:opacity-40">Saisir les quantités remises</button>}</div>
             </details>
-            <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[10px] leading-relaxed text-slate-700">
-              <input type="checkbox" checked={referenceChecked} onChange={event => setReferenceChecked(event.target.checked)} disabled={!canManage || selected.status !== 'Confirmée'} className="mt-0.5 h-4 w-4 accent-emerald-800" />
-              <span>Je confirme la vérification des références, conditionnements et quantités avant le lancement.</span>
-            </label>
             <div className="mt-3 flex flex-wrap justify-end gap-2">
-              {selected.status === 'Confirmée' && <button type="button" disabled={!canManage || !referenceChecked || busy} onClick={() => void startPreparation()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{busy ? <PackageCheck className="h-4 w-4 animate-pulse" /> : <Check className="h-4 w-4" />}{busy ? 'Enregistrement…' : 'Lancer le colisage'}</button>}
+              {selected.status === 'Confirmée' && <button type="button" disabled={!canManage || busy} onClick={() => void startPreparation()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{busy ? <PackageCheck className="h-4 w-4 animate-pulse" /> : <Check className="h-4 w-4" />}{busy ? 'Enregistrement…' : 'Démarrer la préparation'}</button>}
               {selected.status === 'En préparation' && onOpenDelivery && <button type="button" disabled={!canManage} onClick={() => onOpenDelivery(selected)} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-xs font-bold text-white disabled:opacity-50"><Truck className="h-4 w-4" />Enregistrer la remise</button>}
             </div>
             {!canManage && <p className="mt-3 text-right text-[9px] text-slate-500">Consultation uniquement · droit de confirmation requis pour lancer la préparation.</p>}

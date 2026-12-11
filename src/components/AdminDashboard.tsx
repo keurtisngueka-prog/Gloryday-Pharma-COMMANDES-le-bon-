@@ -1563,9 +1563,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     isQuote: entries.every(({ item }) => item.isQuote),
                   };
                 });
-                const totalStockoutLines = deferredLines.filter(({ availableAtOrder }) => availableAtOrder === 0).length;
-                const insufficientStockLines = deferredLines.filter(({ availableAtOrder }) => Number(availableAtOrder) > 0).length;
-                const stockRecheckLines = deferredLines.filter(({ availableAtOrder }) => availableAtOrder === undefined).length;
+                const unresolvedDeferredLines = deferredLines.filter(({ isQuote, restockNeed }) => !isQuote && restockNeed > 0);
+                const totalStockoutLines = unresolvedDeferredLines.filter(({ availableAtOrder }) => availableAtOrder === 0).length;
+                const insufficientStockLines = unresolvedDeferredLines.filter(({ availableAtOrder }) => Number(availableAtOrder) > 0).length;
+                const stockRecheckLines = unresolvedDeferredLines.filter(({ availableAtOrder }) => availableAtOrder === undefined).length;
+                const totalRestockNeed = unresolvedDeferredLines.reduce((sum, line) => sum + line.restockNeed, 0);
                 const latestRemainderRequest = order.clientRemainderRequests?.[order.clientRemainderRequests.length - 1];
                 return (
                 <div key={order.id} className="dashboard-row-interactive grid grid-cols-1 gap-4 p-4 text-xs sm:p-5 xl:grid-cols-[minmax(0,1fr)_260px] xl:items-start">
@@ -1592,7 +1594,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </span>
                       )}
 
-                      {deferredLines.length > 0 && <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">À traiter · {totalStockoutLines} rupture(s) · {insufficientStockLines} insuffisant(s){stockRecheckLines > 0 ? ` · ${stockRecheckLines} à vérifier` : ''}</span>}
+                      {unresolvedDeferredLines.length > 0 && <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">Manque à traiter · {totalRestockNeed} unité(s){totalStockoutLines > 0 ? ` · ${totalStockoutLines} en rupture` : ''}{insufficientStockLines > 0 ? ` · ${insufficientStockLines} stock partiel` : ''}{stockRecheckLines > 0 ? ` · ${stockRecheckLines} à vérifier` : ''}</span>}
                       {order.items.some(item => item.isQuote && !item.isDeferredStock) && <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">Sur devis à chiffrer</span>}
 
                       <span className={`ml-1 rounded px-2 py-0.5 font-bold ${order.isPaid ? 'bg-emerald-50 text-emerald-800' : paidAmount > 0 ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>
@@ -1659,8 +1661,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {deferredLines.length > 0 && (
                       <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-3" aria-label={`Articles à confirmer pour ${order.reference}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <strong className="text-[11px] font-black text-amber-950">Articles à traiter · commande conservée</strong>
-                          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-amber-900">{deferredLines.length} ligne(s)</span>
+                          <strong className="text-[11px] font-black text-amber-950">Suivi des quantités de la commande</strong>
+                          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-amber-900">{totalRestockNeed > 0 ? `${totalRestockNeed} à recevoir` : 'Aucun manque à recevoir'}</span>
                         </div>
                         <ul className="mt-2 space-y-1.5">
                           {deferredLines.map(({ productId, productName, variants, availableAtOrder, requested, shortfall, remaining, allocatedReady, restockNeed, delivered, isQuote }, index) => (
@@ -1695,20 +1697,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   }}
                                   className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-[10px] font-black text-white shadow-sm hover:bg-emerald-800"
                                 >
-                                  <Package className="h-3.5 w-3.5" /> Saisir la réception pour cette commande · {restockNeed}
+                                  <Package className="h-3.5 w-3.5" /> Réapprovisionner pour cette commande · {restockNeed}
                                 </button>
                               )}
                             </li>
                           ))}
                         </ul>
                         {latestRemainderRequest && <p className="mt-2 border-t border-amber-200 pt-2 text-[10px] text-amber-950">Choix client : <strong>{latestRemainderRequest.choice === 'continue_partial' ? 'recevoir les disponibles puis le reliquat' : latestRemainderRequest.choice === 'wait_for_restock' ? 'attendre le réapprovisionnement' : latestRemainderRequest.choice === 'cancel_remaining' ? 'demander l’annulation du reliquat' : 'demander un équivalent'}</strong> · {latestRemainderRequest.status === 'pending' ? 'à traiter' : 'traité'}{latestRemainderRequest.note ? ` · ${latestRemainderRequest.note}` : ''}</p>}
-                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-900">Le chiffre affiché est le relevé fait à la commande. Vérifiez le stock actuel, puis choisissez une remise partielle, un délai de réapprovisionnement ou un équivalent. L’ajustement est tracé dans la commande.</p>
+                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-900">La réception liée affecte automatiquement les unités à cette commande. Elles apparaissent ensuite prêtes à remettre ici : ne les ressaisissez pas dans le reliquat. Pour réduire la quantité, enregistrez d’abord l’accord du client.</p>
                         {hasPerm('logistics_manage') && onOpenFinanceModal && (
                           <button type="button" onClick={() => onOpenFinanceModal(order, 'partial')} className="mt-2 w-full rounded-lg bg-amber-700 px-3 py-2 text-left text-[11px] font-bold text-white hover:bg-amber-800 sm:w-auto sm:text-center">
-                            Gérer la remise et le reliquat →
+                            Ajuster après accord du client →
                           </button>
                         )}
-                        {canReceiveStock && <button type="button" onClick={() => selectAdminTab('lots')} className="mt-2 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-left text-[11px] font-bold text-amber-950 hover:bg-amber-100 sm:ml-2 sm:w-auto sm:text-center">Voir toutes les réceptions →</button>}
                       </section>
                     )}
 
@@ -1816,7 +1817,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         onClick={() => onUpdateStatus(order.id, 'Confirmée')}
                         className="btn-shine py-1.5 px-3 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold cursor-pointer"
                       >
-                        Valider Commande
+                        Confirmer la commande
                       </button>
                     )}
 
@@ -1826,7 +1827,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         onClick={() => onUpdateStatus(order.id, 'En préparation')}
                         className="btn-shine py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
                       >
-                        Lancer Colisage
+                        Démarrer la préparation
                       </button>
                     )}
 

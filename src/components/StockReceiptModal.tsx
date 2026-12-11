@@ -37,6 +37,7 @@ const formatDate = (value: string) => {
 
 export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, linkedOrder, onClose, onProductUpdated, canManagePurchasePrice = false }) => {
   const [quantity, setQuantity] = useState('');
+  const [remainingNeed, setRemainingNeed] = useState(0);
   const [reason, setReason] = useState('');
   const [lotNumber, setLotNumber] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
@@ -53,7 +54,9 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
 
   useEffect(() => {
     if (!product) return;
-    setQuantity(linkedOrder ? String(Math.max(1, Math.trunc(linkedOrder.neededQuantity))) : '');
+    const initialNeed = linkedOrder ? Math.max(0, Math.trunc(linkedOrder.neededQuantity)) : 0;
+    setRemainingNeed(initialNeed);
+    setQuantity(initialNeed > 0 ? String(initialNeed) : '');
     setReason(linkedOrder ? `Réapprovisionnement pour ${linkedOrder.reference}` : '');
     setLotNumber('');
     setExpiryDate('');
@@ -104,11 +107,18 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
       });
       onProductUpdated(result.product, result.order);
       setMovements(previous => [result.movement, ...(result.allocationMovement ? [result.allocationMovement] : []), ...previous.filter(item => item.id !== result.movement.id && item.id !== result.allocationMovement?.id)].slice(0, 12));
+      const allocatedQuantity = Math.max(0, Math.trunc(Number(result.allocatedQuantity) || 0));
+      const nextNeed = linkedOrder
+        ? (result.remainingQuantity === undefined
+          ? Math.max(0, remainingNeed - allocatedQuantity)
+          : Math.max(0, Math.trunc(Number(result.remainingQuantity) || 0)))
+        : 0;
+      setRemainingNeed(nextNeed);
       setSuccess(linkedOrder
-        ? `Réception enregistrée pour ${linkedOrder.reference} : ${formatQuantity(result.allocatedQuantity || 0)} unité(s) affectée(s) à la commande${(result.remainingQuantity || 0) > 0 ? ` · ${formatQuantity(result.remainingQuantity || 0)} en reliquat` : ' · reliquat de ce produit couvert'}. L’excédent reste disponible en stock général.`
+        ? `${formatQuantity(allocatedQuantity)} unité(s) affectée(s) à ${linkedOrder.reference}.${nextNeed > 0 ? ` Il reste ${formatQuantity(nextNeed)} unité(s) à recevoir; la quantité est préremplie.` : ' Le manque est couvert. Les unités affectées sont déjà visibles sur la commande : ne les ressaisissez pas dans le reliquat.'} L’excédent reste au stock général.`
         : `Réception enregistrée : ${formatQuantity(result.movement.previousQuantity)} → ${formatQuantity(result.product.quantityAvailable ?? result.product.stockQuantity ?? result.movement.newQuantity)} unités disponibles.`);
-      setQuantity('');
-      setReason('');
+      setQuantity(linkedOrder && nextNeed > 0 ? String(nextNeed) : '');
+      if (!linkedOrder) setReason('');
       setLotNumber('');
       setExpiryDate('');
       setExpiryNotApplicable(false);
@@ -147,7 +157,7 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
         </header>
 
         <div className="overflow-y-auto p-5 sm:p-6">
-          {linkedOrder && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-950"><p className="font-black">Affectation directe · {linkedOrder.reference}</p><p className="mt-1 leading-relaxed">La réception couvre d’abord le reliquat de cette commande. Toute quantité reçue en plus reste dans le stock général. La facture définitive sera mise à jour lorsque la remise des articles sera enregistrée.</p></div>}
+          {linkedOrder && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-950"><p className="font-black">Réapprovisionnement de {linkedOrder.reference}</p><p className="mt-1 leading-relaxed">Les unités reçues sont affectées automatiquement à cette commande. Après réception, revenez à sa fiche pour poursuivre la préparation; aucune ressaisie dans le reliquat n’est nécessaire.</p></div>}
           <div className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/70 px-4 py-3">
             <div>
               <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Stock actuel</p>
@@ -159,9 +169,15 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-2">
+          {linkedOrder && success && remainingNeed === 0 ? (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+              <p className="text-sm font-black text-emerald-950">Réapprovisionnement terminé pour cette commande</p>
+              <p className="mt-1 text-xs leading-relaxed text-emerald-900">Le manque restant est couvert. Retournez à la fiche de commande : les unités affectées y sont prêtes pour la suite.</p>
+              <button type="button" onClick={onClose} className="mt-3 inline-flex min-h-10 items-center rounded-xl bg-emerald-700 px-4 text-xs font-black text-white hover:bg-emerald-800">Retourner à la commande</button>
+            </div>
+          ) : <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-2">
             <label className="text-xs font-bold text-slate-700">
-              Quantité reçue <span className="text-rose-600">*</span>
+              Quantité reçue{linkedOrder && remainingNeed > 0 ? <span className="ml-1 font-semibold text-emerald-800">· {formatQuantity(remainingNeed)} à couvrir</span> : <span className="text-rose-600">*</span>}
               <input
                 autoFocus
                 type="number"
@@ -269,7 +285,7 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
                 {saving ? 'Enregistrement…' : 'Confirmer la réception'}
               </button>
             </div>
-          </form>
+          </form>}
 
           <section className="mt-6 border-t border-slate-100 pt-5">
             <div className="mb-3 flex items-center justify-between gap-2">
