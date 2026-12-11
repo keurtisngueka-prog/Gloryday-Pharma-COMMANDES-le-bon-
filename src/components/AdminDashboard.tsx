@@ -398,6 +398,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [receivingStockProduct, setReceivingStockProduct] = useState<Product | null>(null);
   const [receivingStockOrder, setReceivingStockOrder] = useState<{ id: string; reference: string; neededQuantity: number } | null>(null);
+  const [processingOrderId, setProcessingOrderId] = useState<string | null>(null);
+  const [orderStatusError, setOrderStatusError] = useState<{ orderId: string; message: string } | null>(null);
+  const processingOrderLockRef = useRef(false);
   const [isMessageModalOpen, setIsMessageModalOpen] = useState(false);
   const [targetMessageClient, setTargetMessageClient] = useState<any | null>(null);
   const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
@@ -430,6 +433,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [lastSavedStockId, setLastSavedStockId] = useState<string | null>(null);
   const [excelImportPreview, setExcelImportPreview] = useState<CatalogImportPreviewResult | null>(null);
   const [excelImportFeedback, setExcelImportFeedback] = useState<string | null>(null);
+
+  const handleConfirmAndPrepare = async (order: Order) => {
+    if (processingOrderLockRef.current) return;
+    processingOrderLockRef.current = true;
+    setProcessingOrderId(order.id);
+    setOrderStatusError(null);
+    let confirmed = false;
+    try {
+      await onUpdateStatus(order.id, 'Confirmée');
+      confirmed = true;
+      await onUpdateStatus(order.id, 'En préparation');
+    } catch (error) {
+      setOrderStatusError({
+        orderId: order.id,
+        message: confirmed
+          ? 'Commande confirmée, mais la préparation n’a pas démarré. Utilisez le bouton « Démarrer la préparation ».'
+          : 'La commande n’a pas pu être confirmée. Vérifiez la connexion puis réessayez.',
+      });
+    } finally {
+      processingOrderLockRef.current = false;
+      setProcessingOrderId(null);
+    }
+  };
 
   const openCreateOrderModal = (document: 'bon' | 'facture') => {
     setCreateOrderInitialDocument(document);
@@ -1549,10 +1575,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   const first = entries[0].item;
                   const availableAtOrder = entries.find(({ item }) => item.stockAvailableAtOrder !== undefined)?.item.stockAvailableAtOrder;
                   const requested = entries.reduce((sum, { item }) => sum + item.quantity, 0);
+                  const variantEntries = new Map<string, typeof entries>();
+                  for (const entry of entries) {
+                    const variant = entry.item.variant?.trim() || 'Conditionnement non précisé';
+                    variantEntries.set(variant, [...(variantEntries.get(variant) || []), entry]);
+                  }
                   return {
                     productId: first.productId,
                     productName: first.productName,
-                    variants: entries.map(({ item }) => `${item.quantity} × ${item.variant}`).join(', '),
+                    variants: Array.from(variantEntries, ([variant, variantItems]) => ({
+                      variant,
+                      requested: variantItems.reduce((sum, { item }) => sum + item.quantity, 0),
+                      allocatedReady: variantItems.reduce((sum, { itemIndex }) => sum + getOrderAllocatedStockRemaining(order, itemIndex), 0),
+                      restockNeed: variantItems.reduce((sum, { itemIndex, remaining }) => sum + Math.max(0, remaining - getOrderAllocatedStockRemaining(order, itemIndex)), 0),
+                      delivered: variantItems.reduce((sum, { itemIndex }) => sum + getOrderDeliveredQuantity(order, itemIndex), 0),
+                    })),
                     availableAtOrder,
                     requested: first.stockRequestedAtOrder ?? requested,
                     shortfall: first.stockShortfallAtOrder ?? Math.max(0, requested - (availableAtOrder ?? 0)),
@@ -1569,6 +1606,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 const stockRecheckLines = unresolvedDeferredLines.filter(({ availableAtOrder }) => availableAtOrder === undefined).length;
                 const totalRestockNeed = unresolvedDeferredLines.reduce((sum, line) => sum + line.restockNeed, 0);
                 const latestRemainderRequest = order.clientRemainderRequests?.[order.clientRemainderRequests.length - 1];
+                const canPrepareAcceptedPartial = latestRemainderRequest?.status === 'reviewed'
+                  && latestRemainderRequest.choice === 'continue_partial'
+                  && deferredLines.some((line) => line.allocatedReady > 0);
+                const hasQuoteItems = order.items.some((item) => item.isQuote);
+                const hasPendingClientRequest = order.clientOrderChangeRequests?.some((request) => request.status === 'pending') || false;
+                const canConfirmAndPrepareDirectly = (totalRestockNeed === 0 || canPrepareAcceptedPartial)
+                  && !hasQuoteItems
+                  && !order.customer.deliveryFeePending
+                  && !hasPendingClientRequest;
                 return (
                 <div key={order.id} className="dashboard-row-interactive grid grid-cols-1 gap-4 p-4 text-xs sm:p-5 xl:grid-cols-[minmax(0,1fr)_260px] xl:items-start">
                   <div className="min-w-0 space-y-2">
@@ -1671,7 +1717,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 <strong className="min-w-0">{productName}</strong>
                                 <strong className="shrink-0 tabular-nums">{isQuote ? 'À chiffrer' : remaining <= 0 ? 'Tout remis' : allocatedReady >= remaining ? `${allocatedReady} prêt(s) à remettre` : allocatedReady > 0 ? `${allocatedReady} prêt(s) · ${restockNeed} à réapprovisionner` : `${remaining} à fournir`}</strong>
                               </div>
-                              <p className="mt-1 text-[10px] leading-relaxed text-slate-700">Formats demandés : {variants}</p>
+                              <div className="mt-2 space-y-1.5">
+                                {variants.map((variantLine, variantIndex) => (
+                                  <div key={`${order.id}-deferred-${index}-variant-${variantIndex}`} className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2">
+                                    <strong className="block text-[10px] text-slate-800">Conditionnement : {variantLine.variant}</strong>
+                                    <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px]">
+                                      <span className="rounded-md bg-white px-2 py-1 text-slate-700">Demandées <strong className="tabular-nums">{variantLine.requested}</strong></span>
+                                      <span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-800">Prêtes <strong className="tabular-nums">{variantLine.allocatedReady}</strong></span>
+                                      <span className={`rounded-md px-2 py-1 ${variantLine.restockNeed > 0 ? 'bg-amber-100 text-amber-950' : 'bg-slate-100 text-slate-600'}`}>À recevoir <strong className="tabular-nums">{variantLine.restockNeed}</strong></span>
+                                      {variantLine.delivered > 0 && <span className="rounded-md bg-blue-50 px-2 py-1 text-blue-800">Déjà remis <strong className="tabular-nums">{variantLine.delivered}</strong></span>}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
                               {!isQuote && remaining <= 0 ? (
                                 <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">Tous les articles de cette ligne ont été remis.</p>
                               ) : !isQuote && allocatedReady > 0 && restockNeed === 0 ? (
@@ -1692,10 +1750,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   onClick={() => {
                                     const product = products.find(candidate => candidate.id === productId);
                                     if (!product) return;
+                                    setOrderStatusError(null);
                                     setReceivingStockOrder({ id: order.id, reference: order.reference, neededQuantity: restockNeed });
                                     setReceivingStockProduct(product);
                                   }}
-                                  className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-[10px] font-black text-white shadow-sm hover:bg-emerald-800"
+                                  className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#0d44e8] px-3 py-2 text-[10px] font-black text-white shadow-sm hover:bg-[#0b3ac7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
                                 >
                                   <Package className="h-3.5 w-3.5" /> Réapprovisionner pour cette commande · {restockNeed}
                                 </button>
@@ -1704,9 +1763,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           ))}
                         </ul>
                         {latestRemainderRequest && <p className="mt-2 border-t border-amber-200 pt-2 text-[10px] text-amber-950">Choix client : <strong>{latestRemainderRequest.choice === 'continue_partial' ? 'recevoir les disponibles puis le reliquat' : latestRemainderRequest.choice === 'wait_for_restock' ? 'attendre le réapprovisionnement' : latestRemainderRequest.choice === 'cancel_remaining' ? 'demander l’annulation du reliquat' : 'demander un équivalent'}</strong> · {latestRemainderRequest.status === 'pending' ? 'à traiter' : 'traité'}{latestRemainderRequest.note ? ` · ${latestRemainderRequest.note}` : ''}</p>}
-                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-900">La réception liée affecte automatiquement les unités à cette commande. Elles apparaissent ensuite prêtes à remettre ici : ne les ressaisissez pas dans le reliquat. Pour réduire la quantité, enregistrez d’abord l’accord du client.</p>
+                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-900">La réception liée affecte automatiquement les unités à cette commande. Pour réduire la quantité demandée, enregistrez d’abord l’accord du client.</p>
                         {hasPerm('logistics_manage') && onOpenFinanceModal && (
-                          <button type="button" onClick={() => onOpenFinanceModal(order, 'partial')} className="mt-2 w-full rounded-lg bg-amber-700 px-3 py-2 text-left text-[11px] font-bold text-white hover:bg-amber-800 sm:w-auto sm:text-center">
+                          <button type="button" onClick={() => onOpenFinanceModal(order, 'partial')} className="mt-2 min-h-10 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-left text-[11px] font-bold text-amber-950 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 sm:w-auto sm:text-center">
                             Ajuster après accord du client →
                           </button>
                         )}
@@ -1811,7 +1870,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     )}
 
                     {/* Status Transitions */}
-                    {order.status === 'À confirmer' && canConfirmOrders && (
+                    {order.status === 'À confirmer' && canConfirmOrders && totalRestockNeed > 0 && !canPrepareAcceptedPartial && (
+                      <p className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-semibold leading-relaxed text-amber-950" role="status">
+                        Traitez d’abord les {totalRestockNeed} unité(s) manquante(s) ci-dessus : réception liée ou ajustement convenu avec le client.
+                      </p>
+                    )}
+
+                    {order.status === 'À confirmer' && canConfirmOrders && hasPendingClientRequest && (
+                      <p className="w-full rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[10px] font-semibold leading-relaxed text-blue-950" role="status">
+                        Une demande de modification ou d’annulation attend une décision. Traitez-la avant de confirmer la commande.
+                      </p>
+                    )}
+
+                    {order.status === 'À confirmer' && canConfirmOrders && canConfirmAndPrepareDirectly && (
+                      <button
+                        type="button"
+                        disabled={Boolean(processingOrderId)}
+                        onClick={() => void handleConfirmAndPrepare(order)}
+                        className="btn-shine inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-[#0d44e8] px-3 py-2 font-bold text-white hover:bg-[#0b3ac7] disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {processingOrderId === order.id ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                        {processingOrderId === order.id ? 'Confirmation…' : canPrepareAcceptedPartial ? 'Confirmer et préparer le disponible' : 'Confirmer et préparer'}
+                      </button>
+                    )}
+
+                    {order.status === 'À confirmer' && canConfirmOrders && totalRestockNeed === 0 && !canConfirmAndPrepareDirectly && !hasPendingClientRequest && (
                       <button
                         type="button"
                         onClick={() => onUpdateStatus(order.id, 'Confirmée')}
@@ -1821,10 +1904,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </button>
                     )}
 
+                    {orderStatusError?.orderId === order.id && (
+                      <p className="w-full rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] font-semibold leading-relaxed text-rose-800" role="alert">
+                        {orderStatusError.message}
+                      </p>
+                    )}
+
                     {order.status === 'Confirmée' && canConfirmOrders && (
                       <button
                         type="button"
-                        onClick={() => onUpdateStatus(order.id, 'En préparation')}
+                        onClick={() => {
+                          setOrderStatusError(null);
+                          void onUpdateStatus(order.id, 'En préparation').catch(() => {
+                            setOrderStatusError({ orderId: order.id, message: 'La préparation n’a pas démarré. Vérifiez la connexion puis réessayez.' });
+                          });
+                        }}
                         className="btn-shine py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
                       >
                         Démarrer la préparation
