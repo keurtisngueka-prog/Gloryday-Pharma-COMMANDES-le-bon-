@@ -2,12 +2,14 @@ import React, { useMemo, useRef, useState } from 'react';
 import { CheckCircle2, FileText, LoaderCircle, MessageCircle, PackagePlus, Plus, Search, Trash2, X } from 'lucide-react';
 import type { CartItem, InvoiceRecord, Order, Product } from '../types';
 import { api } from '../api';
-import { NeighborhoodPicker } from './NeighborhoodPicker';
+import { GabonLocationPicker } from './GabonLocationPicker';
 import { downloadInvoiceProjectPdf } from '../utils/pdfGenerator';
 import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
 import { groupInventoryPackagingProducts } from '../utils/catalogPackaging';
 import { normalizeText } from '../utils/search';
 import { ProductImage } from './ProductImage';
+import { buildGabonDeliveryAddress, isGrandLibrevilleLocality } from '../data/gabonLocations';
+import { detectNeighborhoodFromAddress, extractDeliveryInstructions, getNeighborhoodById } from '../data/librevilleZones';
 
 interface AdminCreateOrderModalProps {
   clients: any[];
@@ -36,6 +38,49 @@ const todayInLibreville = () => new Intl.DateTimeFormat('en-CA', {
 
 const formatMoney = (amount: number) => `${Math.max(0, Math.round(amount)).toLocaleString('fr-FR')} FCFA`;
 
+const normalizeLocationPart = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLocaleLowerCase('fr');
+
+const getSavedClientLocation = (client: any) => {
+  const address = String(client?.deliveryAddress || '').trim();
+  const city = String(client?.city || '').trim();
+  const directNeighborhoodId = String(client?.neighborhoodId || '').trim();
+  const neighborhood = getNeighborhoodById(directNeighborhoodId) || detectNeighborhoodFromAddress(address);
+  const neighborhoodId = isGrandLibrevilleLocality(city) ? neighborhood?.id || '' : '';
+  const savedNeighborhoodName = String(client?.neighborhoodName || '').trim();
+  const addressParts = address.split(/[·,;|]+/).map((part: string) => part.trim()).filter(Boolean);
+  const inferredNeighborhoodName = addressParts.find((part: string) => {
+    const normalized = normalizeLocationPart(part);
+    return normalized !== normalizeLocationPart(city)
+      && normalized !== 'gabon'
+      && !/^rep[eè]re\s*:/i.test(part)
+      && !/^zone\s*\d+/i.test(part)
+      && !/^\d+\s*(?:er|e|ème)\s+arrondissement/i.test(part);
+  }) || '';
+  const neighborhoodName = isGrandLibrevilleLocality(city)
+    ? savedNeighborhoodName || neighborhood?.name || ''
+    : savedNeighborhoodName || inferredNeighborhoodName;
+  const savedInstructions = String(client?.deliveryInstructions || '').trim();
+  const repereMatch = address.match(/rep[eè]re\s*:\s*([\s\S]*)$/i);
+  const parsedInstructions = neighborhoodId
+    ? extractDeliveryInstructions(address, neighborhoodId)
+    : repereMatch?.[1].replace(/\s*[·,;|]\s*gabon\s*$/i, '').trim()
+      || addressParts.filter((part: string) => {
+        const normalized = normalizeLocationPart(part);
+        return normalized !== normalizeLocationPart(city)
+          && normalized !== normalizeLocationPart(neighborhoodName)
+          && normalized !== 'gabon'
+          && !/^zone\s*\d+/i.test(part)
+          && !/^\d+\s*(?:er|e|ème)\s+arrondissement/i.test(part);
+      }).join(', ');
+
+  return {
+    city,
+    neighborhoodId,
+    neighborhoodName,
+    deliveryInstructions: Array.from(new Set([parsedInstructions, savedInstructions].filter(Boolean))).join(' · '),
+  };
+};
+
 export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   clients,
   products,
@@ -60,7 +105,9 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const [quantity, setQuantity] = useState('1');
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [deliveryMode, setDeliveryMode] = useState<'livraison' | 'retrait'>('livraison');
+  const [city, setCity] = useState('');
   const [neighborhoodId, setNeighborhoodId] = useState('');
+  const [neighborhoodName, setNeighborhoodName] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'especes' | 'airtel_money' | 'moov_money' | 'virement' | 'cheque'>('virement');
   const [documentChoice, setDocumentChoice] = useState<DocumentChoice>(initialDocumentChoice);
@@ -107,6 +154,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const previewSubtotal = lines.reduce((sum, line) => sum + (line.isQuote ? 0 : (Number(line.price) || 0) * line.quantity), 0);
   const previewCommercialDiscount = lines.reduce((sum, line) => sum + (line.isQuote ? 0 : Math.round((Number(line.price) || 0) * line.quantity * (Number(line.discountPercent) || 0) / 100)), 0);
   const hasUnknownPrice = lines.some(line => line.isQuote || line.price <= 0);
+  const hasSavedAddress = Boolean(client?.deliveryAddress || client?.deliveryInstructions);
   const selectedClientPhone = String(client?.phone || '').replace(/\D/g, '');
   const whatsappMessage = successOrder
     ? `Bonjour ${successOrder.customer.contactName || ''}, votre commande ${successOrder.reference} auprès de Gloryday Pharma a été enregistrée. Le document PDF est prêt à être joint à ce message.`
@@ -117,9 +165,12 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
 
   const selectClient = (nextClientId: string) => {
     const selected = eligibleClients.find(candidate => candidate.id === nextClientId);
+    const location = getSavedClientLocation(selected);
     setClientId(nextClientId);
-    setNeighborhoodId(selected?.neighborhoodId || '');
-    setDeliveryAddress(selected?.deliveryAddress || '');
+    setCity(location.city);
+    setNeighborhoodId(location.neighborhoodId);
+    setNeighborhoodName(location.neighborhoodName);
+    setDeliveryAddress(location.deliveryInstructions);
   };
 
   const addLine = () => {
@@ -186,8 +237,13 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!client || lines.length === 0 || saving) return;
-    if (deliveryMode === 'livraison' && (!neighborhoodId || !deliveryAddress.trim())) {
-      setError('Choisissez un quartier et renseignez un repère ou une adresse de livraison.');
+    const hasValidNeighborhood = isGrandLibrevilleLocality(city)
+      ? Boolean(neighborhoodId && getNeighborhoodById(neighborhoodId))
+      : Boolean(city.trim() && neighborhoodName.trim());
+    if (deliveryMode === 'livraison' && (!hasValidNeighborhood || (!deliveryAddress.trim() && !hasSavedAddress))) {
+      setError(!hasValidNeighborhood
+        ? 'Le quartier enregistré sur la fiche client est incomplet. Choisissez la ville et le quartier avant de continuer.'
+        : 'Renseignez une adresse ou un repère de livraison pour ce client.');
       return;
     }
     if (documentChoice === 'facture' && !canManageInvoices) {
@@ -207,8 +263,12 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       const order = await api.createOrderForClient(client.id, {
         deliveryMode,
         paymentMethod,
-        deliveryAddress: deliveryMode === 'retrait' ? 'Retrait au dépôt Gloryday Pharma' : deliveryAddress.trim(),
+        city: city.trim() || client.city,
+        deliveryAddress: deliveryMode === 'retrait'
+          ? 'Retrait au dépôt Gloryday Pharma'
+          : buildGabonDeliveryAddress(city, neighborhoodName, deliveryAddress.trim(), neighborhoodId),
         neighborhoodId: deliveryMode === 'retrait' ? undefined : neighborhoodId,
+        neighborhoodName: deliveryMode === 'retrait' ? undefined : neighborhoodName.trim() || getNeighborhoodById(neighborhoodId)?.name,
         notes: 'Commande créée par un collaborateur Gloryday.',
       }, items, requestKey.current);
       createdOrder = order;
@@ -360,11 +420,21 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
               </label>
             </div>
             {deliveryMode === 'livraison' && <div className="grid gap-4 sm:grid-cols-2">
-              <label className="text-xs font-bold text-slate-700">Quartier
-                <NeighborhoodPicker value={neighborhoodId} onChange={setNeighborhoodId} placeholder="Rechercher le quartier du client" />
-              </label>
+              <div className="sm:col-span-2">
+                <GabonLocationPicker
+                  idPrefix="admin-order"
+                  city={city}
+                  neighborhoodName={neighborhoodName}
+                  neighborhoodId={neighborhoodId}
+                  onCityChange={(nextCity) => { setCity(nextCity); setNeighborhoodId(''); setNeighborhoodName(''); }}
+                  onNeighborhoodNameChange={setNeighborhoodName}
+                  onNeighborhoodIdChange={setNeighborhoodId}
+                  compact
+                />
+                {city && (neighborhoodId || neighborhoodName) && <p className="mt-1.5 text-[10px] font-medium text-emerald-800">Ville et quartier repris depuis la fiche client. Vérifiez-les avant d’enregistrer.</p>}
+              </div>
               <label className="text-xs font-bold text-slate-700">Adresse ou repère exact
-                <input required value={deliveryAddress} onChange={event => setDeliveryAddress(event.target.value)} maxLength={300} placeholder="Rue, établissement, repère" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+                <input required={!hasSavedAddress} value={deliveryAddress} onChange={event => setDeliveryAddress(event.target.value)} maxLength={300} placeholder="Rue, établissement, repère" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
               </label>
             </div>}
 
