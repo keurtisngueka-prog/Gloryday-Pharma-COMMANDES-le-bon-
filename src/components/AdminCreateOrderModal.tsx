@@ -274,9 +274,9 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
       createdOrder = order;
       onOrderCreated(order);
       if (documentChoice === 'facture') {
-        if (order.hasQuoteItems || order.items.some(item => item.isQuote || item.isDeferredStock)) {
+        if (order.items.some(item => item.isQuote || Number(item.price) <= 0)) {
           setSuccessOrder(order);
-          setError('Commande enregistrée en proforma. Pour facturer malgré le stock manquant, ouvrez la commande, indiquez les quantités réellement remises et cochez « Vente malgré un stock insuffisant ». La facture portera sur ces quantités; le reste restera en reliquat.');
+          setError('Commande enregistrée en proforma. Chiffrez d’abord les articles sur devis avant d’émettre la facture. Les articles en reliquat peuvent figurer sur la facture ; le bon de livraison précisera les quantités remises et manquantes.');
           return;
         }
         await createInvoice(order);

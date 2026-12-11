@@ -7736,13 +7736,6 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         return;
       }
       const deliveryTracked = (order.deliveryFulfillments || []).length > 0;
-      const startsDeliveryTracking = submittedFulfillments.some((fulfillment: any) =>
-        typeof fulfillment?.id === 'string' && !(order.deliveryFulfillments || []).some((saved) => saved.id === fulfillment.id)
-      );
-      if (type === 'facture' && startsDeliveryTracking && !deliveryTracked) {
-        res.status(409).json({ error: 'Enregistrez d’abord la remise réelle des articles, puis créez la facture à partir des quantités livrées.' });
-        return;
-      }
       const lineItems = type === 'facture' ? getInvoiceReadyLineItems(order) : [];
       const lineItemsTotal = lineItems.reduce((sum, item) => sum + item.lineTotal, 0);
       if (type === 'facture' && !deliveryTracked && currentInvoices.some((invoice) => invoice.type === 'facture')) {
@@ -7755,9 +7748,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       }
       const baseAmount = type === 'avoir' ? getOrderBillingTotal(order) : lineItemsTotal;
       if (type === 'facture' && baseAmount <= 0) {
-        res.status(409).json({ error: deliveryTracked
-          ? 'Aucune quantité livrée et non facturée. Enregistrez d’abord une livraison réelle avant d’émettre la facture.'
-          : 'Le total de cette commande ne permet pas d’émettre une facture.' });
+        res.status(409).json({ error: 'Aucun article commandé non facturé ne peut être ajouté à cette facture.' });
         return;
       }
       const invoiceTaxes = type === 'facture'
@@ -7988,10 +7979,6 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       const submittedIds = new Set<string>();
       if (submittedFulfillments.length < existingFulfillments.length) {
         res.status(409).json({ error: 'L’historique des livraisons ne peut pas être supprimé.' });
-        return;
-      }
-      if (existingFulfillments.length === 0 && currentInvoices.some((invoice) => invoice.type === 'facture')) {
-        res.status(409).json({ error: 'Une facture a déjà été émise pour cette commande. Vérifiez les quantités avec la comptabilité avant d’activer le suivi des reliquats.' });
         return;
       }
       for (const raw of submittedFulfillments) {

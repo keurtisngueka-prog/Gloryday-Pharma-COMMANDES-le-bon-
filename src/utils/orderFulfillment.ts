@@ -93,11 +93,10 @@ export function getInvoiceReadyLineItems(order: Order): InvoiceLineItem[] {
   }
 
   return order.items.flatMap((item, itemIndex) => {
-    const delivered = trackedDeliveries ? getOrderDeliveredQuantity(order, itemIndex) : Math.max(0, Math.trunc(Number(item.quantity) || 0));
-    // A stock shortage must not block invoicing. Once delivery tracking is
-    // active, invoice only quantities actually recorded as handed over.
-    const billableDelivered = delivered;
-    const quantity = Math.max(0, billableDelivered - (billedByIndex.get(itemIndex) || 0));
+    // The invoice covers the accepted order quantity. Delivery progress and
+    // shortages are tracked separately on the delivery note/remainder.
+    const acceptedQuantity = Math.max(0, Math.trunc(Number(item.quantity) || 0));
+    const quantity = Math.max(0, acceptedQuantity - (billedByIndex.get(itemIndex) || 0));
     if (!quantity || item.isQuote) return [];
     const unitPrice = Math.max(0, Math.trunc(Number(item.price) || 0));
     const orderedQuantity = Math.max(1, Math.trunc(Number(item.quantity) || 0));

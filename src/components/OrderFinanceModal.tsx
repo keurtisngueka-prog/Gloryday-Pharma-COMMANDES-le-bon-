@@ -168,6 +168,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
   const remainingDue = getOrderRemainingBalance(order);
   const customerCredit = getOrderCreditBalance(order);
   const deliveryTrackingActive = (order.deliveryFulfillments || []).length > 0;
+  const hasInvoiceDocument = (order.invoices || []).some((invoice) => invoice.type === 'facture');
   const invoiceReadyLines = getInvoiceReadyLineItems(order);
   const invoiceReadyTotal = invoiceReadyLines.reduce((sum, line) => sum + line.lineTotal, 0);
   const invoicePreviewTaxes = calculateInvoiceTaxAmounts(invoiceReadyTotal);
@@ -392,7 +393,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       ? calculateInvoiceTaxAmounts(baseAmount)
       : { totalHT: baseAmount, tvaRate: 0, tvaAmount: 0, cssRate: 0, cssAmount: 0, totalTTC: baseAmount };
     if (isFacture && taxAmounts.totalTTC <= 0) {
-      setSaveError('Aucune quantité livrée non facturée ne peut être mise sur cette facture.');
+      setSaveError('Aucun article commandé non facturé ne peut être ajouté à cette facture.');
       return;
     }
 
@@ -850,9 +851,9 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                   <strong className="text-emerald-700 text-sm">{totalPaid.toLocaleString('fr-FR')} FCFA</strong>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] text-slate-500 uppercase block">Reste à Payer (Solde)</span>
-                  <strong className={`text-sm ${remainingDue > 0 ? 'text-amber-700' : 'text-slate-500'}`}>
-                    {remainingDue.toLocaleString('fr-FR')} FCFA
+                  <span className="text-[10px] text-slate-500 uppercase block">{hasInvoiceDocument ? 'Solde des factures' : 'Montant à facturer'}</span>
+                  <strong className={`text-sm ${(hasInvoiceDocument ? remainingDue : invoiceReadyTotal) > 0 ? 'text-amber-700' : 'text-slate-500'}`}>
+                    {(hasInvoiceDocument ? remainingDue : invoiceReadyTotal).toLocaleString('fr-FR')} FCFA
                   </strong>
                 </div>
               </div>}
@@ -879,8 +880,10 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                   </button>}
                 </div>
                 <p className={`mt-2 text-[10px] font-semibold ${collectionOverdue ? 'text-rose-700' : 'text-slate-500'}`}>
-                  {canViewPayments && remainingDue <= 0
-                    ? 'Commande soldée : aucune relance à prévoir.'
+                  {canViewPayments && !hasInvoiceDocument
+                    ? 'Aucune facture émise : ce montant reste à facturer ; il ne s’agit pas encore d’une créance à recouvrer.'
+                    : canViewPayments && remainingDue <= 0
+                      ? 'Commande soldée : aucune relance à prévoir.'
                     : collectionOverdue
                       ? `Échéance dépassée · reste ${remainingDue.toLocaleString('fr-FR')} FCFA à recouvrer.`
                       : 'Le reste dû et cette date apparaîtront dans le suivi client et le tableau admin.'}
@@ -993,7 +996,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 {deliveryTrackingActive && (
                   <div className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-[11px] text-blue-950">
                     <strong>Facturable à ce jour : {invoiceReadyTotal.toLocaleString('fr-FR')} FCFA.</strong>
-                    <span className="block">Ce total ne comprend que les quantités réellement remises et pas encore facturées. Le reliquat apparaîtra sur une facture après sa livraison.</span>
+                    <span className="block">La facture reprend toute la quantité commandée et non facturée, y compris les articles en reliquat. Le bon de livraison indique séparément les quantités remises et celles qui restent à fournir.</span>
                     {invoiceReadyLines.length > 0 && <span className="mt-1 block">{invoiceReadyLines.map((line) => `${line.quantity} × ${formatProductNameWithVariant(line.productName, line.variant)}`).join(' · ')}</span>}
                   </div>
                 )}
@@ -1386,7 +1389,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 </div>
               )}
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                Saisissez uniquement les unités effectivement remises. Le stock des lignes disponibles a déjà été réservé à la commande : cette étape ne le déduit pas une seconde fois. Les quantités non remises restent au reliquat, et une facture ne portera que sur les unités remises et pas encore facturées.
+                La facture conserve les quantités commandées, même si une partie reste en reliquat. Ici, saisissez uniquement les unités effectivement remises : le bon de livraison indiquera le reste à fournir. Le stock déjà réservé à la commande n’est pas déduit une seconde fois.
               </div>
               <p className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-[11px] text-blue-900">Après l’enregistrement, le client rattaché à un compte reçoit une notification dans son espace et sur son appareil si les notifications sont autorisées. Elle indique les quantités remises et les articles restant à recevoir. La commande d’origine est conservée ; pour un client sans compte, transmettez le bon de livraison mis à jour par votre canal habituel.</p>
               <div className="space-y-2">
