@@ -164,7 +164,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       ? initialProduct.alertThreshold
       : typeof initialProduct?.lowStockAlertThreshold === 'number'
         ? initialProduct.lowStockAlertThreshold
-        : 10)
+        : 15)
   );
   const [purchasePrice, setPurchasePrice] = useState<number>(
     initialProduct?.purchasePrice || 0
@@ -247,7 +247,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         ? initialProduct.alertThreshold
         : typeof initialProduct?.lowStockAlertThreshold === 'number'
           ? initialProduct.lowStockAlertThreshold
-          : 10
+          : 15
     ));
     setPurchasePrice(initialProduct?.purchasePrice || 0);
     setPurchasePriceVerified(initialProduct?.purchasePriceVerified === true);
@@ -477,8 +477,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         promotionTerms: isPromotion ? promotionTerms.trim().slice(0, 250) : undefined,
         discountPercentage: isPromotion ? Number(discountPercentage) || 0 : undefined,
         originalPrice: isPromotion ? Number(originalPrice) || 0 : undefined,
-        alertThreshold: Math.max(1, Math.trunc(Number(alertThreshold) || 10)),
-        lowStockAlertThreshold: Math.max(1, Math.trunc(Number(alertThreshold) || 10)),
+        alertThreshold: Math.max(1, Math.trunc(Number(alertThreshold) || 15)),
+        lowStockAlertThreshold: Math.max(1, Math.trunc(Number(alertThreshold) || 15)),
         ...(canManagePurchasePrice ? {
           purchasePrice: Number(purchasePrice) || 0,
           purchasePriceVerified: purchasePriceVerified && Number(purchasePrice) > 0
@@ -1171,7 +1171,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   type="number"
                   min="1"
                   required
-                  placeholder="ex: 10"
+                  placeholder="ex: 15"
                   value={alertThreshold}
                   onChange={(e) => setAlertThreshold(e.target.value)}
                   className="w-full p-2 rounded-lg border border-slate-300 font-mono text-xs bg-white"
@@ -1211,7 +1211,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               </div>}
             </div>
             <p className="text-[10px] text-slate-500">
-              Lorsque le stock disponible descend en dessous du seuil d'alerte, un indicateur d'urgence s'affiche dans le back-office.
+              Une alerte apparaît dès que le stock atteint le seuil configuré ou passe en dessous (15 unités par défaut).
             </p>
           </div>}
 

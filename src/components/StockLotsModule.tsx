@@ -389,9 +389,9 @@ export const StockLotsModule: React.FC<StockLotsModuleProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="rounded-2xl border border-orange-200 bg-orange-50/70 p-4">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-orange-800">Sous le seuil d’alerte</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-orange-800">Seuil d’alerte atteint</span>
           <div className="mt-1 text-2xl font-black tabular-nums text-orange-950">{lowStockProducts.length}</div>
-          <span className="text-[11px] text-orange-800">À réapprovisionner avant la rupture</span>
+          <span className="text-[11px] text-orange-800">Réapprovisionner dès le seuil configuré</span>
         </div>
         <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
           <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900">Lots à surveiller</span>
@@ -497,7 +497,7 @@ export const StockLotsModule: React.FC<StockLotsModuleProps> = ({
               }`}
             >
               <AlertTriangle className="w-3 h-3" />
-              <span>Sous seuil ({lowStockProducts.length})</span>
+              <span>Seuil atteint ({lowStockProducts.length})</span>
             </button>
 
             <select

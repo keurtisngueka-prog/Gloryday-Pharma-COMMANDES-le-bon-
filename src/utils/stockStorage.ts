@@ -504,7 +504,7 @@ export function exportProductsToCSV(products: Product[]): void {
     const margin = hasVerifiedCost && salePrice > 0 ? salePrice - Number(p.purchasePrice) : '';
     const marginRate = hasVerifiedCost && salePrice > 0 ? `${Math.round(((salePrice - Number(p.purchasePrice)) / salePrice) * 100)}%` : '';
     const stock = typeof p.stockQuantity === 'number' ? p.stockQuantity : 50;
-    const alertThreshold = p.lowStockAlertThreshold || 10;
+    const alertThreshold = p.alertThreshold ?? p.lowStockAlertThreshold ?? 15;
 
     return [
       `"${p.id}"`,

@@ -149,7 +149,7 @@ export function downloadProductsCSV(products: Product[]) {
   products.forEach(p => {
     const curatedNotice = getCuratedProductNotice(p.name, p.brand, p.manufacturer);
     const stockQty = p.quantityAvailable ?? p.stockQuantity ?? 0;
-    const alertThreshold = p.alertThreshold ?? p.lowStockAlertThreshold ?? 10;
+    const alertThreshold = p.alertThreshold ?? p.lowStockAlertThreshold ?? 15;
     const variantsList = Array.isArray(p.variants) && p.variants.length > 0
       ? p.variants
       : [{ label: 'Unité', price: 0 }];
@@ -204,7 +204,7 @@ export async function downloadProductsXLSX(products: Product[]) {
   products.forEach(p => {
     const curatedNotice = getCuratedProductNotice(p.name, p.brand, p.manufacturer);
     const stockQty = p.quantityAvailable ?? p.stockQuantity ?? 0;
-    const alertThreshold = p.alertThreshold ?? p.lowStockAlertThreshold ?? 10;
+    const alertThreshold = p.alertThreshold ?? p.lowStockAlertThreshold ?? 15;
     const variantsList = Array.isArray(p.variants) && p.variants.length > 0
       ? p.variants
       : [{ label: 'Unité', price: 0 }];
@@ -617,7 +617,7 @@ export async function parseCatalogSpreadsheet(
         'Seuil',
         'alertThreshold'
       ]);
-      const prevThreshold = existing?.alertThreshold ?? existing?.lowStockAlertThreshold ?? 10;
+      const prevThreshold = existing?.alertThreshold ?? existing?.lowStockAlertThreshold ?? 15;
       const newThreshold =
         rawThresholdCell !== undefined && String(rawThresholdCell).trim() !== ''
           ? parseCleanNumber(rawThresholdCell, prevThreshold)

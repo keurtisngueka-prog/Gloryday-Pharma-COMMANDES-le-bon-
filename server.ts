@@ -1471,8 +1471,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       quantityAvailable: initialStock,
       stockQuantity: initialStock,
       hasPhysicalStock: initialStock > 0,
-      alertThreshold: canAdjustStock ? productData.alertThreshold : 10,
-      lowStockAlertThreshold: canAdjustStock ? productData.lowStockAlertThreshold : 10,
+      alertThreshold: canAdjustStock ? (productData.alertThreshold ?? 15) : 15,
+      lowStockAlertThreshold: canAdjustStock ? (productData.lowStockAlertThreshold ?? 15) : 15,
       purchasePrice: canEditCost ? Math.round(purchasePrice) : 0,
       purchasePriceVerified: canEditCost && productData.purchasePriceVerified === true && purchasePrice > 0
     };
