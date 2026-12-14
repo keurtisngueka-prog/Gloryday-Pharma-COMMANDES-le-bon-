@@ -2983,11 +2983,13 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     try {
       if (persistence) {
         await persistence.registerAccount(newAccount, matchedClientRecord);
-        try {
-          await saveStore(store, persistence);
-        } catch (error) {
-          // The account and optional directory link are already committed atomically.
-          console.warn('The new account was saved, but other registration records could not be synchronized.', error);
+        if (priorOrderLinks.length > 0) {
+          try {
+            await persistence.persistLinkedOrders(priorOrderLinks.map(({ order }) => order), store);
+          } catch (error) {
+            // The account and client-directory link are already committed atomically.
+            console.warn('The new account was saved, but older order links could not be synchronized.', error);
+          }
         }
       } else {
         await saveStore(store, persistence);
@@ -3012,7 +3014,6 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       }
       throw error;
     }
-    await clearLoginFailures(registrationKey);
     const welcomeNotification: AppNotification = {
       id: `notif-${randomUUID()}`,
       timestamp: new Date().toISOString(),
@@ -3024,13 +3025,14 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       read: false,
     };
     store.notifications.unshift(welcomeNotification);
-    try {
-      await saveNotificationBatch(store, persistence, [welcomeNotification]);
-    } catch {
+    const clearRateLimit = clearLoginFailures(registrationKey).catch((error) => {
+      console.warn('Le compte a été créé, mais le compteur de tentatives n’a pas pu être réinitialisé.', error);
+    });
+    const persistWelcomeNotification = saveNotificationBatch(store, persistence, [welcomeNotification]).catch(() => {
       store.notifications = store.notifications.filter((notification) => notification.id !== welcomeNotification.id);
       console.warn('The new-client welcome notification could not be persisted.');
-    }
-    await issueSession(res, newUser);
+    });
+    await Promise.all([clearRateLimit, persistWelcomeNotification, issueSession(res, newUser)]);
     res.status(201).json({ user: cleanUser(newUser) });
   }));
 

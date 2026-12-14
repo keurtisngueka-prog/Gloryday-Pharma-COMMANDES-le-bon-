@@ -1325,6 +1325,37 @@ export class SupabaseStorePersistence {
       if (profileId) this.profileIds.set(account.user.id, profileId);
       const nextBaseline = clone(this.baseline);
       nextBaseline.accounts = mergeById(nextBaseline.accounts || [], [account], (item) => item.user.id);
+      if (linkedRecord) {
+        nextBaseline.clientRecords = mergeById(
+          nextBaseline.clientRecords || [],
+          [linkedRecord],
+          (item) => item.id,
+        );
+      }
+      this.baseline = nextBaseline;
+    });
+    this.queue = operation.catch(() => undefined);
+    await operation;
+  }
+
+  async persistLinkedOrders(orders: Order[], store: PersistentServerStore): Promise<void> {
+    const snapshots = clone(orders);
+    if (snapshots.length === 0) return;
+    const operation = this.queue.then(async () => {
+      if (!this.baseline) throw new Error('Supabase doit être initialisé avant le rattachement des commandes.');
+      const updatedAt = new Date().toISOString();
+      for (const order of snapshots) {
+        const profileId = await this.profileIdFor(order.userId, store);
+        if (!profileId) throw new Error(`Le compte lié à la commande ${order.reference} est introuvable dans Supabase.`);
+        const { error } = await this.client.from('orders').update({
+          client_id: profileId,
+          app_data: orderForDatabase(order),
+          updated_at: updatedAt,
+        }).eq('id', order.id);
+        assertNoError(`rattachement de la commande ${order.reference} au compte client`, error);
+      }
+      const nextBaseline = clone(this.baseline);
+      nextBaseline.orders = mergeById(nextBaseline.orders || [], snapshots, (item) => item.id);
       this.baseline = nextBaseline;
     });
     this.queue = operation.catch(() => undefined);

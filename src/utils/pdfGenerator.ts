@@ -645,9 +645,27 @@ export async function generateInvoiceProjectPdf(
     : facilityName;
   doc.setFont('times', 'bold');
   doc.setFontSize(12);
-  const facilityNameLines = doc.splitTextToSize(facilityNameWithoutType || facilityName, 71).slice(0, 3);
-    const contactY = clientTop + 12 + Math.max(1, facilityNameLines.length) * 4.4 + 2.2;
-    const clientHeight = Math.max(27, contactY + 3.2 - clientTop);
+  const facilityNameLines = doc.splitTextToSize(facilityNameWithoutType || facilityName, 65).slice(0, 3);
+  doc.setFont('times', 'normal');
+  doc.setFontSize(10.8);
+  const contactLines = doc.splitTextToSize(
+    text(`Responsable : ${order.customer.contactName || 'Non renseigné'}`),
+    pageWidth / 2 - margin - 8,
+  );
+  const phones = [order.customer.phone, order.customer.secondaryPhone].filter(Boolean).join(' | ');
+  const phoneLines = doc.splitTextToSize(
+    text(`Tél. : ${phones || 'Non renseigné'}`),
+    contentWidth - 109,
+  );
+  const addressLines = doc.splitTextToSize(
+    text(`Adresse : ${printableAddress}`),
+    contentWidth - 109,
+  );
+  const contactY = clientTop + 12 + Math.max(1, facilityNameLines.length) * 4.4 + 2.2;
+  const addressY = clientTop + 12.5 + Math.max(4.5, phoneLines.length * 4.2) + 2.2;
+  const leftContentBottom = contactY + contactLines.length * 4.2;
+  const rightContentBottom = addressY + addressLines.length * 4.2;
+  const clientHeight = Math.max(27, Math.max(leftContentBottom, rightContentBottom) + 3 - clientTop);
   doc.setFillColor(pale[0], pale[1], pale[2]);
   doc.setDrawColor(rule[0], rule[1], rule[2]);
   doc.setLineWidth(0.25);
@@ -667,10 +685,9 @@ export async function generateInvoiceProjectPdf(
   doc.text(facilityNameLines, margin + 34, clientTop + 12.5, { lineHeightFactor: 1.0 });
   doc.setFont('times', 'normal');
   doc.setFontSize(10.8);
-  doc.text(text(`Responsable : ${order.customer.contactName || 'Non renseigné'}`), margin + 4, contactY);
-  const phones = [order.customer.phone, order.customer.secondaryPhone].filter(Boolean).join(' | ');
-  doc.text(text(`Tél. : ${phones || 'Non renseigné'}`), margin + 105, clientTop + 12.5, { maxWidth: contentWidth - 109 });
-  doc.text(text(`Adresse : ${printableAddress}`), margin + 105, clientTop + 20, { maxWidth: contentWidth - 109 });
+  doc.text(contactLines, margin + 4, contactY, { lineHeightFactor: 1.0 });
+  doc.text(phoneLines, margin + 105, clientTop + 12.5, { lineHeightFactor: 1.0 });
+  doc.text(addressLines, margin + 105, addressY, { lineHeightFactor: 1.0 });
 
   const columns = [21, 76, 13, 24, 20, 28];
   const x = [margin];
@@ -716,7 +733,10 @@ export async function generateInvoiceProjectPdf(
     text(amountInFrenchWords(invoice.totalTTC)),
     contentWidth - 8,
   );
-  const totalsHeight = Math.max(58, 53 + amountInWordsLines.length * 4.2);
+  const showOrderBalance = invoice.type === 'facture';
+  const totalsHeight = showOrderBalance
+    ? Math.max(58, 53 + amountInWordsLines.length * 4.2)
+    : Math.max(52, 45 + amountInWordsLines.length * 4.2);
   const signatureHeight = 32;
   const finalContentReserve = 7 + totalsHeight + 6 + signatureHeight + 14;
   const finalContentLimit = pageHeight - finalContentReserve;
@@ -815,22 +835,33 @@ export async function generateInvoiceProjectPdf(
   doc.setTextColor(ink[0], ink[1], ink[2]);
   doc.setFontSize(18);
   doc.setTextColor(0, 0, 0);
-  const paidAmount = getOrderPaidAmount(order);
-  const remainingBalance = getOrderRemainingBalance(order);
-  doc.setFont('times', 'bold');
-  doc.setFontSize(9.4);
-  doc.setTextColor(ink[0], ink[1], ink[2]);
-  doc.text(text(`Déjà réglé sur la commande : ${formatPdfAmount(paidAmount)} F CFA`), totalsX + 4, summaryY + 34);
-  doc.text(text(`Reste dû sur la commande : ${formatPdfAmount(remainingBalance)} F CFA`), totalsX + totalsWidth - 4, summaryY + 34, { align: 'right' });
-  doc.setDrawColor(rule[0], rule[1], rule[2]);
-  doc.line(totalsX + 4, summaryY + 37, totalsX + totalsWidth - 4, summaryY + 37);
-  doc.setFontSize(16);
-  doc.setTextColor(0, 0, 0);
-  totalRow('Total TTC', invoice.totalTTC, summaryY + 45, true);
-  doc.setFont('times', 'bold');
-  doc.setFontSize(12.2);
-  doc.setTextColor(0, 0, 0);
-  doc.text(amountInWordsLines, totalsX + 4, summaryY + 53, { lineHeightFactor: 1.0 });
+  if (showOrderBalance) {
+    const paidAmount = getOrderPaidAmount(order);
+    const remainingBalance = getOrderRemainingBalance(order);
+    doc.setFont('times', 'bold');
+    doc.setFontSize(9.4);
+    doc.setTextColor(ink[0], ink[1], ink[2]);
+    doc.text(text(`Déjà réglé sur la commande : ${formatPdfAmount(paidAmount)} F CFA`), totalsX + 4, summaryY + 34);
+    doc.text(text(`Solde actuel à payer : ${formatPdfAmount(remainingBalance)} F CFA`), totalsX + totalsWidth - 4, summaryY + 34, { align: 'right' });
+    doc.setDrawColor(rule[0], rule[1], rule[2]);
+    doc.line(totalsX + 4, summaryY + 37, totalsX + totalsWidth - 4, summaryY + 37);
+    doc.setFontSize(16);
+    doc.setTextColor(0, 0, 0);
+    totalRow('Total TTC', invoice.totalTTC, summaryY + 45, true);
+    doc.setFont('times', 'bold');
+    doc.setFontSize(12.2);
+    doc.setTextColor(0, 0, 0);
+    doc.text(amountInWordsLines, totalsX + 4, summaryY + 53, { lineHeightFactor: 1.0 });
+  } else {
+    doc.setFont('times', 'bold');
+    doc.setFontSize(16);
+    doc.setTextColor(0, 0, 0);
+    totalRow('Total TTC', invoice.totalTTC, summaryY + 36, true);
+    doc.setFont('times', 'bold');
+    doc.setFontSize(12.2);
+    doc.setTextColor(0, 0, 0);
+    doc.text(amountInWordsLines, totalsX + 4, summaryY + 44, { lineHeightFactor: 1.0 });
+  }
 
   const signatureTop = summaryY + totalsHeight + 6;
   const signatureGap = 10;

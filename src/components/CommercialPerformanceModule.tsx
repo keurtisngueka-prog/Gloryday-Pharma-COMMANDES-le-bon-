@@ -74,14 +74,41 @@ export const CommercialPerformanceModule: React.FC<CommercialPerformanceModulePr
   const canSeeTeam = currentUser.role === 'Super-Admin' || Boolean(currentUser.permissions?.includes('stats_view'));
   const commercialAccounts = useMemo(() => staff.filter((account) => account.role === 'Commercial' && (canSeeTeam || account.id === currentUser.id)), [staff, canSeeTeam, currentUser.id]);
   const clientByRecordId = useMemo(() => new Map(clients.map((client) => [client.id, client])), [clients]);
-  const clientByPhone = useMemo(() => new Map(clients.filter((client) => phoneKey(client.companyPhone)).map((client) => [phoneKey(client.companyPhone), client])), [clients]);
+  const clientByCompanyPhone = useMemo(() => {
+    const byPhone = new Map<string, ClientRecord[]>();
+    for (const client of clients) {
+      const key = phoneKey(client.companyPhone);
+      if (!key) continue;
+      byPhone.set(key, [...(byPhone.get(key) || []), client]);
+    }
+    return byPhone;
+  }, [clients]);
+  const clientByFacilityName = useMemo(() => {
+    const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr').replace(/[^a-z0-9]+/g, ' ').trim();
+    const byName = new Map<string, ClientRecord[]>();
+    for (const client of clients) {
+      const key = normalize(client.facilityName);
+      if (!key) continue;
+      byName.set(key, [...(byName.get(key) || []), client]);
+    }
+    return byName;
+  }, [clients]);
   const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
 
   const ownerOfOrder = (order: Order) => {
     if (order.assignedCommercialId) return order.assignedCommercialId;
     const linked = order.clientRecordId ? clientByRecordId.get(order.clientRecordId) : undefined;
-    const byPhone = clientByPhone.get(phoneKey(order.customer.phone));
-    return linked?.assignedToCommercialId || byPhone?.assignedToCommercialId || '';
+    if (linked?.assignedToCommercialId) return linked.assignedToCommercialId;
+    const companyPhone = phoneKey(order.customer.companyPhone);
+    if (companyPhone) {
+      const matchingClients = clientByCompanyPhone.get(companyPhone) || [];
+      const owners = [...new Set(matchingClients.map((client) => client.assignedToCommercialId).filter((id): id is string => Boolean(id)))];
+      if (owners.length === 1) return owners[0];
+      if (owners.length > 1) return '';
+    }
+    const facilityName = order.customer.facilityName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr').replace(/[^a-z0-9]+/g, ' ').trim();
+    const matchingFacilities = clientByFacilityName.get(facilityName) || [];
+    return matchingFacilities.length === 1 ? matchingFacilities[0].assignedToCommercialId || '' : '';
   };
 
   const rows = useMemo(() => commercialAccounts.map((account) => {
