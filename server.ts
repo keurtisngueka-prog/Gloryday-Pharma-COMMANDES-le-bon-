@@ -1025,6 +1025,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       allowed = method === 'POST';
     } else if (route === '/admin/stats') {
       allowed = hasPerm('stats_view');
+    } else if (route === '/admin/commercial-accounts') {
+      allowed = method === 'GET' && (hasPerm('stats_view') || role === 'Commercial');
     } else if (route === '/admin/settings/volume-discounts') {
       allowed = hasPerm('settings_manage');
     } else if (route === '/admin/stock/movements') {
@@ -3425,6 +3427,26 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     });
     const managed = store.staffAccounts.map(acc => staffAccountSummary(acc, store, activeUserIds));
     res.json([...fromEnvironment, ...managed].sort((a, b) => a.name.localeCompare(b.name, 'fr')));
+  });
+
+  app.get('/api/admin/commercial-accounts', (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    const canSeeTeam = user.role === 'Super-Admin' || user.permissions?.includes('stats_view');
+    const environmentAccounts = environmentStaffAccounts()
+      .filter((account) => account.role === 'Commercial')
+      .map((account) => ({
+        id: `environment-${Buffer.from(account.identifier).toString('hex').slice(0, 24)}`,
+        name: account.name,
+        role: account.role,
+        active: true,
+      }));
+    const managedAccounts = store.staffAccounts
+      .filter((account) => account.role === 'Commercial')
+      .map((account) => ({ id: account.id, name: account.name, role: account.role, active: account.active }));
+    const accounts = [...environmentAccounts, ...managedAccounts]
+      .filter((account) => canSeeTeam || account.id === user.id)
+      .sort((left, right) => left.name.localeCompare(right.name, 'fr'));
+    res.json(accounts);
   });
 
   app.post('/api/admin/staff', asyncHandler(async (req, res) => {

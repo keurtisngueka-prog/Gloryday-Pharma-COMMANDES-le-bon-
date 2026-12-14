@@ -52,6 +52,7 @@ import { ProductStockWorkspace } from './ProductStockWorkspace';
 import { StockReceiptModal } from './StockReceiptModal';
 import { BestClientsModule } from './BestClientsModule';
 const ProspectingModule = React.lazy(() => import('./ProspectingModule').then(module => ({ default: module.ProspectingModule })));
+const CommercialPerformanceModule = React.lazy(() => import('./CommercialPerformanceModule').then(module => ({ default: module.CommercialPerformanceModule })));
 const CommercialQuotesModule = React.lazy(() => import('./CommercialQuotesModule').then(module => ({ default: module.CommercialQuotesModule })));
 import { DirectMessagingModal } from './DirectMessagingModal';
 import { ClientAnnouncementModal } from './ClientAnnouncementModal';
@@ -214,7 +215,7 @@ const MobilePaymentReviewModal: React.FC<{
   );
 };
 
-export type AdminSubTab = 'kpi' | 'sales-evolution' | 'orders' | 'quotes' | 'clients' | 'prospecting' | 'packs' | 'stock' | 'packing' | 'lots' | 'movements' | 'stats-achats' | 'receivables' | 'invoices' | 'finance' | 'messages' | 'logs' | 'audit' | 'settings' | 'staff' | 'export-deploy';
+export type AdminSubTab = 'kpi' | 'sales-evolution' | 'commercial-performance' | 'orders' | 'quotes' | 'clients' | 'prospecting' | 'packs' | 'stock' | 'packing' | 'lots' | 'movements' | 'stats-achats' | 'receivables' | 'invoices' | 'finance' | 'messages' | 'logs' | 'audit' | 'settings' | 'staff' | 'export-deploy';
 
 interface AdminDashboardProps {
   stats: AdminStats | null;
@@ -288,6 +289,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const role: AppRole = currentUser.role;
   const isSuperAdmin = role === 'Super-Admin';
   const hasPerm = (perm: StaffPermission) => isSuperAdmin || userHasPermission(currentUser, perm);
+  const canViewCommercialPerformance = hasPerm('stats_view') || role === 'Commercial';
   const canViewOrders = hasPerm('orders_view') || hasPerm('orders_create_for_client') || hasPerm('orders_confirm') || hasPerm('orders_cancel') || hasPerm('orders_status_manage') || hasPerm('orders_finance_view') || hasPerm('orders_finance_manage') || hasPerm('payments_manage') || hasPerm('logistics_view') || hasPerm('logistics_manage') || hasPerm('receivables_view') || hasPerm('receivables_payments_manage') || hasPerm('receivables_reminders_manage') || hasPerm('finance_view');
   const canConfirmOrders = hasPerm('orders_confirm') || hasPerm('orders_status_manage');
   const canCancelOrders = hasPerm('orders_cancel') || hasPerm('orders_status_manage');
@@ -335,6 +337,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const availableSubTabs: AdminSubTab[] = [
     ...(hasPerm('stats_view') ? ['kpi', 'sales-evolution', 'stats-achats'] as AdminSubTab[] : []),
+    ...(canViewCommercialPerformance ? ['commercial-performance'] as AdminSubTab[] : []),
     ...(canViewOrders ? ['orders'] as AdminSubTab[] : []),
     ...(canViewQuotes ? ['quotes'] as AdminSubTab[] : []),
     ...(canUseProspecting ? ['prospecting'] as AdminSubTab[] : []),
@@ -850,7 +853,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {unreadAdminMessagesCount > 0 && <span aria-label={`${unreadAdminMessagesCount} message(s) non lu(s)`} className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-amber-200 px-1.5 py-0.5 text-[10px] font-black text-amber-950">{unreadAdminMessagesCount > 99 ? '99+' : unreadAdminMessagesCount}</span>}
           </button>
         )}
-        {hasPerm('stats_view') && <span className="admin-dashboard-nav-group-label admin-nav-group-overview">Pilotage</span>}
+        {canViewCommercialPerformance && <span className="admin-dashboard-nav-group-label admin-nav-group-overview">Pilotage</span>}
         {hasPerm('stats_view') && (
           <button
             type="button"
@@ -862,6 +865,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <TrendingUp className="w-3.5 h-3.5" />
             <span>Évolution des ventes</span>
+          </button>
+        )}
+        {canViewCommercialPerformance && (
+          <button
+            type="button"
+            aria-current={activeTab === 'commercial-performance' ? 'page' : undefined}
+            onClick={() => selectAdminTab('commercial-performance')}
+            className={`admin-nav-commercial-performance py-2 px-4 rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+              activeTab === 'commercial-performance' ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            <span>Performance commerciale</span>
           </button>
         )}
         {hasPerm('stats_view') && (
@@ -1353,6 +1369,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Les indicateurs ne sont pas encore disponibles. Actualisez les données puis réessayez.</div>
           )}
         </section>
+      )}
+
+      {activeTab === 'commercial-performance' && canViewCommercialPerformance && (
+        <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Chargement des performances commerciales…</div>}>
+          <CommercialPerformanceModule orders={orders} clients={clients} products={products} currentUser={currentUser} onOpenProspecting={() => selectAdminTab('prospecting')} />
+        </React.Suspense>
       )}
 
       {/* 4. TAB 2: ORDERS & LOGISTIC STAGES */}

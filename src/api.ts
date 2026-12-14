@@ -58,6 +58,8 @@ export interface StaffAccountSummary {
   stats?: StaffActivityStats;
 }
 
+export type CommercialAccountOption = Pick<StaffAccountSummary, 'id' | 'name' | 'role' | 'active'>;
+
 interface ProductMediaUploadUrl {
   bucket: string;
   path: string;
@@ -432,6 +434,10 @@ export const api = {
 
   async getStaffAccounts(): Promise<StaffAccountSummary[]> {
     return request<StaffAccountSummary[]>('/api/admin/staff');
+  },
+
+  async getCommercialAccounts(): Promise<CommercialAccountOption[]> {
+    return request<CommercialAccountOption[]>('/api/admin/commercial-accounts');
   },
 
   async createStaffAccount(input: { identifier: string; name: string; role: StaffRole; password: string; permissions?: StaffPermission[] }): Promise<StaffAccountSummary> {

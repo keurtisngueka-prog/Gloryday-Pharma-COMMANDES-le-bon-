@@ -1238,7 +1238,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-bold text-blue-950"><FileText className="h-3.5 w-3.5" />Bon de livraison PDF</div>
-                    <p className="mt-1 text-[10px] text-blue-800">Document avec le logo Gloryday, les quantités commandées, remises et restant à fournir, avec espace de signature.</p>
+                    <p className="mt-1 text-[10px] text-blue-800">Références, quantités commandées, remises et reliquats, avec espace de signature. Aucun prix ni montant n’est affiché.</p>
                   </div>
                   <button
                     type="button"

@@ -119,6 +119,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<'all' | ProspectStage>('all');
+  const [ownerFilter, setOwnerFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -161,6 +162,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
     const query = search.trim().toLocaleLowerCase('fr');
     return prospects.filter(prospect => {
       if (stageFilter !== 'all' && prospect.stage !== stageFilter) return false;
+      if (ownerFilter !== 'all' && prospect.ownerId !== ownerFilter) return false;
       if (!query) return true;
       return [prospect.facilityName, prospect.contactName, prospect.phone, prospect.city, prospect.neighborhood]
         .some(value => value?.toLocaleLowerCase('fr').includes(query));
@@ -169,7 +171,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
       const rightDue = right.nextContactAt || '9999-12-31';
       return leftDue.localeCompare(rightDue) || right.updatedAt.localeCompare(left.updatedAt);
     });
-  }, [prospects, search, stageFilter]);
+  }, [prospects, search, stageFilter, ownerFilter]);
   const selected = prospects.find(prospect => prospect.id === selectedId) || null;
   const today = gabonToday();
   const canConvertProspects = currentUser.role === 'Super-Admin' || Boolean(currentUser.permissions?.includes('clients_manage'));
@@ -182,6 +184,13 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   }, [draft.city]);
   const dueCount = prospects.filter(prospect => prospect.nextContactAt && prospect.nextContactAt <= today && prospect.stage !== 'client' && prospect.stage !== 'non_interesse').length;
   const activeCount = prospects.filter(prospect => prospect.stage !== 'client' && prospect.stage !== 'non_interesse').length;
+  const convertedCount = prospects.filter(prospect => prospect.stage === 'client' && Boolean(prospect.clientRecordId)).length;
+  const contactsLast30Days = prospects.reduce((sum, prospect) => sum + prospect.activities.filter(activity => {
+    const date = new Date(activity.contactedAt).getTime();
+    return Number.isFinite(date) && date >= Date.now() - 30 * 24 * 60 * 60 * 1000;
+  }).length, 0);
+  const prospectOwners = [...new Map(prospects.map(prospect => [prospect.ownerId, prospect.ownerName])).entries()]
+    .sort((left, right) => left[1].localeCompare(right[1], 'fr'));
 
   const updateField = (field: keyof typeof draft, value: string) => setDraft(previous => ({ ...previous, [field]: value }));
 
@@ -317,6 +326,8 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <div className="rounded-xl bg-slate-50 px-3 py-2 text-center"><strong className="block text-base text-slate-900">{activeCount}</strong><span className="text-[10px] text-slate-500">en suivi</span></div>
           <div className={`rounded-xl px-3 py-2 text-center ${dueCount ? 'bg-amber-100 text-amber-950' : 'bg-slate-50 text-slate-700'}`}><strong className="block text-base">{dueCount}</strong><span className="text-[10px]">à relancer</span></div>
+          <div className="rounded-xl bg-emerald-50 px-3 py-2 text-center"><strong className="block text-base text-emerald-900">{convertedCount}</strong><span className="text-[10px] text-emerald-800">devenues clientes</span></div>
+          <div className="rounded-xl bg-blue-50 px-3 py-2 text-center"><strong className="block text-base text-blue-900">{contactsLast30Days}</strong><span className="text-[10px] text-blue-800">échanges · 30 j</span></div>
           <button type="button" onClick={() => setShowCreate(value => !value)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-blue-700 px-3.5 text-xs font-extrabold text-white hover:bg-blue-800"><Plus className="h-4 w-4" />Nouvel établissement</button>
         </div>
       </header>
@@ -350,6 +361,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
           <div className="space-y-3 border-b border-slate-100 p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-extrabold text-slate-900">Carnet partagé <span className="font-semibold text-slate-500">({visibleProspects.length})</span></h2><button type="button" onClick={() => void refresh()} aria-label="Actualiser" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button></div>
             <div className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Rechercher une structure, un contact…" className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-xs focus:border-blue-400 focus:bg-white focus:outline-none" /></div>
+            <label className="block text-[10px] font-bold text-slate-600">Responsable<select value={ownerFilter} onChange={event => setOwnerFilter(event.target.value)} className="ml-2 min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[10px] font-semibold"><option value="all">Toute l’équipe</option>{prospectOwners.map(([ownerId, ownerName]) => <option key={ownerId} value={ownerId}>{ownerName}</option>)}</select></label>
             <div className="flex gap-1.5 overflow-x-auto pb-0.5">{([{ id: 'all', label: 'Toutes' }, ...Object.entries(STAGE_LABELS).map(([id, label]) => ({ id, label }))] as { id: 'all' | ProspectStage; label: string }[]).map(item => <button key={item.id} type="button" onClick={() => setStageFilter(item.id)} className={`shrink-0 rounded-full px-2.5 py-1.5 text-[10px] font-bold ${stageFilter === item.id ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>{item.label}</button>)}</div>
           </div>
           {loading && prospects.length === 0 ? <div className="p-8 text-center text-xs text-slate-500">Chargement du carnet…</div> : visibleProspects.length === 0 ? <div className="p-8 text-center"><Users className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-2 text-sm font-bold text-slate-800">Aucune structure dans cette sélection</p><p className="mt-1 text-xs text-slate-500">Ajoutez une première pharmacie, clinique ou laboratoire.</p></div> : <ul className="divide-y divide-slate-100">{visibleProspects.map(prospect => {
