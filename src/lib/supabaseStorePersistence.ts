@@ -1417,6 +1417,32 @@ export class SupabaseStorePersistence {
     await operation;
   }
 
+  async persistProductDeletion(productId: string, staffLog?: StaffActivityLog): Promise<void> {
+    const idSnapshot = productId.trim();
+    const logSnapshot = staffLog ? clone(staffLog) : undefined;
+    const operation = this.queue.then(async () => {
+      if (!this.baseline) throw new Error('Supabase doit être initialisé avant la suppression du produit.');
+      const { error } = await this.client.from('products').delete().eq('id', idSnapshot);
+      assertNoError(`suppression du produit ${idSnapshot}`, error);
+
+      const nextBaseline = clone(this.baseline);
+      nextBaseline.products = (nextBaseline.products || []).filter(product => product.id !== idSnapshot);
+      if (logSnapshot) {
+        try {
+          await this.persistActivityLogs({ ...nextBaseline, staffLogs: [logSnapshot] });
+          nextBaseline.staffLogs = mergeById(nextBaseline.staffLogs || [], [logSnapshot], item => item.id).slice(0, 500);
+        } catch (logError) {
+          // The product deletion is already durable; keep the request successful
+          // and leave the in-memory audit entry for the next normal persistence pass.
+          console.error('Produit supprimé, mais son journal n’a pas encore été synchronisé :', logError);
+        }
+      }
+      this.baseline = nextBaseline;
+    });
+    this.queue = operation.then(() => undefined, () => undefined);
+    await operation;
+  }
+
   async persistDirectMessage(
     message: DirectMessage,
     notification: AppNotification | AppNotification[] | null,

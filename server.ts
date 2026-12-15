@@ -2683,20 +2683,41 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   app.delete('/api/products/:id', asyncHandler(async (req, res) => {
     const { id } = req.params;
     const target = store.products.find(p => p.id === id);
-    store.products = store.products.filter(p => p.id !== id);
-    if (target) {
-      const actor = (req as AuthenticatedRequest).authenticatedUser;
-      appendStaffLog(actor, {
-        category: 'stock_price',
-        severity: 'critical',
-        actionLabel: 'Suppression produit du catalogue',
-        targetType: 'product',
-        targetId: target.id,
-        targetLabel: target.name,
-        details: `Le produit « ${target.name} » (${target.category}) a été retiré du catalogue.`
-      });
+    if (!target) {
+      res.status(404).json({ error: 'Le produit est introuvable ou a déjà été supprimé.' });
+      return;
     }
-    await saveStore(store, persistence);
+    const previousProducts = store.products;
+    const previousStaffLogs = [...(store.staffLogs || [])];
+    const actor = (req as AuthenticatedRequest).authenticatedUser;
+    const productLog = appendStaffLog(actor, {
+      category: 'stock_price',
+      severity: 'critical',
+      actionLabel: 'Suppression produit du catalogue',
+      targetType: 'product',
+      targetId: target.id,
+      targetLabel: target.name,
+      details: `Le produit « ${target.name} » (${target.category}) a été retiré du catalogue.`
+    });
+    try {
+      if (persistence) {
+        // A product delete must not wait for a full-store save (orders, users,
+        // messages, quotes, etc.); that can exceed the Vercel request timeout.
+        await persistence.persistProductDeletion(target.id, productLog);
+        store.products = store.products.filter(product => product.id !== id);
+        if (!process.env.VERCEL) {
+          try { saveStoreLocal(store); }
+          catch (cacheError) { console.warn('Produit supprimé dans Supabase, mais le cache local n’a pas été rafraîchi :', cacheError); }
+        }
+      } else {
+        store.products = store.products.filter(product => product.id !== id);
+        saveStoreLocal(store);
+      }
+    } catch (error) {
+      store.products = previousProducts;
+      store.staffLogs = previousStaffLogs;
+      throw error;
+    }
     res.json({ success: true });
   }));
 
