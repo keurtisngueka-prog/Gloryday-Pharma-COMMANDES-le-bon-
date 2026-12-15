@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { 
   FileText, 
   Plus, 
@@ -40,7 +40,10 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
 }) => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(true);
   const [mobileQuoteView, setMobileQuoteView] = useState<'portfolio' | 'create'>('portfolio');
+  const [recipientType, setRecipientType] = useState<'client' | 'prospect'>(initialProspect ? 'prospect' : 'client');
   const [selectedClientId, setSelectedClientId] = useState(initialProspect?.id || '');
+  const [prospects, setProspects] = useState<SalesProspect[]>([]);
+  const [prospectsLoading, setProspectsLoading] = useState(false);
   const [selectedItems, setSelectedItems] = useState<{ productId: string; variantIndex: number; quantity: number; discountPercent: number }[]>([
     createEmptyQuoteLine()
   ]);
@@ -59,6 +62,24 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
   const [quoteDateTo, setQuoteDateTo] = useState('');
   const today = new Date();
   const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+  useEffect(() => {
+    let active = true;
+    setProspectsLoading(true);
+    api.getProspects()
+      .then(rows => { if (active) setProspects(rows); })
+      .catch(() => { if (active) setProspects([]); })
+      .finally(() => { if (active) setProspectsLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const selectableProspects = useMemo(() => {
+    const combined = initialProspect && !prospects.some(prospect => prospect.id === initialProspect.id)
+      ? [...prospects, initialProspect]
+      : prospects;
+    return combined.filter(prospect => prospect.stage !== 'client' && prospect.stage !== 'non_interesse'
+      && (currentCommercial.role !== 'Commercial' || prospect.ownerId === currentCommercial.id));
+  }, [prospects, initialProspect, currentCommercial.id, currentCommercial.role]);
 
   const productQuery = productFilter.trim().toLocaleLowerCase('fr');
   const matchingProducts = productQuery.length < 2 ? [] : products.filter((product) =>
@@ -121,6 +142,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
   };
 
   const openCreateModal = () => {
+    setRecipientType('client');
     setSelectedClientId('');
     setSelectedItems([createEmptyQuoteLine()]);
     setProductFilter('');
@@ -165,7 +187,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
 
   const handleCreateQuote = async (status: Extract<CommercialQuote['status'], 'Brouillon' | 'Transmis'>) => {
     if (!selectedClientId) {
-      setError('Veuillez sélectionner un établissement client');
+      setError(recipientType === 'prospect' ? 'Veuillez sélectionner un prospect.' : 'Veuillez sélectionner un client déjà référencé.');
       return;
     }
     if (!Number.isFinite(discountValue) || discountValue < 0 || (discountType === 'percent' && discountValue > 100)) {
@@ -181,21 +203,26 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
       setError('Vérifiez chaque produit, conditionnement et quantité (1 à 10 000).');
       return;
     }
-    const client = assignedClients.find(c => c.id === selectedClientId) || (initialProspect?.id === selectedClientId ? {
-      id: initialProspect.id,
-      prospectId: initialProspect.id,
-      isProspect: true,
-      facilityName: initialProspect.facilityName,
-      facilityType: initialProspect.facilityType,
-      contactName: initialProspect.contactName,
-      companyPhone: initialProspect.phone,
-      phone: initialProspect.phone,
-      secondaryPhone: initialProspect.secondaryPhone,
-      city: initialProspect.city,
-      deliveryAddress: [initialProspect.address, initialProspect.neighborhood, initialProspect.city].filter(Boolean).join(', '),
-    } : undefined);
+    const prospectRecipient = recipientType === 'prospect'
+      ? selectableProspects.find(prospect => prospect.id === selectedClientId)
+      : undefined;
+    const client = recipientType === 'client'
+      ? assignedClients.find(candidate => candidate.id === selectedClientId)
+      : prospectRecipient ? {
+        id: prospectRecipient.id,
+        prospectId: prospectRecipient.id,
+        isProspect: true,
+        facilityName: prospectRecipient.facilityName,
+        facilityType: prospectRecipient.facilityType,
+        contactName: prospectRecipient.contactName,
+        companyPhone: prospectRecipient.phone,
+        phone: prospectRecipient.phone,
+        secondaryPhone: prospectRecipient.secondaryPhone,
+        city: prospectRecipient.city,
+        deliveryAddress: [prospectRecipient.address, prospectRecipient.neighborhood, prospectRecipient.city].filter(Boolean).join(', '),
+      } : undefined;
     if (!client) {
-      setError('Client assigné introuvable');
+      setError(recipientType === 'prospect' ? 'Prospect introuvable ou non accessible à votre portefeuille.' : 'Client introuvable ou non assigné à votre compte.');
       return;
     }
     try {
@@ -222,7 +249,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
 
       const createdQuote = await api.createQuote({
         customerId: client.id,
-        ...(client.isProspect && initialProspect ? { prospectId: initialProspect.id } : {}),
+        ...(client.isProspect && client.prospectId ? { prospectId: client.prospectId } : {}),
         customer: {
           facilityName: client.facilityName,
           contactName: client.contactName || client.facilityName,
@@ -437,27 +464,28 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs sm:p-5">
               <div>
-                <p className="mb-2 text-[10px] font-black uppercase tracking-wide text-emerald-800">1. Client → 2. Articles → 3. Vérification</p>
-                <label className="block font-bold text-slate-700 uppercase mb-1">
-                  Client / établissement
-                </label>
-                <select
-                  required
-                  value={selectedClientId}
-                  onChange={(e) => setSelectedClientId(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 font-bold"
-                >
-                    <option value="">Sélectionner un client…</option>
-                  {initialProspect && <optgroup label="Prospection — sans création automatique de compte">
-                    <option value={initialProspect.id}>{initialProspect.facilityName} · Prospect · {initialProspect.phone}</option>
-                  </optgroup>}
-                  {assignedClients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.facilityName} ({c.facilityType || 'Clinique'}) - entreprise {c.companyPhone || c.phone}{c.loginPhone ? ` · connexion ${c.loginPhone}` : ''}
-                    </option>
-                  ))}
-                </select>
-                {initialProspect && selectedClientId === initialProspect.id && <p className="mt-1.5 rounded-lg bg-blue-50 px-2.5 py-2 text-[10px] leading-relaxed text-blue-900">La proforma sera rattachée à cette prospection. La structure ne devient pas automatiquement cliente et aucun compte de connexion n’est créé.</p>}
+                <p className="mb-2 text-[10px] font-black uppercase tracking-wide text-emerald-800">1. Destinataire → 2. Articles → 3. Vérification</p>
+                <span className="mb-2 block font-bold text-slate-700">À qui préparez-vous cette proforma ?</span>
+                <div className="mb-3 grid grid-cols-2 gap-2" role="group" aria-label="Type de destinataire de la proforma">
+                  <button type="button" aria-pressed={recipientType === 'client'} onClick={() => { setRecipientType('client'); setSelectedClientId(''); }} className={`min-h-11 rounded-xl border px-3 text-xs font-extrabold ${recipientType === 'client' ? 'border-emerald-800 bg-emerald-800 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>Client référencé</button>
+                  <button type="button" aria-pressed={recipientType === 'prospect'} onClick={() => { setRecipientType('prospect'); setSelectedClientId(''); }} className={`min-h-11 rounded-xl border px-3 text-xs font-extrabold ${recipientType === 'prospect' ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>Prospect</button>
+                </div>
+                {recipientType === 'client' ? <>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">Client déjà enregistré dans le répertoire</label>
+                  <select required value={selectedClientId} onChange={event => setSelectedClientId(event.target.value)} className="w-full rounded-xl border border-slate-300 p-2.5 text-sm font-bold">
+                    <option value="">Choisir un client…</option>
+                    {assignedClients.map(client => <option key={client.id} value={client.id}>{client.facilityName} · {client.facilityType || 'Établissement'} · {client.companyPhone || client.phone}</option>)}
+                  </select>
+                </> : <>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">Prospect à qui adresser la proforma</label>
+                  <select required value={selectedClientId} onChange={event => setSelectedClientId(event.target.value)} className="w-full rounded-xl border border-blue-200 bg-blue-50/40 p-2.5 text-sm font-bold">
+                    <option value="">Choisir un prospect…</option>
+                    {selectableProspects.map(prospect => <option key={prospect.id} value={prospect.id}>{prospect.facilityName} · {prospect.contactName} · {prospect.phone}</option>)}
+                  </select>
+                  <p className="mt-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2.5 text-[11px] leading-relaxed text-blue-950">Une proforma pour un prospect ne le transforme pas en client. Il reste dans la rubrique Prospection jusqu’à ce que vous choisissiez séparément <strong>Passer en client</strong> après son accord.</p>
+                  {prospectsLoading && <p className="mt-1.5 text-[10px] text-slate-500">Chargement des prospects…</p>}
+                  {!prospectsLoading && selectableProspects.length === 0 && <p className="mt-1.5 text-[10px] text-slate-500">Aucun prospect actif disponible pour ce compte.</p>}
+                </>}
               </div>
 
               <div>

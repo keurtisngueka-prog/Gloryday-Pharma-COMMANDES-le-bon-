@@ -414,7 +414,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
               <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex sm:flex-wrap sm:justify-end">
                 <a href={`tel:${selected.phone}`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-extrabold text-blue-900 hover:bg-blue-100"><Phone className="h-4 w-4" />Appeler</a>
                 <a href={prospectWhatsAppUrl(selected.phone, selected.facilityName)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100"><MessageCircle className="h-4 w-4" />WhatsApp</a>
-                {canCreateProspectQuote && onCreateQuote && <button type="button" disabled={selected.stage === 'non_interesse'} title={selected.stage === 'non_interesse' ? 'Réactivez la prospection avant de préparer une proforma.' : undefined} onClick={() => onCreateQuote(selected)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-extrabold text-amber-950 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />Créer une proforma</button>}
+                {canCreateProspectQuote && onCreateQuote && selected.stage !== 'client' && <button type="button" disabled={selected.stage === 'non_interesse'} title={selected.stage === 'non_interesse' ? 'Réactivez la prospection avant de préparer une proforma.' : undefined} onClick={() => onCreateQuote(selected)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-extrabold text-amber-950 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />Créer une proforma</button>}
                 <button type="button" onClick={() => setShowActivity(value => !value)} aria-expanded={showActivity} aria-controls="prospect-activity-form" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-3 text-xs font-extrabold text-white hover:bg-blue-800"><Plus className="h-4 w-4" />Noter un échange</button>
               </div>
             </div>
@@ -474,7 +474,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
                 </div>
                 {selected.stage !== 'client' || !selected.clientRecordId ? <div className="mt-4 border-t border-slate-200 pt-3">
                   {canConvertProspects
-                    ? <button type="button" disabled={saving || !(selected.stage === 'interesse' || selected.stage === 'client')} onClick={() => { setConversionConfirmed(false); setShowConversionConfirm(true); }} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 text-[11px] font-extrabold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-3.5 w-3.5" />{selected.stage === 'client' ? 'Rattacher la fiche client' : 'Créer la fiche client'}</button>
+                    ? <button type="button" disabled={saving || !(selected.stage === 'interesse' || selected.stage === 'client')} onClick={() => { setConversionConfirmed(false); setShowConversionConfirm(true); }} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 text-[11px] font-extrabold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-3.5 w-3.5" />{selected.stage === 'client' ? 'Rattacher la fiche client' : 'Passer en client'}</button>
                     : <p className="text-[10px] leading-relaxed text-slate-600">La création d’une fiche client est réservée aux personnes ayant la permission « gérer les clients ».</p>}
                   <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">Disponible après confirmation du besoin. Le responsable doit aussi confirmer l’accord commercial dans l’étape suivante.</p>
                 </div> : <p className="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-[10px] font-semibold text-emerald-900">Fiche client liée · {selected.clientRecordId}</p>}
@@ -499,8 +499,8 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
       </div>
       {showConversionConfirm && selected && <div className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/55 p-3 sm:p-6" role="presentation">
         <section role="dialog" aria-modal="true" aria-labelledby="prospect-convert-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl">
-          <h2 id="prospect-convert-title" className="text-lg font-extrabold text-slate-950">Créer la fiche client ?</h2>
-          <p className="mt-1 text-sm text-slate-600">Vérifiez les coordonnées avant de transformer cette piste en fiche de l’annuaire.</p>
+          <h2 id="prospect-convert-title" className="text-lg font-extrabold text-slate-950">Confirmer le passage en client ?</h2>
+          <p className="mt-1 text-sm text-slate-600">Cette action rattache la structure au répertoire Clients. Elle est séparée de la création d’une proforma.</p>
           <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-xs">
             <div><dt className="text-slate-500">Structure</dt><dd className="mt-0.5 font-bold text-slate-900">{selected.facilityName}</dd></div>
             <div><dt className="text-slate-500">Contact</dt><dd className="mt-0.5 font-bold text-slate-900">{selected.contactName}</dd></div>
@@ -511,7 +511,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
           <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 p-3 text-xs leading-relaxed text-slate-800"><input type="checkbox" checked={conversionConfirmed} onChange={event => setConversionConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 accent-blue-700" /><span>Je confirme que la structure a accepté la relation commerciale ou a validé une première commande/proforma. Un simple contact ou intérêt ne suffit pas.</span></label>
           <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button type="button" onClick={() => { setShowConversionConfirm(false); setConversionConfirmed(false); }} className="min-h-10 rounded-xl border border-slate-300 px-4 text-xs font-bold text-slate-700">Vérifier encore</button>
-            <button type="button" onClick={() => void convertSelected()} disabled={saving || !conversionConfirmed} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-xs font-bold text-white disabled:opacity-60">{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}{saving ? 'Création…' : 'Créer et relier la fiche'}</button>
+            <button type="button" onClick={() => void convertSelected()} disabled={saving || !conversionConfirmed} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-xs font-bold text-white disabled:opacity-60">{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}{saving ? 'Conversion…' : 'Passer en client et lier la fiche'}</button>
           </div>
         </section>
       </div>}
