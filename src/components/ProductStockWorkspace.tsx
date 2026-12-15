@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Edit3, Image as ImageIcon, Plus, SearchCheck, Truck } from 'lucide-react';
+import { ArrowLeft, Edit3, Image as ImageIcon, Plus, SearchCheck, Trash2, Truck, X } from 'lucide-react';
 import type { Product } from '../types';
 import { getProductBrand } from '../utils/productBrandMetadata';
 import { formatProductReference } from '../utils/productDisplay';
@@ -8,6 +8,7 @@ import { ProductImage, hasKnownProductBrand } from './ProductImage';
 interface ProductStockWorkspaceProps {
   products: Product[];
   canManageCatalog: boolean;
+  canDeleteProduct: boolean;
   canAdjustStock: boolean;
   canReceiveStock: boolean;
   canViewStock: boolean;
@@ -22,6 +23,7 @@ interface ProductStockWorkspaceProps {
   onReceiveStock: (product: Product) => void;
   onToggleStock: (productId: string, status: Product['status']) => void;
   onEditProduct: (product: Product) => void;
+  onDeleteProduct: (productId: string) => Promise<void>;
 }
 
 const money = (amount: number) => `${Math.max(0, Number(amount) || 0).toLocaleString('fr-FR')} FCFA`;
@@ -49,6 +51,7 @@ const productDisplayName = (product: Product) => product.name?.trim() || 'Nom du
 export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
   products,
   canManageCatalog,
+  canDeleteProduct,
   canAdjustStock,
   canReceiveStock,
   canViewStock,
@@ -63,9 +66,13 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
   onReceiveStock,
   onToggleStock,
   onEditProduct,
+  onDeleteProduct,
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [deletePendingProduct, setDeletePendingProduct] = useState<Product | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [filter, setFilter] = useState<ProductFilter>('all');
   const filteredProducts = useMemo(() => products.filter(product => productMatchesFilter(product, filter)), [products, filter]);
   const selected = filteredProducts.find(product => product.id === selectedId) || filteredProducts[0] || null;
@@ -76,6 +83,22 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
     { id: 'quote', label: `Sur devis · ${products.filter(product => productMatchesFilter(product, 'quote')).length}` },
     { id: 'promotion', label: `En promotion · ${products.filter(product => productMatchesFilter(product, 'promotion')).length}` },
   ];
+
+  const confirmProductDelete = async () => {
+    if (!deletePendingProduct || deletingProduct) return;
+    setDeletingProduct(true);
+    setDeleteError('');
+    try {
+      await onDeleteProduct(deletePendingProduct.id);
+      setSelectedId(null);
+      setMobileDetailOpen(false);
+      setDeletePendingProduct(null);
+    } catch (cause) {
+      setDeleteError(cause instanceof Error ? cause.message : 'Le produit n’a pas pu être supprimé.');
+    } finally {
+      setDeletingProduct(false);
+    }
+  };
 
   return (
     <div className="grid min-h-[34rem] grid-cols-1 xl:grid-cols-[minmax(0,1.45fr)_minmax(19rem,0.9fr)]">
@@ -169,6 +192,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
 
               <div className="flex flex-col gap-2 border-y border-slate-200 py-3 sm:flex-row sm:flex-wrap">
                 {canManageCatalog && <button type="button" onClick={() => onEditProduct(selected)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-emerald-800 px-3 text-xs font-bold text-white hover:bg-emerald-900"><Edit3 className="h-4 w-4" />Modifier la fiche</button>}
+                {canDeleteProduct && <button type="button" onClick={() => { setDeleteError(''); setDeletePendingProduct(selected); }} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100"><Trash2 className="h-4 w-4" />Supprimer le produit</button>}
                 {canReceiveStock && <div className="flex flex-col items-start gap-1.5 sm:items-end"><button type="button" onClick={() => onReceiveStock(selected)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-900"><Plus className="h-4 w-4" />Réceptionner pour le stock général</button><span className="max-w-xs text-[10px] leading-relaxed text-slate-500">Pour l’affecter à une commande précise, ouvrez sa ligne de produit manquante et utilisez « Saisir la réception pour cette commande ».</span></div>}
                 {canAdjustStock && <button type="button" onClick={() => onToggleStock(selected.id, selected.status)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700"><Truck className="h-4 w-4" />{selected.status === 'disponible' ? 'Suspendre la disponibilité' : 'Rendre disponible'}</button>}
               </div>
@@ -232,6 +256,14 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
           );
         })()}
       </aside>
+      {deletePendingProduct && <div className="fixed inset-0 z-[150] grid place-items-center bg-slate-950/55 p-4" role="presentation">
+        <section role="alertdialog" aria-modal="true" aria-labelledby="delete-product-title" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+          <div className="flex items-start justify-between gap-3"><div><h2 id="delete-product-title" className="text-base font-extrabold text-slate-950">Supprimer ce produit du catalogue ?</h2><p className="mt-1 text-sm font-semibold text-slate-800">{deletePendingProduct.name}</p></div><button type="button" disabled={deletingProduct} onClick={() => setDeletePendingProduct(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50" aria-label="Fermer"><X className="h-4 w-4" /></button></div>
+          <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">Le produit ne sera plus proposé dans le catalogue ni dans les nouvelles commandes. Les documents historiques déjà créés conservent leur copie du nom et du prix.</p>
+          {deleteError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{deleteError}</p>}
+          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" disabled={deletingProduct} onClick={() => setDeletePendingProduct(null)} className="min-h-10 rounded-xl border border-slate-300 px-4 text-xs font-bold text-slate-700 disabled:opacity-50">Garder le produit</button><button type="button" disabled={deletingProduct} onClick={() => void confirmProductDelete()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 text-xs font-bold text-white disabled:opacity-60"><Trash2 className="h-4 w-4" />{deletingProduct ? 'Suppression…' : 'Confirmer la suppression'}</button></div>
+        </section>
+      </div>}
     </div>
   );
 };

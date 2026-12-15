@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, CalendarClock, Camera, Check, ChevronRight, Clock3, MapPin, MessageCircle, Phone, Plus, RefreshCw, Search, Send, Users, X } from 'lucide-react';
 import type { ProspectActivity, ProspectContactChannel, ProspectSource, ProspectStage, SalesProspect, User } from '../types';
 import { api } from '../api';
@@ -112,11 +112,29 @@ function SuggestedTextField({
   );
 }
 
-interface ProspectingModuleProps { currentUser: User }
+interface ProspectingModuleProps {
+  currentUser: User;
+  onCreateQuote?: (prospect: SalesProspect) => void;
+}
 
-export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUser }) => {
+const prospectWhatsAppUrl = (phone: string, facilityName: string) => {
+  const digits = phone.replace(/\D/g, '');
+  const internationalNumber = digits.startsWith('0') ? `241${digits.slice(1)}` : digits;
+  const message = `Bonjour, je vous contacte de Gloryday Pharma au sujet de ${facilityName}.`;
+  return `https://wa.me/${internationalNumber}?text=${encodeURIComponent(message)}`;
+};
+
+const PROSPECT_STEPS = [
+  { id: 'a_contacter', label: 'À contacter' },
+  { id: 'contacte', label: 'Échange réalisé' },
+  { id: 'interesse', label: 'Besoin confirmé' },
+  { id: 'client', label: 'Client' },
+] as const;
+
+export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUser, onCreateQuote }) => {
   const [prospects, setProspects] = useState<SalesProspect[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<'all' | ProspectStage>('all');
   const [ownerFilter, setOwnerFilter] = useState('all');
@@ -141,6 +159,8 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   const [activityDraft, setActivityDraft] = useState({
     channel: 'visite' as ProspectContactChannel, contactPerson: '', outcome: '', note: '', nextContactAt: '', nextAction: '',
   });
+  const activityFormRef = useRef<HTMLFormElement | null>(null);
+  const activityOutcomeRef = useRef<HTMLInputElement | null>(null);
 
   const refresh = async (keepId = selectedId) => {
     setLoading(true);
@@ -158,6 +178,15 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
 
   useEffect(() => { void refresh(null); }, []);
 
+  useEffect(() => {
+    if (!showActivity || !selectedId) return;
+    const frame = window.requestAnimationFrame(() => {
+      activityFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      activityOutcomeRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [showActivity, selectedId]);
+
   const visibleProspects = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('fr');
     return prospects.filter(prospect => {
@@ -174,7 +203,8 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   }, [prospects, search, stageFilter, ownerFilter]);
   const selected = prospects.find(prospect => prospect.id === selectedId) || null;
   const today = gabonToday();
-  const canConvertProspects = currentUser.role === 'Super-Admin' || Boolean(currentUser.permissions?.includes('clients_manage'));
+  const canConvertProspects = ['Super-Admin', 'Admin simple', 'Commercial'].includes(currentUser.role) || Boolean(currentUser.permissions?.includes('clients_manage'));
+  const canCreateProspectQuote = ['Super-Admin', 'Admin simple', 'Commercial'].includes(currentUser.role) || Boolean(currentUser.permissions?.includes('quotes_manage'));
   const neighborhoodSuggestions = useMemo(() => {
     const fromLocality = getGabonLocality(draft.city)?.neighborhoods || [];
     const fromLibreville = ALL_LIBREVILLE_NEIGHBORHOODS
@@ -357,7 +387,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
       </form>}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(300px,0.85fr)_minmax(0,1.5fr)]">
-        <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section className={`${mobileDetailOpen ? 'hidden' : 'block'} min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:block`}>
           <div className="space-y-3 border-b border-slate-100 p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-extrabold text-slate-900">Carnet partagé <span className="font-semibold text-slate-500">({visibleProspects.length})</span></h2><button type="button" onClick={() => void refresh()} aria-label="Actualiser" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button></div>
             <div className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Rechercher une structure, un contact…" className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-xs focus:border-blue-400 focus:bg-white focus:outline-none" /></div>
@@ -366,7 +396,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
           </div>
           {loading && prospects.length === 0 ? <div className="p-8 text-center text-xs text-slate-500">Chargement du carnet…</div> : visibleProspects.length === 0 ? <div className="p-8 text-center"><Users className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-2 text-sm font-bold text-slate-800">Aucune structure dans cette sélection</p><p className="mt-1 text-xs text-slate-500">Ajoutez une première pharmacie, clinique ou laboratoire.</p></div> : <ul className="divide-y divide-slate-100">{visibleProspects.map(prospect => {
             const due = Boolean(prospect.nextContactAt && prospect.nextContactAt <= today && prospect.stage !== 'client' && prospect.stage !== 'non_interesse');
-            return <li key={prospect.id}><button type="button" onClick={() => setSelectedId(prospect.id)} className={`w-full px-3.5 py-3 text-left transition hover:bg-slate-50 sm:px-4 ${selectedId === prospect.id ? 'bg-blue-50/70' : ''}`}>
+            return <li key={prospect.id}><button type="button" onClick={() => { setSelectedId(prospect.id); setMobileDetailOpen(true); }} className={`w-full px-3.5 py-3 text-left transition hover:bg-slate-50 sm:px-4 ${selectedId === prospect.id ? 'bg-blue-50/70' : ''}`}>
               <span className="flex min-w-0 items-start justify-between gap-2"><span className="min-w-0"><strong className="block truncate text-sm text-slate-900">{prospect.facilityName}</strong><span className="mt-0.5 block truncate text-[11px] text-slate-600">{prospect.contactName}{prospect.contactRole ? ` · ${prospect.contactRole}` : ''}</span></span><ChevronRight className="mt-1 h-4 w-4 shrink-0 text-slate-400" /></span>
               <span className="mt-2 flex flex-wrap items-center gap-1.5"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${STAGE_STYLES[prospect.stage]}`}>{STAGE_LABELS[prospect.stage]}</span>{due && <span className="rounded-full bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-800">Relance à faire</span>}<span className="text-[10px] text-slate-500">{[prospect.neighborhood, prospect.city].filter(Boolean).join(', ') || prospect.phone}</span></span>
               <span className="mt-1.5 flex min-w-0 items-center gap-1 text-[10px] text-slate-500"><Clock3 className="h-3 w-3 shrink-0" /><span className="min-w-0 truncate">{prospect.nextContactAt ? `${prospect.nextAction || 'Action à préciser'} · ${formatDate(prospect.nextContactAt)}` : 'Aucune action planifiée'}</span><span className="ml-auto shrink-0">{prospect.ownerName}</span></span>
@@ -374,20 +404,45 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
           })}</ul>}
         </section>
 
-        <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <section className={`${mobileDetailOpen ? 'block' : 'hidden'} min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 xl:block`}>
           {!selected ? <div className="flex min-h-64 flex-col items-center justify-center text-center"><Activity className="h-10 w-10 text-slate-300" /><h2 className="mt-3 text-base font-bold text-slate-800">Le suivi d’un établissement apparaît ici</h2><p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">Sélectionnez une fiche pour consulter les contacts, les comptes rendus et les prochaines relances.</p></div> : <>
             <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-extrabold text-slate-950">{selected.facilityName}</h2><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${STAGE_STYLES[selected.stage]}`}>{STAGE_LABELS[selected.stage]}</span></div><p className="mt-1 text-xs text-slate-500">{selected.facilityType || 'Type à préciser'} · Fiche créée par {selected.ownerName}</p></div>
-              <button type="button" onClick={() => setShowActivity(value => !value)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-700 px-3.5 text-xs font-extrabold text-white hover:bg-blue-800"><Plus className="h-4 w-4" />Noter un échange</button>
+              <div className="flex min-w-0 items-start gap-2">
+                <button type="button" onClick={() => setMobileDetailOpen(false)} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-700 xl:hidden"><ChevronRight className="h-4 w-4 rotate-180" />Prospects</button>
+                <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="break-words text-lg font-extrabold text-slate-950">{selected.facilityName}</h2><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${STAGE_STYLES[selected.stage]}`}>{STAGE_LABELS[selected.stage]}</span></div><p className="mt-1 text-xs text-slate-500">{selected.facilityType || 'Type à préciser'} · Fiche créée par {selected.ownerName}</p></div>
+              </div>
+              <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex sm:flex-wrap sm:justify-end">
+                <a href={`tel:${selected.phone}`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-extrabold text-blue-900 hover:bg-blue-100"><Phone className="h-4 w-4" />Appeler</a>
+                <a href={prospectWhatsAppUrl(selected.phone, selected.facilityName)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100"><MessageCircle className="h-4 w-4" />WhatsApp</a>
+                {canCreateProspectQuote && onCreateQuote && <button type="button" disabled={selected.stage === 'non_interesse'} title={selected.stage === 'non_interesse' ? 'Réactivez la prospection avant de préparer une proforma.' : undefined} onClick={() => onCreateQuote(selected)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-extrabold text-amber-950 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />Créer une proforma</button>}
+                <button type="button" onClick={() => setShowActivity(value => !value)} aria-expanded={showActivity} aria-controls="prospect-activity-form" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-3 text-xs font-extrabold text-white hover:bg-blue-800"><Plus className="h-4 w-4" />Noter un échange</button>
+              </div>
             </div>
+
+            <section className="mt-4 rounded-xl border border-blue-100 bg-blue-50/50 p-3.5 sm:p-4" aria-label="Avancement de la prospection">
+              <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-extrabold uppercase tracking-wider text-blue-800">Avancement du dossier</p><p className="mt-1 text-xs text-slate-600">Chaque étape s’appuie sur un échange ou un accord enregistré.</p></div><span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-extrabold text-slate-700">{selected.activities.length} échange{selected.activities.length === 1 ? '' : 's'} noté{selected.activities.length === 1 ? '' : 's'}</span></div>
+              {selected.stage === 'non_interesse' ? <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700">Dossier classé sans suite.</p> : <>
+                <ol className="mt-4 grid grid-cols-4 gap-1.5 sm:gap-2">
+                  {PROSPECT_STEPS.map((step, index) => {
+                    const currentIndex = selected.stage === 'client' ? 3 : selected.stage === 'interesse' ? 2 : selected.stage === 'contacte' || selected.stage === 'a_relancer' ? 1 : 0;
+                    const done = index <= currentIndex;
+                    return <li key={step.id} className="min-w-0 text-center">
+                      <span className={`mx-auto grid h-7 w-7 place-items-center rounded-full text-[10px] font-black ${done ? 'bg-blue-700 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-200'}`}>{index < currentIndex ? <Check className="h-3.5 w-3.5" /> : index + 1}</span>
+                      <span className={`mt-1.5 block text-[9px] font-bold leading-tight sm:text-[10px] ${done ? 'text-blue-900' : 'text-slate-500'}`}>{step.label}</span>
+                    </li>;
+                  })}
+                </ol>
+                {selected.nextContactAt ? <div className={`mt-3 flex items-start gap-2 rounded-lg px-3 py-2 ${selected.nextContactAt <= today ? 'bg-rose-100 text-rose-950' : 'bg-white text-slate-800'}`}><CalendarClock className="mt-0.5 h-4 w-4 shrink-0" /><p className="text-xs"><strong>{selected.nextContactAt <= today ? 'Relance à faire' : 'Prochaine relance'} · {formatDate(selected.nextContactAt)}</strong><span className="mt-0.5 block">{selected.nextAction || 'Action à préciser'}</span></p></div> : <p className="mt-3 rounded-lg bg-white px-3 py-2 text-xs text-slate-600">Aucune relance planifiée. Notez un échange pour enregistrer la prochaine action et sa date.</p>}
+              </>}
+            </section>
 
             <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(190px,0.7fr)]">
               <div className="space-y-3">
                 <div className="rounded-xl border border-slate-200 p-3.5">
                   <h3 className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Contact et adresse</h3>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <div className="min-w-0"><span className="block text-[10px] text-slate-500">Contact responsable</span><strong className="text-xs text-slate-900">{selected.contactName}{selected.contactRole ? ` · ${selected.contactRole}` : ''}</strong></div>
-                    <div><span className="block text-[10px] text-slate-500">Téléphones de la structure</span><a href={`tel:${selected.phone}`} className="inline-flex items-center gap-1 text-xs font-bold text-blue-800"><Phone className="h-3 w-3" />{selected.phone}</a>{selected.secondaryPhone && <><span className="mx-1 text-xs text-slate-400">|</span><a href={`tel:${selected.secondaryPhone}`} className="text-xs font-semibold text-blue-800">{selected.secondaryPhone}</a></>}</div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div className="min-w-0 rounded-lg bg-slate-50 p-3"><span className="block text-[10px] font-semibold text-slate-500">Contact responsable</span><strong className="mt-0.5 block break-words text-sm text-slate-900">{selected.contactName}</strong>{selected.contactRole && <span className="mt-0.5 block text-xs text-slate-600">{selected.contactRole}</span>}</div>
+                    {[{ label: 'Téléphone principal', phone: selected.phone }, ...(selected.secondaryPhone ? [{ label: 'Deuxième numéro', phone: selected.secondaryPhone }] : [])].map(item => <div key={`${item.label}-${item.phone}`} className="min-w-0 rounded-lg border border-slate-200 p-3"><span className="block text-[10px] font-semibold text-slate-500">{item.label}</span><strong className="mt-0.5 block break-all text-sm tabular-nums text-slate-950">{item.phone}</strong><div className="mt-2 grid grid-cols-2 gap-2"><a href={`tel:${item.phone}`} aria-label={`Appeler ${item.phone}`} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-2 text-[11px] font-extrabold text-white hover:bg-blue-800"><Phone className="h-3.5 w-3.5" />Appeler</a><a href={prospectWhatsAppUrl(item.phone, selected.facilityName)} target="_blank" rel="noreferrer" aria-label={`Écrire sur WhatsApp à ${item.phone}`} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-2 text-[11px] font-extrabold text-white hover:bg-emerald-800"><MessageCircle className="h-3.5 w-3.5" />WhatsApp</a></div></div>)}
                     <div className="sm:col-span-2"><span className="block text-[10px] text-slate-500">Lieu</span><strong className="text-xs text-slate-900">{[selected.address, selected.neighborhood, selected.city].filter(Boolean).join(', ') || 'Adresse à compléter'}</strong></div>
                   </div>
                 </div>
@@ -423,14 +478,13 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
                     : <p className="text-[10px] leading-relaxed text-slate-600">La création d’une fiche client est réservée aux personnes ayant la permission « gérer les clients ».</p>}
                   <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">Disponible après confirmation du besoin. Le responsable doit aussi confirmer l’accord commercial dans l’étape suivante.</p>
                 </div> : <p className="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-[10px] font-semibold text-emerald-900">Fiche client liée · {selected.clientRecordId}</p>}
-                <a href={`https://wa.me/${selected.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[11px] font-bold text-slate-700 hover:bg-slate-100"><MessageCircle className="h-3.5 w-3.5" />Ouvrir WhatsApp</a>
-                <p className="mt-2 text-[10px] leading-relaxed text-slate-500">WhatsApp s’ouvre sans envoi automatique. L’établissement ne voit pas ce carnet interne.</p>
+                <p className="mt-2 text-[10px] leading-relaxed text-slate-500">Les liens ouvrent l’application Téléphone ou WhatsApp avec le numéro choisi. Le message reste à vérifier et à envoyer par le commercial.</p>
               </div>
             </div>
 
-            {showActivity && <form onSubmit={recordActivity} className="mt-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 sm:p-4">
+            {showActivity && <form ref={activityFormRef} id="prospect-activity-form" onSubmit={recordActivity} className="mt-4 scroll-mt-24 space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 sm:p-4">
               <div className="flex items-center justify-between gap-2"><div><h3 className="text-sm font-extrabold text-slate-900">Compte rendu de contact</h3><p className="mt-0.5 text-[10px] text-slate-500">Notez ce qui a été dit et quand reprendre contact.</p></div><button type="button" onClick={() => setShowActivity(false)} className="rounded-lg p-1.5 text-slate-500 hover:bg-white" aria-label="Fermer"><X className="h-4 w-4" /></button></div>
-              <div className="grid gap-3 sm:grid-cols-2"><label className="text-[10px] font-bold text-slate-700">Canal<select value={activityDraft.channel} onChange={event => setActivityDraft(previous => ({ ...previous, channel: event.target.value as ProspectContactChannel }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs">{Object.entries(CHANNEL_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="text-[10px] font-bold text-slate-700">Personne rencontrée<input maxLength={120} value={activityDraft.contactPerson} onChange={event => setActivityDraft(previous => ({ ...previous, contactPerson: event.target.value }))} placeholder={selected.contactName} className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700 sm:col-span-2">Résultat *<input required maxLength={180} value={activityDraft.outcome} onChange={event => setActivityDraft(previous => ({ ...previous, outcome: event.target.value }))} placeholder="Demande de catalogue, rendez-vous fixé, absent…" className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700 sm:col-span-2">Compte rendu<textarea maxLength={2000} rows={3} value={activityDraft.note} onChange={event => setActivityDraft(previous => ({ ...previous, note: event.target.value }))} placeholder="Produits recherchés, besoin, objection, engagement…" className="mt-1 block w-full resize-y rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-bold text-slate-700">Relancer le<input type="date" min={today} value={activityDraft.nextContactAt} onChange={event => setActivityDraft(previous => ({ ...previous, nextContactAt: event.target.value }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" /></label><div className="flex flex-wrap items-end gap-2"><label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"><Camera className="h-3.5 w-3.5" />{photo ? photo.name : 'Ajouter une photo'}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={event => { selectSitePhoto(event.target.files?.[0]); event.currentTarget.value = ''; }} /></label>{coordinates && <span className="text-[10px] text-slate-600">GPS prêt</span>}<button type="button" disabled={locationBusy} onClick={captureLocation} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[10px] font-bold text-slate-700 disabled:opacity-50"><MapPin className="h-3.5 w-3.5" />{locationBusy ? 'Localisation…' : coordinates ? 'Reprendre le GPS' : 'Ajouter le GPS'}</button></div></div>
+              <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold text-slate-700">Canal<select value={activityDraft.channel} onChange={event => setActivityDraft(previous => ({ ...previous, channel: event.target.value as ProspectContactChannel }))} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm">{Object.entries(CHANNEL_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="text-xs font-bold text-slate-700">Personne rencontrée<input maxLength={120} value={activityDraft.contactPerson} onChange={event => setActivityDraft(previous => ({ ...previous, contactPerson: event.target.value }))} placeholder={selected.contactName} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm" /></label><label className="text-xs font-bold text-slate-700 sm:col-span-2">Résultat *<input ref={activityOutcomeRef} required maxLength={180} value={activityDraft.outcome} onChange={event => setActivityDraft(previous => ({ ...previous, outcome: event.target.value }))} placeholder="Demande de catalogue, rendez-vous fixé, absent…" className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm" /></label><label className="text-xs font-bold text-slate-700 sm:col-span-2">Compte rendu<textarea maxLength={2000} rows={3} value={activityDraft.note} onChange={event => setActivityDraft(previous => ({ ...previous, note: event.target.value }))} placeholder="Produits recherchés, besoin, objection, engagement…" className="mt-1 block w-full resize-y rounded-lg border border-slate-300 px-3 py-2.5 text-sm" /></label><label className="text-xs font-bold text-slate-700">Relancer le<input type="date" min={today} value={activityDraft.nextContactAt} onChange={event => setActivityDraft(previous => ({ ...previous, nextContactAt: event.target.value }))} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm" /></label><div className="flex flex-wrap items-end gap-2"><label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"><Camera className="h-4 w-4" />{photo ? photo.name : 'Ajouter une photo'}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={event => { selectSitePhoto(event.target.files?.[0]); event.currentTarget.value = ''; }} /></label>{coordinates && <span className="text-xs text-slate-600">GPS prêt</span>}<button type="button" disabled={locationBusy} onClick={captureLocation} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 disabled:opacity-50"><MapPin className="h-4 w-4" />{locationBusy ? 'Localisation…' : coordinates ? 'Reprendre le GPS' : 'Ajouter le GPS'}</button></div></div>
               {activityDraft.nextContactAt && <SuggestedTextField label="Action à effectuer à cette date *" value={activityDraft.nextAction} options={NEXT_ACTION_SUGGESTIONS} onChange={value => setActivityDraft(previous => ({ ...previous, nextAction: value }))} customPlaceholder="Écrivez l’action à réaliser" required help="Une notification sera envoyée au responsable à la date prévue." />}
               {photoError && <p role="alert" className="text-[10px] font-semibold text-rose-700">{photoError}</p>}
               {locationMessage && <p role="status" className="text-[10px] text-slate-600">{locationMessage}</p>}

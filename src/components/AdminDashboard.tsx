@@ -38,7 +38,7 @@ import {
   FileSpreadsheet,
   Upload
 } from 'lucide-react';
-import { Order, OrderStatus, AdminStats, Pack, Product, User, AppRole, DeliveryStage, AppNotification, VolumeDiscountSettings, StaffPermission, PaymentTerms, ClientAccountStatus, ClientRecord, CommercialQuote, MobilePaymentVerificationDecision } from '../types';
+import { Order, OrderStatus, AdminStats, Pack, Product, User, AppRole, DeliveryStage, AppNotification, VolumeDiscountSettings, StaffPermission, PaymentTerms, ClientAccountStatus, ClientRecord, CommercialQuote, MobilePaymentVerificationDecision, SalesProspect } from '../types';
 import { api } from '../api';
 import { getActiveVolumeDiscountSettings, setActiveVolumeDiscountSettings } from '../utils/volumeDiscount';
 import { isProductPromoted } from '../utils/productPromotions';
@@ -378,6 +378,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (defaultSubTab !== resolvedDefaultSubTab) onActiveSectionChange?.(resolvedDefaultSubTab);
   }, [activeTab, defaultSubTab, resolvedDefaultSubTab, permissionsSignature, currentUser.role]);
   const [focusedMessageConversationId, setFocusedMessageConversationId] = useState<string | undefined>();
+  const [quoteProspect, setQuoteProspect] = useState<SalesProspect | null>(null);
   const selectAdminTab = (tab: AdminSubTab) => {
     setActiveTab(tab);
     setMobileNavigationOpen(false);
@@ -2266,6 +2267,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <ProductStockWorkspace
               products={displayedProducts}
               canManageCatalog={canManageCatalog}
+              canDeleteProduct={hasPerm('catalog_manage')}
               canAdjustStock={canAdjustStock}
               canReceiveStock={canReceiveStock}
               canViewStock={canViewStock}
@@ -2280,6 +2282,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onReceiveStock={(product) => { setReceivingStockOrder(null); setReceivingStockProduct(product); }}
               onToggleStock={(productId, status) => { void onToggleProductStock(productId, status); }}
               onEditProduct={(product) => { setEditingProduct(product); setIsProductModalOpen(true); }}
+              onDeleteProduct={onDeleteProduct}
             />
           </div>
         </div>
@@ -2394,13 +2397,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             products={products}
             currentCommercial={currentUser}
             onRefreshQuotes={onRefreshQuotes}
+            initialProspect={quoteProspect}
+            onInitialProspectConsumed={() => setQuoteProspect(null)}
           />
         </React.Suspense>
       )}
 
       {activeTab === 'prospecting' && canUseProspecting && (
         <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Chargement de la prospection…</div>}>
-          <ProspectingModule currentUser={currentUser} />
+          <ProspectingModule
+            currentUser={currentUser}
+            onCreateQuote={canViewQuotes ? (prospect) => {
+              setQuoteProspect(prospect);
+              selectAdminTab('quotes');
+            } : undefined}
+          />
         </React.Suspense>
       )}
 

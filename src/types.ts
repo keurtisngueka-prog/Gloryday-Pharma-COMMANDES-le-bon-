@@ -794,6 +794,8 @@ export interface CommercialQuote {
   commercialName: string;
   customerId: string;
   clientRecordId?: string;
+  /** Present when the quote was prepared for a prospect before conversion to a client. */
+  prospectId?: string;
   customer: CustomerInfo;
   items: OrderItem[];
   subtotal: number;

@@ -3917,13 +3917,17 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
   app.post('/api/prospects/:id/convert', asyncHandler(async (req, res) => {
     const user = (req as AuthenticatedRequest).authenticatedUser!;
-    if (user.role !== 'Super-Admin' && !user.permissions?.includes('clients_manage')) {
+    if (!['Super-Admin', 'Admin simple', 'Commercial'].includes(user.role) && !user.permissions?.includes('clients_manage')) {
       res.status(403).json({ error: 'La conversion en fiche client nécessite la permission de gérer les clients.' });
       return;
     }
     const prospect = (store.prospects || []).find((item) => item.id === req.params.id);
     if (!prospect) {
       res.status(404).json({ error: 'La fiche de prospection est introuvable.' });
+      return;
+    }
+    if (user.role === 'Commercial' && prospect.ownerId !== user.id) {
+      res.status(403).json({ error: 'Un commercial ne peut convertir que les structures de son propre portefeuille.' });
       return;
     }
     if (prospect.stage === 'non_interesse') {
@@ -4603,13 +4607,26 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const quoteData = req.body || {};
     const user = (req as AuthenticatedRequest).authenticatedUser!;
     const requestedCustomerId = typeof quoteData.customerId === 'string' ? quoteData.customerId.trim().slice(0, 120) : '';
+    const requestedProspectId = typeof quoteData.prospectId === 'string' ? quoteData.prospectId.trim().slice(0, 120) : '';
+    const quoteProspect = requestedProspectId
+      ? (store.prospects || []).find((prospect) => prospect.id === requestedProspectId)
+      : undefined;
     const clientRecord = (store.clientRecords || []).find((record) => record.id === requestedCustomerId)
       || (store.clientRecords || []).find((record) => record.linkedUserId === requestedCustomerId);
     const customerAccount = store.accounts.find((account) => account.user.id === requestedCustomerId)
       || (clientRecord?.linkedUserId ? store.accounts.find((account) => account.user.id === clientRecord.linkedUserId) : undefined);
-    if ((!customerAccount && !clientRecord) || (user.role === 'Commercial'
+    if (requestedProspectId && (!quoteProspect || requestedCustomerId !== requestedProspectId)) {
+      res.status(404).json({ error: 'La fiche de prospection liée à cette proforma est introuvable.' });
+      return;
+    }
+    if (quoteProspect?.stage === 'non_interesse') {
+      res.status(409).json({ error: 'Cette prospection est classée sans suite. Réactivez-la avant de créer une proforma.' });
+      return;
+    }
+    if ((!customerAccount && !clientRecord && !quoteProspect) || (user.role === 'Commercial'
       && customerAccount?.user.assignedToCommercialId !== user.id
-      && clientRecord?.assignedToCommercialId !== user.id)) {
+      && clientRecord?.assignedToCommercialId !== user.id
+      && quoteProspect?.ownerId !== user.id)) {
       res.status(403).json({ error: 'Ce client ne vous est pas attribué ou n’existe pas.' });
       return;
     }
@@ -4684,9 +4701,21 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       id: `quote-${randomUUID()}`,
       commercialId: user.id,
       commercialName: user.contactName || user.facilityName,
-      customerId: clientRecord?.id || clientUser!.id,
+      customerId: clientRecord?.id || clientUser?.id || quoteProspect!.id,
       ...(clientRecord ? { clientRecordId: clientRecord.id } : {}),
-      customer: clientRecord ? {
+      ...(quoteProspect ? { prospectId: quoteProspect.id } : {}),
+      customer: quoteProspect ? {
+        facilityName: quoteProspect.facilityName,
+        facilityType: quoteProspect.facilityType as FacilityType | undefined,
+        contactName: quoteProspect.contactName || 'Contact achats',
+        phone: quoteProspect.phone,
+        companyPhone: quoteProspect.phone,
+        secondaryPhone: quoteProspect.secondaryPhone,
+        deliveryAddress: [quoteProspect.address, quoteProspect.neighborhood, quoteProspect.city].filter(Boolean).join(', '),
+        city: quoteProspect.city,
+        deliveryMode: 'livraison',
+        paymentMethod: 'especes'
+      } : clientRecord ? {
         facilityName: clientRecord.facilityName,
         invoiceName: clientRecord.invoiceName,
         facilityType: clientRecord.facilityType,

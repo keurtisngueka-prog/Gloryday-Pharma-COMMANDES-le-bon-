@@ -124,7 +124,7 @@ export function normalizeStaffPermissions(input: unknown, fallbackRole: StaffRol
 export function getDefaultStaffPermissions(role: StaffRole): StaffPermission[] {
   switch (role) {
     case 'Admin simple':
-      return ['orders_view', 'orders_confirm', 'orders_cancel', 'orders_finance_view', 'payments_manage', 'clients_view', 'clients_manage', 'clients_credit_manage', 'messages_view', 'messages_send', 'logistics_view', 'logistics_manage', 'receivables_view', 'receivables_payments_manage', 'receivables_reminders_manage', 'stats_view'];
+      return ['orders_view', 'orders_confirm', 'orders_cancel', 'orders_finance_view', 'payments_manage', 'clients_view', 'clients_manage', 'clients_credit_manage', 'quotes_view', 'quotes_manage', 'messages_view', 'messages_send', 'logistics_view', 'logistics_manage', 'receivables_view', 'receivables_payments_manage', 'receivables_reminders_manage', 'stats_view'];
     case 'Commercial':
       return ['orders_view', 'orders_create_for_client', 'orders_confirm', 'orders_cancel', 'quotes_view', 'quotes_manage', 'clients_view', 'clients_manage', 'messages_view', 'messages_send', 'receivables_view', 'receivables_reminders_manage'];
     case 'Gestionnaire Catalogue':

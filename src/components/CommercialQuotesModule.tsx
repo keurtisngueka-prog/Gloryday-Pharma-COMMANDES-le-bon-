@@ -8,7 +8,7 @@ import {
   Briefcase,
   Search
 } from 'lucide-react';
-import { CommercialQuote, Product, User } from '../types';
+import { CommercialQuote, Product, SalesProspect, User } from '../types';
 import { api } from '../api';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 
@@ -18,6 +18,8 @@ interface CommercialQuotesModuleProps {
   products: Product[];
   currentCommercial: User;
   onRefreshQuotes: () => void;
+  initialProspect?: SalesProspect | null;
+  onInitialProspectConsumed?: () => void;
 }
 
 const createEmptyQuoteLine = () => ({
@@ -32,11 +34,13 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
   assignedClients,
   products,
   currentCommercial,
-  onRefreshQuotes
+  onRefreshQuotes,
+  initialProspect,
+  onInitialProspectConsumed,
 }) => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(true);
   const [mobileQuoteView, setMobileQuoteView] = useState<'portfolio' | 'create'>('portfolio');
-  const [selectedClientId, setSelectedClientId] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState(initialProspect?.id || '');
   const [selectedItems, setSelectedItems] = useState<{ productId: string; variantIndex: number; quantity: number; discountPercent: number }[]>([
     createEmptyQuoteLine()
   ]);
@@ -177,7 +181,19 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
       setError('Vérifiez chaque produit, conditionnement et quantité (1 à 10 000).');
       return;
     }
-    const client = assignedClients.find(c => c.id === selectedClientId) || assignedClients[0];
+    const client = assignedClients.find(c => c.id === selectedClientId) || (initialProspect?.id === selectedClientId ? {
+      id: initialProspect.id,
+      prospectId: initialProspect.id,
+      isProspect: true,
+      facilityName: initialProspect.facilityName,
+      facilityType: initialProspect.facilityType,
+      contactName: initialProspect.contactName,
+      companyPhone: initialProspect.phone,
+      phone: initialProspect.phone,
+      secondaryPhone: initialProspect.secondaryPhone,
+      city: initialProspect.city,
+      deliveryAddress: [initialProspect.address, initialProspect.neighborhood, initialProspect.city].filter(Boolean).join(', '),
+    } : undefined);
     if (!client) {
       setError('Client assigné introuvable');
       return;
@@ -206,6 +222,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
 
       const createdQuote = await api.createQuote({
         customerId: client.id,
+        ...(client.isProspect && initialProspect ? { prospectId: initialProspect.id } : {}),
         customer: {
           facilityName: client.facilityName,
           contactName: client.contactName || client.facilityName,
@@ -224,6 +241,10 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
       onRefreshQuotes();
       setIsCreateModalOpen(false);
       setMobileQuoteView('portfolio');
+      if (client.isProspect) {
+        setSelectedClientId('');
+        onInitialProspectConsumed?.();
+      }
     } catch (err: any) {
       setError(err.message || 'Erreur lors de la création du devis');
     } finally {
@@ -427,12 +448,16 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                   className="w-full p-2.5 rounded-xl border border-slate-300 font-bold"
                 >
                     <option value="">Sélectionner un client…</option>
+                  {initialProspect && <optgroup label="Prospection — sans création automatique de compte">
+                    <option value={initialProspect.id}>{initialProspect.facilityName} · Prospect · {initialProspect.phone}</option>
+                  </optgroup>}
                   {assignedClients.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.facilityName} ({c.facilityType || 'Clinique'}) - entreprise {c.companyPhone || c.phone}{c.loginPhone ? ` · connexion ${c.loginPhone}` : ''}
                     </option>
                   ))}
                 </select>
+                {initialProspect && selectedClientId === initialProspect.id && <p className="mt-1.5 rounded-lg bg-blue-50 px-2.5 py-2 text-[10px] leading-relaxed text-blue-900">La proforma sera rattachée à cette prospection. La structure ne devient pas automatiquement cliente et aucun compte de connexion n’est créé.</p>}
               </div>
 
               <div>
