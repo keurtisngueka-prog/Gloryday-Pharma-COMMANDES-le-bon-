@@ -123,6 +123,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [packagingNeedsReview, setPackagingNeedsReview] = useState(initialProduct?.packagingNeedsReview ?? true);
   const [status, setStatus] = useState<'disponible' | 'rupture'>(initialProduct?.status || 'disponible');
   const [imageUrl, setImageUrl] = useState(initialProduct?.image || '');
+  const [imageDirty, setImageDirty] = useState(false);
+  const [imageSourceDirty, setImageSourceDirty] = useState(false);
   const [imageSourceMode, setImageSourceMode] = useState<'gallery_camera' | 'url'>('gallery_camera');
   const [compressedSizeInfo, setCompressedSizeInfo] = useState<string | null>(null);
   const [isCompressingImage, setIsCompressingImage] = useState(false);
@@ -216,6 +218,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setPackagingNeedsReview(initialProduct?.packagingNeedsReview ?? true);
     setStatus(initialProduct?.status || 'disponible');
     setImageUrl(initialProduct?.image || '');
+    setImageDirty(false);
+    setImageSourceDirty(false);
     setCompressedSizeInfo(
       initialProduct?.image?.startsWith('data:image/')
         ? `Photo optimisée (${formatByteSize(estimateDataUrlBytes(initialProduct.image))})`
@@ -281,6 +285,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       const originalSize = formatByteSize(file.size);
       const { dataUrl, sizeBytes } = await compressAndResizeImageFile(file);
       setImageUrl(dataUrl);
+      setImageDirty(true);
       setCompressedSizeInfo(`Optimisée : ${formatByteSize(sizeBytes)} (original : ${originalSize})`);
     } catch (err: any) {
       setError(err?.message || 'Erreur lors du traitement de la photo.');
@@ -377,6 +382,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
     const sizeBytes = estimateDataUrlBytes(dataUrl);
     setImageUrl(dataUrl);
+    setImageDirty(true);
     setCompressedSizeInfo(`Photo capturée & compressée (${formatByteSize(sizeBytes)})`);
     stopCameraStream();
   };
@@ -440,7 +446,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
       // Send binary media directly to Supabase Storage. Only public URLs are
       // included in the product JSON, keeping Vercel API payloads small.
-      if (cleanImage.startsWith('data:image/')) {
+      if (imageDirty && cleanImage.startsWith('data:image/')) {
         const imageResponse = await fetch(cleanImage);
         if (!imageResponse.ok) throw new Error('Impossible de préparer la photo compressée.');
         const imageBlob = await imageResponse.blob();
@@ -460,7 +466,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         brand: brand.trim().slice(0, 80) || inferProductBrand(name.trim()),
         manufacturer: manufacturer.trim().slice(0, 160) || inferProductManufacturer(name.trim(), brand.trim()),
         supplier: supplier.trim().slice(0, 160) || undefined,
-        imageSourceUrl: cleanImageSourceUrl.slice(0, 500) || undefined,
+        ...(initialProduct && !imageSourceDirty ? {} : { imageSourceUrl: cleanImageSourceUrl.slice(0, 500) || undefined }),
         category,
         subcategory: category === 'Consommables médicaux' ? subcategory : undefined,
         description: description.trim() || undefined,
@@ -468,8 +474,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         packagingNeedsReview,
         status,
         variants,
-        image: cleanImage,
-        thumbnailUrl: cleanImage,
+        ...(initialProduct && !imageDirty ? {} : { image: cleanImage, thumbnailUrl: cleanImage }),
         pdfNoticeUrl: cleanPdfUrl,
         pdfNoticeName: cleanPdfUrl ? (cleanPdfName || 'Notice_technique.pdf') : '',
         isPromotion,
@@ -854,11 +859,13 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             ) : (
               <div>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
                   placeholder="https://exemple.com/photo-produit.jpg"
                   value={imageUrl.startsWith('data:') ? '' : imageUrl}
                   onChange={(e) => {
                     setImageUrl(e.target.value);
+                    setImageDirty(true);
                     setCompressedSizeInfo(null);
                   }}
                   className="w-full p-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
@@ -872,11 +879,15 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Page source de la photo ou du fabricant</label>
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 maxLength={500}
                 placeholder="https://fabricant.example/produit"
                 value={imageSourceUrl}
-                onChange={(e) => setImageSourceUrl(e.target.value)}
+                onChange={(e) => {
+                  setImageSourceUrl(e.target.value);
+                  setImageSourceDirty(true);
+                }}
                 className="w-full rounded-lg border border-slate-300 bg-white p-2 text-[11px]"
               />
             </div>
@@ -920,6 +931,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     type="button"
                     onClick={() => {
                       setImageUrl('');
+                      setImageDirty(true);
                       setCompressedSizeInfo(null);
                     }}
                     className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
