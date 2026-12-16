@@ -541,6 +541,14 @@ export const api = {
     return request<SalesProspect>(`/api/prospects/${encodeURIComponent(prospectId)}`, { method: 'PATCH', body: JSON.stringify(data) });
   },
 
+  async deleteProspect(prospectId: string): Promise<void> {
+    await request<{ success: boolean }>(`/api/prospects/${encodeURIComponent(prospectId)}`, { method: 'DELETE' });
+  },
+
+  async deleteProspectActivity(prospectId: string, activityId: string): Promise<SalesProspect> {
+    return request<SalesProspect>(`/api/prospects/${encodeURIComponent(prospectId)}/activities/${encodeURIComponent(activityId)}`, { method: 'DELETE' });
+  },
+
   async convertProspectToClient(prospectId: string): Promise<{ prospect: SalesProspect; clientRecord: ClientRecord }> {
     return request<{ prospect: SalesProspect; clientRecord: ClientRecord }>(`/api/prospects/${encodeURIComponent(prospectId)}/convert`, { method: 'POST', body: JSON.stringify({ confirmed: true }) });
   },
@@ -753,6 +761,18 @@ export const api = {
     return request<Order>(`/api/orders/${encodeURIComponent(orderId)}/remainder-choice`, {
       method: 'POST',
       body: JSON.stringify({ choice, note })
+    });
+  },
+
+  async respondToClientRemainderRequest(
+    orderId: string,
+    requestId: string,
+    decision: 'accepted' | 'declined',
+    responseNote: string,
+  ): Promise<Order> {
+    return request<Order>(`/api/orders/${encodeURIComponent(orderId)}/remainder-requests/${encodeURIComponent(requestId)}/respond`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, responseNote }),
     });
   },
 

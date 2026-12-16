@@ -248,6 +248,8 @@ export interface ClientRemainderRequest {
   requestedAt: string;
   requestedByName: string;
   status: 'pending' | 'reviewed';
+  /** Explicit team decision; historical reviewed requests may not have this field. */
+  decision?: 'accepted' | 'declined';
   reviewedAt?: string;
   reviewedByName?: string;
   responseNote?: string;
@@ -264,7 +266,7 @@ export interface OrderRemainderClosure {
   quantityAfter: number;
   lineTotalBefore: number;
   lineTotalAfter: number;
-  contactMethod: 'telephone';
+  contactMethod: 'telephone' | 'client_request';
   agreedByName: string;
   note: string;
   agreedAt: string;

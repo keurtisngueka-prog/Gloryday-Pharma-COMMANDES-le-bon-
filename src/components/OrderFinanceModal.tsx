@@ -228,18 +228,16 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     }
   };
 
-  const handleReviewClientRemainderRequest = async () => {
+  const handleReviewClientRemainderRequest = async (decision: 'accepted' | 'declined') => {
     if (!canManageLogistics || !latestClientRemainderRequest || latestClientRemainderRequest.status !== 'pending' || !remainderResponseNote.trim() || isSavingRemainderResponse) return;
     setIsSavingRemainderResponse(true);
     setSaveError('');
     try {
-      const updatedOrder: Order = {
-        ...order,
-        clientRemainderRequests: (order.clientRemainderRequests || []).map((request) => request.id === latestClientRemainderRequest.id
-          ? { ...request, status: 'reviewed', reviewedAt: new Date().toISOString(), reviewedByName: currentUser.contactName || currentUser.facilityName, responseNote: remainderResponseNote.trim() }
-          : request),
-      };
-      if (await saveUpdatedOrder(updatedOrder)) setRemainderResponseNote('');
+      const updatedOrder = await api.respondToClientRemainderRequest(order.id, latestClientRemainderRequest.id, decision, remainderResponseNote.trim());
+      onOrderUpdated(updatedOrder);
+      setRemainderResponseNote('');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'La décision n’a pas pu être enregistrée. Réessayez.');
     } finally {
       setIsSavingRemainderResponse(false);
     }
@@ -1382,17 +1380,22 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-950">
                   <div className="font-black">Choix transmis par le client · {latestClientRemainderRequest.status === 'pending' ? 'à traiter' : 'traité'}</div>
                   <p className="mt-1">{latestClientRemainderRequest.requestedByName} demande : <strong>{clientRemainderChoiceLabels[latestClientRemainderRequest.choice]}</strong>.</p>
-                  <p className="mt-0.5 text-[10px] text-indigo-800">Reçu le {new Date(latestClientRemainderRequest.requestedAt).toLocaleString('fr-FR', { timeZone: 'Africa/Libreville' })}. Cette demande ne modifie pas la commande avant validation par l’équipe.</p>
+                  <p className="mt-0.5 text-[10px] text-indigo-800">Reçu le {new Date(latestClientRemainderRequest.requestedAt).toLocaleString('fr-FR', { timeZone: 'Africa/Libreville' })}. La commande ne change qu’après une décision explicite.</p>
                   {latestClientRemainderRequest.note && <p className="mt-1 rounded-lg bg-white/70 p-2">Précision du client : {latestClientRemainderRequest.note}</p>}
                   {latestClientRemainderRequest.status === 'pending' ? (
                     <div className="mt-2 space-y-2">
                       <label className="block text-[11px] font-bold">Réponse à transmettre au client
-                        <textarea rows={2} maxLength={500} value={remainderResponseNote} onChange={(event) => setRemainderResponseNote(event.target.value)} placeholder="Ex. : Nous avons noté votre choix. Les articles disponibles partent aujourd’hui ; le reste est prévu vendredi." className="mt-1 w-full rounded-lg border border-indigo-200 bg-white p-2 text-xs font-normal outline-none focus:border-indigo-500" />
+                        <textarea rows={2} maxLength={500} value={remainderResponseNote} onChange={(event) => setRemainderResponseNote(event.target.value)} placeholder={latestClientRemainderRequest.choice === 'request_equivalent' ? 'Ex. : Nous vous proposons le produit X, conditionnement Y, au prix de…' : 'Ex. : Nous avons noté votre choix. Les articles disponibles partent aujourd’hui ; le reste est prévu vendredi.'} className="mt-1 w-full rounded-lg border border-indigo-200 bg-white p-2 text-xs font-normal outline-none focus:border-indigo-500" />
                       </label>
-                      <button type="button" onClick={() => void handleReviewClientRemainderRequest()} disabled={isSavingRemainderResponse || !remainderResponseNote.trim()} className="rounded-lg bg-indigo-700 px-3 py-2 text-[11px] font-bold text-white hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50">{isSavingRemainderResponse ? 'Enregistrement…' : 'Marquer comme traitée et informer le client'}</button>
+                      {latestClientRemainderRequest.choice === 'cancel_remaining' && <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[10px] text-amber-950">En acceptant, les unités manquantes non réservées seront retirées de la commande et du montant estimé. Une facture déjà émise devra d’abord être corrigée par un avoir et une nouvelle facture.</p>}
+                      {latestClientRemainderRequest.choice === 'request_equivalent' && <p className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-[10px] text-blue-950">L’acceptation enregistre une proposition à transmettre. Aucun produit ne remplacera l’article d’origine sans accord explicite du client.</p>}
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => void handleReviewClientRemainderRequest('accepted')} disabled={isSavingRemainderResponse || !remainderResponseNote.trim()} className="rounded-lg bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{isSavingRemainderResponse ? 'Enregistrement…' : latestClientRemainderRequest.choice === 'cancel_remaining' ? 'Accepter le retrait et ajuster' : latestClientRemainderRequest.choice === 'request_equivalent' ? 'Envoyer la proposition' : 'Accepter et informer le client'}</button>
+                        <button type="button" onClick={() => void handleReviewClientRemainderRequest('declined')} disabled={isSavingRemainderResponse || !remainderResponseNote.trim()} className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-[11px] font-bold text-rose-800 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50">Refuser et expliquer</button>
+                      </div>
                     </div>
                   ) : (
-                    <p className="mt-2 rounded-lg bg-white/70 p-2">Réponse envoyée par {latestClientRemainderRequest.reviewedByName || 'l’équipe'} : {latestClientRemainderRequest.responseNote}</p>
+                    <p className="mt-2 rounded-lg bg-white/70 p-2">Demande {latestClientRemainderRequest.decision === 'accepted' ? 'acceptée' : latestClientRemainderRequest.decision === 'declined' ? 'refusée' : 'traitée'} par {latestClientRemainderRequest.reviewedByName || 'l’équipe'} : {latestClientRemainderRequest.responseNote}</p>
                   )}
                 </div>
               )}

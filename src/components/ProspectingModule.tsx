@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, CalendarClock, Camera, Check, ChevronRight, Clock3, MapPin, MessageCircle, Phone, Plus, RefreshCw, Search, Send, Users, X } from 'lucide-react';
+import { Activity, CalendarClock, Camera, Check, ChevronRight, Clock3, MapPin, MessageCircle, Phone, Plus, RefreshCw, Search, Send, Trash2, Users, X } from 'lucide-react';
 import type { ProspectActivity, ProspectContactChannel, ProspectSource, ProspectStage, SalesProspect, User } from '../types';
 import { api } from '../api';
 import { GABON_LOCALITIES, getGabonLocality, getNeighborhoodLocality } from '../data/gabonLocations';
@@ -57,16 +57,16 @@ function formatDate(value?: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
 }
 
-function ActivityLine({ activity }: { activity: ProspectActivity }) {
+function ActivityLine({ activity, canDelete, onDelete }: { activity: ProspectActivity; canDelete: boolean; onDelete: () => void }) {
   const when = new Date(activity.contactedAt);
   return (
     <li className="relative border-l border-slate-200 pb-4 pl-4 last:border-l-transparent last:pb-0">
       <span className="absolute -left-[5px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-blue-700 ring-1 ring-blue-200" />
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <strong className="text-xs text-slate-900">{activity.outcome}</strong>
-        <time className="text-[10px] text-slate-500" dateTime={activity.contactedAt}>
+        <span className="inline-flex items-center gap-2"><time className="text-[10px] text-slate-500" dateTime={activity.contactedAt}>
           {Number.isNaN(when.getTime()) ? activity.contactedAt : when.toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-        </time>
+        </time>{canDelete && <button type="button" onClick={onDelete} title="Supprimer ce compte rendu" aria-label="Supprimer ce compte rendu" className="rounded-md p-1 text-rose-700 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button>}</span>
       </div>
       <p className="mt-1 text-[11px] text-slate-600">{CHANNEL_LABELS[activity.channel]}{activity.contactPerson ? ` · ${activity.contactPerson}` : ''} · {activity.createdByName}</p>
       {activity.note && <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">{activity.note}</p>}
@@ -206,6 +206,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   const today = gabonToday();
   const canConvertProspects = ['Super-Admin', 'Admin simple', 'Commercial'].includes(currentUser.role) || Boolean(currentUser.permissions?.includes('clients_manage'));
   const canCreateProspectQuote = ['Super-Admin', 'Admin simple', 'Commercial'].includes(currentUser.role) || Boolean(currentUser.permissions?.includes('quotes_manage'));
+  const canDeleteProspects = currentUser.role === 'Super-Admin';
   const neighborhoodSuggestions = useMemo(() => {
     const fromLocality = getGabonLocality(draft.city)?.neighborhoods || [];
     const fromLibreville = ALL_LIBREVILLE_NEIGHBORHOODS
@@ -266,6 +267,35 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
       setProspects(previous => previous.map(item => item.id === updated.id ? { ...item, ...updated } : item));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'La fiche n’a pas pu être mise à jour.');
+    } finally { setSaving(false); }
+  };
+
+  const deleteActivity = async (activity: ProspectActivity) => {
+    if (!selected || !canDeleteProspects || saving) return;
+    const when = formatDate(activity.contactedAt.slice(0, 10));
+    if (!window.confirm(`Supprimer le compte rendu « ${activity.outcome} » du ${when} ? La date de prochaine relance sera recalculée à partir des autres échanges.`)) return;
+    setSaving(true); setError(''); setSuccessMessage('');
+    try {
+      await api.deleteProspectActivity(selected.id, activity.id);
+      setSuccessMessage('Compte rendu supprimé. La prochaine relance a été recalculée.');
+      await refresh(selected.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Le compte rendu n’a pas pu être supprimé.');
+    } finally { setSaving(false); }
+  };
+
+  const deleteSelectedProspect = async () => {
+    if (!selected || !canDeleteProspects || saving) return;
+    if (!window.confirm(`Supprimer « ${getFacilityDisplayName(selected)} » ainsi que ses ${selected.activities.length} compte(s) rendu(s) ? Cette action est réservée au Super Admin et ne pourra pas être annulée.`)) return;
+    setSaving(true); setError(''); setSuccessMessage('');
+    try {
+      await api.deleteProspect(selected.id);
+      setSelectedId(null);
+      setMobileDetailOpen(false);
+      setSuccessMessage('La fiche de prospection a été supprimée.');
+      await refresh(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'La fiche n’a pas pu être supprimée. Les dossiers liés à une proforma ou à un client sont conservés.');
     } finally { setSaving(false); }
   };
 
@@ -417,6 +447,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
                 <a href={prospectWhatsAppUrl(selected.phone, selected.facilityName)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100"><MessageCircle className="h-4 w-4" />WhatsApp</a>
                 {canCreateProspectQuote && onCreateQuote && selected.stage !== 'client' && <button type="button" disabled={selected.stage === 'non_interesse'} title={selected.stage === 'non_interesse' ? 'Réactivez la prospection avant de préparer une proforma.' : undefined} onClick={() => onCreateQuote(selected)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-extrabold text-amber-950 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />Créer une proforma</button>}
                 <button type="button" onClick={() => setShowActivity(value => !value)} aria-expanded={showActivity} aria-controls="prospect-activity-form" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-3 text-xs font-extrabold text-white hover:bg-blue-800"><Plus className="h-4 w-4" />Noter un échange</button>
+                {canDeleteProspects && selected.stage !== 'client' && !selected.clientRecordId && <button type="button" disabled={saving} onClick={() => void deleteSelectedProspect()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-3 text-xs font-extrabold text-rose-800 hover:bg-rose-50 disabled:opacity-50"><Trash2 className="h-4 w-4" />Supprimer la piste</button>}
               </div>
             </div>
 
@@ -493,7 +524,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
               <div className="flex justify-end"><button type="submit" disabled={saving} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-xs font-extrabold text-white disabled:opacity-60">{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{saving ? 'Enregistrement…' : 'Enregistrer le compte rendu'}</button></div>
             </form>}
 
-            <div className="mt-5 border-t border-slate-100 pt-4"><div className="mb-3 flex items-center gap-2"><Activity className="h-4 w-4 text-blue-700" /><h3 className="text-sm font-extrabold text-slate-900">Historique des échanges</h3></div>{selected.activities.length === 0 ? <div className="rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">Aucun échange consigné. Après un appel ou une visite, ajoutez un compte rendu pour que l’équipe sache quoi faire ensuite.</div> : <ol className="space-y-0.5">{[...selected.activities].reverse().map(activity => <ActivityLine key={activity.id} activity={activity} />)}</ol>}</div>
+            <div className="mt-5 border-t border-slate-100 pt-4"><div className="mb-3 flex items-center gap-2"><Activity className="h-4 w-4 text-blue-700" /><h3 className="text-sm font-extrabold text-slate-900">Historique des échanges</h3></div>{selected.activities.length === 0 ? <div className="rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">Aucun échange consigné. Après un appel ou une visite, ajoutez un compte rendu pour que l’équipe sache quoi faire ensuite.</div> : <ol className="space-y-0.5">{[...selected.activities].reverse().map(activity => <ActivityLine key={activity.id} activity={activity} canDelete={canDeleteProspects} onDelete={() => void deleteActivity(activity)} />)}</ol>}{canDeleteProspects && <p className="mt-2 text-[10px] text-slate-400">La suppression définitive est réservée au Super Admin. Une piste liée à un client ou à une proforma reste conservée pour l’historique.</p>}</div>
             <p className="mt-4 text-[10px] text-slate-400">Connecté comme {currentUser.contactName || currentUser.facilityName || currentUser.role}</p>
           </>}
         </section>

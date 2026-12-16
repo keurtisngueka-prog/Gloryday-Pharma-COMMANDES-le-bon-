@@ -17,7 +17,7 @@ import {
   setActiveVolumeDiscountSettings
 } from './src/utils/volumeDiscount.js';
 import { FREE_DELIVERY_THRESHOLD_FCFA, getOrderPaidAmount, getOrderRemainingBalance } from './src/utils/orderFinance.js';
-import { getInvoiceReadyLineItems, getOrderAllocatedStockRemaining, getOrderBillingTotal, getInvoiceReadyTotal, getOrderStockAllocatedDeliveredQuantity, getOrderSoldWithoutStockReservationQuantity } from './src/utils/orderFulfillment.js';
+import { getInvoiceReadyLineItems, getOrderAllocatedStockRemaining, getOrderBillingTotal, getInvoiceReadyTotal, getOrderStockAllocatedDeliveredQuantity, getOrderSoldWithoutStockReservationQuantity, getOrderClosableShortage, getOrderDeliveredQuantity } from './src/utils/orderFulfillment.js';
 import { inferProductBrand, inferProductManufacturer } from './src/utils/productBrandMetadata.js';
 import { getEffectiveProductPrice } from './src/utils/productPromotions.js';
 import { groupInventoryPackagingProducts } from './src/utils/catalogPackaging.js';
@@ -1004,6 +1004,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         'receivables_reminders_manage', 'logistics_manage',
       ].some(permission => hasPerm(permission as StaffPermission));
       else if (route.endsWith('/phone-partial-agreement')) allowed = method === 'POST' && role !== 'client' && (hasPerm('logistics_manage') || hasPerm('orders_manage'));
+      else if (/\/remainder-requests\/[^/]+\/respond$/.test(route)) allowed = method === 'POST' && role !== 'client' && (hasPerm('logistics_manage') || hasPerm('orders_manage'));
       else if (route.endsWith('/discount')) allowed = role !== 'client' && ['GET', 'PATCH'].includes(method);
       else if (route.endsWith('/payment')) allowed = hasPerm('payments_manage') || hasPerm('receivables_payments_manage');
       else if (route.includes('/mobile-payment')) allowed = role === 'client' || hasPerm('payments_manage');
@@ -3945,6 +3946,68 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     res.json(prospect);
   }));
 
+  app.delete('/api/prospects/:id/activities/:activityId', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    if (user.role !== 'Super-Admin') {
+      res.status(403).json({ error: 'La suppression d’un compte rendu est réservée au Super Admin.' });
+      return;
+    }
+    const prospect = (store.prospects || []).find((item) => item.id === req.params.id);
+    if (!prospect) {
+      res.status(404).json({ error: 'La fiche de prospection est introuvable.' });
+      return;
+    }
+    const removedActivity = (prospect.activities || []).find((activity) => activity.id === req.params.activityId);
+    if (!removedActivity) {
+      res.status(404).json({ error: 'Ce compte rendu est introuvable.' });
+      return;
+    }
+    prospect.activities = (prospect.activities || []).filter((activity) => activity.id !== removedActivity.id);
+    const latestActivity = [...prospect.activities].sort((left, right) => right.contactedAt.localeCompare(left.contactedAt))[0];
+    prospect.lastContactAt = latestActivity?.contactedAt;
+    prospect.nextContactAt = latestActivity?.nextContactAt;
+    prospect.nextAction = latestActivity?.nextContactAt ? latestActivity.nextAction : undefined;
+    if (prospect.stage !== 'client' && prospect.stage !== 'non_interesse' && prospect.stage !== 'interesse') {
+      prospect.stage = !latestActivity ? 'a_contacter' : prospect.nextContactAt ? 'a_relancer' : 'contacte';
+    }
+    prospect.updatedAt = new Date().toISOString();
+    appendStaffLog(user, {
+      category: 'system', severity: 'warning', actionLabel: 'Compte rendu de prospection supprimé',
+      targetType: 'settings', targetId: prospect.id, targetLabel: prospect.facilityName,
+      details: `Le compte rendu du ${removedActivity.contactedAt} (${removedActivity.channel}) a été supprimé par le Super Admin. L’historique de relance a été recalculé.`,
+    });
+    await saveStore(store, persistence);
+    res.json(prospect);
+  }));
+
+  app.delete('/api/prospects/:id', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    if (user.role !== 'Super-Admin') {
+      res.status(403).json({ error: 'La suppression d’une structure en prospection est réservée au Super Admin.' });
+      return;
+    }
+    const prospect = (store.prospects || []).find((item) => item.id === req.params.id);
+    if (!prospect) {
+      res.status(404).json({ error: 'La fiche de prospection est introuvable.' });
+      return;
+    }
+    const hasLinkedHistory = Boolean(prospect.clientRecordId || prospect.convertedAt)
+      || (store.quotes || []).some((quote) => quote.prospectId === prospect.id);
+    if (hasLinkedHistory) {
+      res.status(409).json({ error: 'Cette structure est liée à une fiche client ou à une proforma. Son historique doit être conservé; classez-la « Sans suite » à la place.' });
+      return;
+    }
+    const removedActivityCount = (prospect.activities || []).length;
+    store.prospects = (store.prospects || []).filter((item) => item.id !== prospect.id);
+    appendStaffLog(user, {
+      category: 'system', severity: 'warning', actionLabel: 'Structure de prospection supprimée',
+      targetType: 'settings', targetId: prospect.id, targetLabel: prospect.facilityName,
+      details: `La fiche non convertie a été supprimée par le Super Admin avec ${removedActivityCount} compte(s) rendu(s) associé(s).`,
+    });
+    await saveStore(store, persistence);
+    res.json({ success: true });
+  }));
+
   app.post('/api/prospects/:id/convert', asyncHandler(async (req, res) => {
     const user = (req as AuthenticatedRequest).authenticatedUser!;
     if (!['Super-Admin', 'Admin simple', 'Commercial'].includes(user.role) && !user.permissions?.includes('clients_manage')) {
@@ -5206,6 +5269,173 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       `choix client pour la commande ${order.reference}`
     );
     res.json(redactOrderForClient(order));
+  }));
+
+  app.post('/api/orders/:id/remainder-requests/:requestId/respond', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    if (user.role === 'client' || !(user.role === 'Super-Admin' || user.permissions?.some((permission) => ['logistics_manage', 'orders_manage'].includes(permission)) === true)) {
+      res.status(403).json({ error: 'La gestion des commandes ou de la logistique est requise pour répondre au client.' });
+      return;
+    }
+    if (persistence) {
+      const freshOrder = await persistence.loadOrderById(req.params.id);
+      if (!freshOrder) {
+        res.status(404).json({ error: 'Commande introuvable.' });
+        return;
+      }
+      const existingIndex = store.orders.findIndex((item) => item.id === freshOrder.id);
+      if (existingIndex >= 0) store.orders[existingIndex] = freshOrder;
+      else store.orders.unshift(freshOrder);
+    }
+    const orderIndex = store.orders.findIndex((item) => item.id === req.params.id || item.reference === req.params.id);
+    const order = store.orders[orderIndex];
+    if (!order) {
+      res.status(404).json({ error: 'Commande introuvable.' });
+      return;
+    }
+    if (!canAccessDiscountOrder(order, user)) {
+      res.status(403).json({ error: 'Cette commande ne fait pas partie des commandes accessibles à votre compte.' });
+      return;
+    }
+    if (order.status === 'Annulée' || order.status === 'Livrée') {
+      res.status(409).json({ error: 'Cette commande est terminée; sa demande sur les articles manquants ne peut plus être modifiée.' });
+      return;
+    }
+    const requestIndex = (order.clientRemainderRequests || []).findIndex((item) => item.id === req.params.requestId);
+    const clientRequest = order.clientRemainderRequests?.[requestIndex];
+    if (!clientRequest || clientRequest.status !== 'pending') {
+      res.status(409).json({ error: 'Cette demande a déjà été traitée ou n’existe plus.' });
+      return;
+    }
+    const decision = req.body?.decision;
+    const responseNote = typeof req.body?.responseNote === 'string' ? req.body.responseNote.trim().slice(0, 500) : '';
+    if (!['accepted', 'declined'].includes(decision) || responseNote.length < 2) {
+      res.status(400).json({ error: 'Choisissez explicitement d’accepter ou de refuser, puis expliquez la réponse au client.' });
+      return;
+    }
+
+    const beforeOrder = JSON.parse(JSON.stringify(order)) as Order;
+    const beforeNotifications = [...store.notifications];
+    const beforeLogs = [...(store.staffLogs || [])];
+    const now = new Date().toISOString();
+    const closures: NonNullable<Order['remainderClosures']> = [];
+    let totalReduction = 0;
+    if (decision === 'accepted' && clientRequest.choice === 'cancel_remaining') {
+      for (let itemIndex = 0; itemIndex < order.items.length; itemIndex += 1) {
+        const item = order.items[itemIndex];
+        const quantity = getOrderClosableShortage(order, itemIndex);
+        if (!quantity || item.isQuote || Number(item.price) <= 0) continue;
+        const quantityBefore = Math.max(0, Math.trunc(Number(item.quantity) || 0));
+        const quantityAfter = quantityBefore - quantity;
+        const delivered = (order.deliveryFulfillments || []).reduce((sum, fulfillment) => sum + fulfillment.lines
+          .filter((line) => line.itemIndex === itemIndex)
+          .reduce((lineSum, line) => lineSum + line.quantity, 0), 0);
+        if (quantityAfter < delivered) {
+          store.orders[orderIndex] = beforeOrder;
+          res.status(409).json({ error: `Le retrait demandé laisserait une quantité inférieure à ce qui a déjà été livré pour « ${item.productName} ».` });
+          return;
+        }
+        const billedQuantity = (order.invoices || []).reduce((sum, invoice) => {
+          if (invoice.type === 'facture' && !invoice.lineItems?.length) return Number.POSITIVE_INFINITY;
+          return sum + (invoice.type === 'facture' ? 1 : -1) * (invoice.lineItems || [])
+            .filter((line) => line.itemIndex === itemIndex)
+            .reduce((lineSum, line) => lineSum + Math.max(0, Math.trunc(Number(line.quantity) || 0)), 0);
+        }, 0);
+        if (!Number.isFinite(billedQuantity) || Math.max(0, billedQuantity) > quantityAfter) {
+          store.orders[orderIndex] = beforeOrder;
+          res.status(409).json({ error: `La facture couvre déjà des unités de « ${item.productName} ». Corrigez d’abord la facture par un avoir et une nouvelle facture, puis traitez le retrait.` });
+          return;
+        }
+        const lineTotalBefore = Math.max(0, Math.trunc(Number(item.total) || 0));
+        const lineTotalAfter = quantityBefore > 0 ? Math.round(lineTotalBefore * quantityAfter / quantityBefore) : 0;
+        const scaleAmount = (value: number | undefined) => value === undefined || quantityBefore <= 0
+          ? value
+          : Math.max(0, Math.round(Math.max(0, Number(value) || 0) * quantityAfter / quantityBefore));
+        order.items[itemIndex] = {
+          ...item,
+          quantity: quantityAfter,
+          total: lineTotalAfter,
+          ...(item.savings !== undefined ? { savings: scaleAmount(item.savings) } : {}),
+          ...(item.orderDiscountShare !== undefined ? { orderDiscountShare: scaleAmount(item.orderDiscountShare) } : {}),
+          isDeferredStock: order.isDemoOrder ? false : quantityAfter > (Number(item.stockReservedQuantity) || 0) + (Number(item.stockAllocatedQuantity) || 0),
+        };
+        totalReduction += lineTotalBefore - lineTotalAfter;
+        closures.push({
+          id: randomUUID(), itemIndex, productName: item.productName, variant: item.variant,
+          quantity, quantityBefore, quantityAfter, lineTotalBefore, lineTotalAfter,
+          contactMethod: 'client_request', agreedByName: clientRequest.requestedByName,
+          note: clientRequest.note || responseNote, agreedAt: now,
+          recordedById: user.id, recordedByName: user.contactName || user.facilityName || 'Collaborateur Gloryday',
+        });
+      }
+      if (closures.length === 0) {
+        res.status(409).json({ error: 'Aucun article manquant non réservé ne peut être retiré. Les unités déjà réservées doivent être remises ou réaffectées avant de clôturer le reliquat.' });
+        return;
+      }
+      order.remainderClosures = [...(order.remainderClosures || []), ...closures];
+      order.estimatedTotal = Math.max(0, Math.trunc(Number(order.estimatedTotal) || 0) - totalReduction);
+      order.hasQuoteItems = order.items.some((item) => item.isQuote || item.isDeferredStock);
+      if (order.orderDiscountType) {
+        order.orderDiscountAmount = order.items.reduce((sum, item) => sum + Math.max(0, Math.trunc(Number(item.orderDiscountShare) || 0)), 0);
+        if (order.orderDiscountType === 'amount') order.orderDiscountValue = order.orderDiscountAmount;
+      }
+      const anyAcceptedItems = order.items.some((item) => item.quantity > 0);
+      const fullyDelivered = anyAcceptedItems && order.items.every((item, itemIndex) => getOrderDeliveredQuantity(order, itemIndex) >= item.quantity);
+      if (fullyDelivered) {
+        order.status = 'Livrée';
+        order.deliveryStage = 'delivered';
+      } else if (!anyAcceptedItems) {
+        order.status = 'Annulée';
+        order.cancellationReason = 'Commande annulée après accord explicite du client sur les articles indisponibles.';
+      }
+      if ((order.deliveryFulfillments || []).length > 0) order.isPartialDelivery = !fullyDelivered;
+      order.isPaid = getOrderPaidAmount(order) >= getOrderBillingTotal(order);
+      for (const closure of closures) appendOrderTimelineEvent(order, {
+        type: 'remainder_closed',
+        label: 'Reliquat retiré après demande du client',
+        timestamp: now,
+        description: `${closure.quantity} × ${closure.productName}${closure.variant ? ` (${closure.variant})` : ''} retiré(s) à la demande du client; ${closure.quantityAfter} conservé(s). ${responseNote}`.slice(0, 500),
+      });
+    }
+
+    const reviewedRequest: ClientRemainderRequest = {
+      ...clientRequest,
+      status: 'reviewed',
+      decision,
+      reviewedAt: now,
+      reviewedByName: user.contactName || user.facilityName || 'Équipe Gloryday',
+      responseNote,
+    };
+    order.clientRemainderRequests![requestIndex] = reviewedRequest;
+    const notification: AppNotification | null = order.userId ? {
+      id: `notif-${randomUUID()}`,
+      timestamp: now,
+      type: 'admin_message',
+      title: `Réponse de Gloryday · ${order.reference}`,
+      orderId: order.id,
+      orderReference: order.reference,
+      message: `${decision === 'accepted' ? 'Votre demande a été acceptée' : 'Votre demande ne peut pas être appliquée'} pour les articles manquants.${closures.length ? ` La commande et son montant estimé ont été ajustés; ${closures.map((closure) => `${closure.quantity} × ${closure.productName}`).join(', ')} ont été retirés.` : ''} Réponse : ${responseNote}`,
+      targetRole: 'client', userId: order.userId, read: false, actionUrl: '/#dashboard',
+    } : null;
+    if (notification) store.notifications.unshift(notification);
+    const staffLog = appendStaffLog(user, {
+      category: 'orders', severity: decision === 'accepted' && closures.length ? 'warning' : 'info',
+      actionLabel: decision === 'accepted' ? 'Demande de reliquat acceptée' : 'Demande de reliquat refusée',
+      targetType: 'order', targetId: order.id, targetLabel: `${order.reference} · ${order.customer.facilityName}`,
+      details: `${clientRequest.choice}${closures.length ? ` · retrait accepté : ${closures.map((closure) => `${closure.quantity} × ${closure.productName}`).join(', ')}` : ''} · ${responseNote}`,
+      ...(closures.length ? { previousValue: `${beforeOrder.estimatedTotal.toLocaleString('fr-FR')} FCFA`, newValue: `${order.estimatedTotal.toLocaleString('fr-FR')} FCFA` } : {}),
+    });
+    try {
+      if (persistence) await persistence.persistOrderFinance({ order, notifications: notification ? [notification] : [], staffLog });
+      else saveStoreLocal(store);
+    } catch (error) {
+      store.orders[orderIndex] = beforeOrder;
+      store.notifications = beforeNotifications;
+      store.staffLogs = beforeLogs;
+      throw error;
+    }
+    if (notification) scheduleBackgroundTask(sendPushForNotification(notification), `réponse au client ${order.reference}`);
+    res.json(redactOrderFinancialFields(order, user));
   }));
 
   app.post('/api/orders/:id/phone-partial-agreement', asyncHandler(async (req, res) => {
@@ -7764,20 +7994,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
           return;
         }
         if (savedRequest.status === 'pending' && rawRequest.status === 'reviewed') {
-          const responseNote = typeof rawRequest.responseNote === 'string' ? rawRequest.responseNote.trim().slice(0, 500) : '';
-          if (!responseNote) {
-            res.status(400).json({ error: 'Ajoutez une réponse au client avant de marquer sa demande comme traitée.' });
-            return;
-          }
-          const reviewedRequest: ClientRemainderRequest = {
-            ...savedRequest,
-            status: 'reviewed',
-            reviewedAt: new Date().toISOString(),
-            reviewedByName: user.contactName || user.facilityName,
-            responseNote,
-          };
-          remainderResponseUpdates.push(reviewedRequest);
-          normalizedRequests.push(reviewedRequest);
+          res.status(409).json({ error: 'Traitez la demande avec une décision explicite : accepter ou refuser, depuis la fiche de reliquat.' });
+          return;
         } else if (rawRequest.status === savedRequest.status) {
           normalizedRequests.push(savedRequest);
         } else {
