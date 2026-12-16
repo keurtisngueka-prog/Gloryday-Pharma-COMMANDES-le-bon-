@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Order } from '../types';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 
 interface AdminDeliveryCalendarProps {
   orders: Order[];
@@ -124,7 +125,7 @@ export const AdminDeliveryCalendar: React.FC<AdminDeliveryCalendarProps> = ({ or
             {selectedOrders.map(order => (
               <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-extrabold text-slate-900">{order.customer.facilityName}</p>
+                  <p className="truncate text-xs font-extrabold text-slate-900">{getFacilityDisplayName(order.customer)}</p>
                   <p className="mt-0.5 text-[11px] text-slate-600">{order.reference}{order.expectedDeliverySlot ? ` · ${order.expectedDeliverySlot}` : ''} · {order.status}</p>
                 </div>
                 <button type="button" onClick={() => onOpenOrder(order)} className="min-h-9 rounded-xl border border-emerald-200 bg-white px-3 text-xs font-bold text-emerald-800 hover:bg-emerald-50">Ouvrir la commande</button>

@@ -11,6 +11,7 @@ import {
 import { CommercialQuote, Product, SalesProspect, User } from '../types';
 import { api } from '../api';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
+import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facilityDisplay';
 
 interface CommercialQuotesModuleProps {
   quotes: CommercialQuote[];
@@ -118,7 +119,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
         || (quotePeriodFilter === 'history' ? isHistory : !isHistory);
       const matchesSearch = !search || [
         quote.reference,
-        quote.customer.facilityName,
+        getFacilitySearchText(quote.customer),
         quote.customer.contactName,
         quote.customer.phone,
         ...quote.items.map(item => `${item.productName} ${item.variant}`),
@@ -407,7 +408,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                     </span>
                   </div>
                   <div className="text-xs text-slate-800">
-                    <strong>{quote.customer.facilityName}</strong> · Contact : {quote.customer.contactName} ({quote.customer.phone})
+                    <strong>{getFacilityDisplayName(quote.customer)}</strong> · Contact : {quote.customer.contactName} ({quote.customer.phone})
                   </div>
                   <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2">
                     <span>Sous-total : {quote.subtotal.toLocaleString('fr-FR')} F</span>
@@ -474,13 +475,13 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                   <label className="mb-1 block text-xs font-bold text-slate-700">Client déjà enregistré dans le répertoire</label>
                   <select required value={selectedClientId} onChange={event => setSelectedClientId(event.target.value)} className="w-full rounded-xl border border-slate-300 p-2.5 text-sm font-bold">
                     <option value="">Choisir un client…</option>
-                    {assignedClients.map(client => <option key={client.id} value={client.id}>{client.facilityName} · {client.facilityType || 'Établissement'} · {client.companyPhone || client.phone}</option>)}
+                    {assignedClients.map(client => <option key={client.id} value={client.id}>{getFacilityDisplayName(client)} · {client.companyPhone || client.phone}</option>)}
                   </select>
                 </> : <>
                   <label className="mb-1 block text-xs font-bold text-slate-700">Prospect à qui adresser la proforma</label>
                   <select required value={selectedClientId} onChange={event => setSelectedClientId(event.target.value)} className="w-full rounded-xl border border-blue-200 bg-blue-50/40 p-2.5 text-sm font-bold">
                     <option value="">Choisir un prospect…</option>
-                    {selectableProspects.map(prospect => <option key={prospect.id} value={prospect.id}>{prospect.facilityName} · {prospect.contactName} · {prospect.phone}</option>)}
+                    {selectableProspects.map(prospect => <option key={prospect.id} value={prospect.id}>{getFacilityDisplayName(prospect)} · {prospect.contactName} · {prospect.phone}</option>)}
                   </select>
                   <p className="mt-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2.5 text-[11px] leading-relaxed text-blue-950">Une proforma pour un prospect ne le transforme pas en client. Il reste dans la rubrique Prospection jusqu’à ce que vous choisissiez séparément <strong>Passer en client</strong> après son accord.</p>
                   {prospectsLoading && <p className="mt-1.5 text-[10px] text-slate-500">Chargement des prospects…</p>}

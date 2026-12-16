@@ -24,6 +24,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { User, ClientAccountStatus, PaymentTerms, HealthcareStructure } from '../types';
+import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facilityDisplay';
 import { logAuditEvent } from '../utils/auditLogger';
 import { 
   getHealthcareStructures, 
@@ -83,7 +84,7 @@ export const EnterpriseClientsModule: React.FC<EnterpriseClientsModuleProps> = (
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
       return (
-        c.facilityName.toLowerCase().includes(q) ||
+        getFacilitySearchText(c).toLocaleLowerCase('fr').includes(q) ||
         (c.contactName && c.contactName.toLowerCase().includes(q)) ||
         c.phone.toLowerCase().includes(q) ||
         (c.facilityType && c.facilityType.toLowerCase().includes(q))
@@ -316,7 +317,7 @@ export const EnterpriseClientsModule: React.FC<EnterpriseClientsModuleProps> = (
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Rechercher clinique, pharmacie, téléphone, contact..."
+                placeholder="Rechercher par nom, type de structure, téléphone ou contact…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs"
@@ -365,12 +366,12 @@ export const EnterpriseClientsModule: React.FC<EnterpriseClientsModuleProps> = (
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-2.5">
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-blue-200/70 bg-[#eef3ff] text-xs font-black text-[#0d44e8]">
-                            {client.avatarUrl ? <img src={client.avatarUrl} alt={client.facilityName} className="h-full w-full object-cover" /> : client.facilityName.charAt(0).toUpperCase()}
+                            {client.avatarUrl ? <img src={client.avatarUrl} alt={getFacilityDisplayName(client)} className="h-full w-full object-cover" /> : client.facilityName.charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-bold text-slate-900">{client.facilityName}</div>
+                            <div className="font-bold text-slate-900">{getFacilityDisplayName(client)}</div>
                             <div className="text-[11px] text-slate-500">
-                              {client.facilityType || 'Clinique'} · {client.contactName || 'Responsable'} ({client.phone})
+                              {client.contactName || 'Responsable'} ({client.phone})
                             </div>
                           </div>
                         </div>
@@ -779,7 +780,7 @@ export const EnterpriseClientsModule: React.FC<EnterpriseClientsModuleProps> = (
                   className="w-full p-2 border border-slate-300 rounded-xl bg-white"
                 >
                   {clients.map(c => (
-                    <option key={c.id} value={c.id}>{c.facilityName} ({c.phone})</option>
+                    <option key={c.id} value={c.id}>{getFacilityDisplayName(c)} ({c.phone})</option>
                   ))}
                 </select>
               </div>
@@ -797,7 +798,7 @@ export const EnterpriseClientsModule: React.FC<EnterpriseClientsModuleProps> = (
                   className="w-full p-2 border border-slate-300 rounded-xl bg-white"
                 >
                   {clients.map(c => (
-                    <option key={c.id} value={c.id}>{c.facilityName} ({c.phone})</option>
+                    <option key={c.id} value={c.id}>{getFacilityDisplayName(c)} ({c.phone})</option>
                   ))}
                 </select>
               </div>

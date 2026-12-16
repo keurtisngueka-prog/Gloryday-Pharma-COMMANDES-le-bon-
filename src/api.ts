@@ -96,44 +96,75 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers['Content-Type'] = 'application/json';
   }
   let response: Response;
+  const controller = new AbortController();
+  const timeoutMs = 30_000;
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const callerSignal = options.signal;
+  const abortFromCaller = () => controller.abort();
+  if (callerSignal?.aborted) controller.abort();
+  else callerSignal?.addEventListener('abort', abortFromCaller, { once: true });
+
   try {
     response = await fetch(endpoint, {
       ...options,
       headers,
-      credentials: 'include'
+      credentials: 'include',
+      signal: controller.signal
     });
+
+    if (!response.ok) {
+      let errorMsg = `Erreur (${response.status})`;
+      try {
+        const data = await response.json();
+        if (data.error) errorMsg = data.error;
+      } catch {
+        // ignore
+      }
+      const serverError = new Error(errorMsg);
+      (serverError as Error & { status?: number }).status = response.status;
+      throw serverError;
+    }
+    try {
+      return await response.json();
+    } catch (cause) {
+      if (timedOut) throw cause;
+      const invalidResponse = new Error('Le serveur a renvoyé une réponse illisible.');
+      (invalidResponse as Error & { status?: number; cause?: unknown }).status = response.status;
+      (invalidResponse as Error & { cause?: unknown }).cause = cause;
+      throw invalidResponse;
+    }
   } catch (error) {
-    const networkError = new Error('Le serveur est injoignable pour le moment. Vérifiez votre connexion puis réessayez.');
-    (networkError as Error & { status?: number; cause?: unknown }).status = 0;
+    if ((error as Error & { status?: number }).status !== undefined) throw error;
+    const networkError = new Error(timedOut
+      ? 'Le serveur met trop de temps à répondre. Vérifiez si l’action a été enregistrée avant de réessayer.'
+      : 'Le serveur est injoignable pour le moment. Vérifiez votre connexion puis réessayez.');
+    (networkError as Error & { status?: number; cause?: unknown; timedOut?: boolean }).status = 0;
+    (networkError as Error & { timedOut?: boolean }).timedOut = timedOut;
     (networkError as Error & { cause?: unknown }).cause = error;
     throw networkError;
-  }
-
-  if (!response.ok) {
-    let errorMsg = `Erreur (${response.status})`;
-    try {
-      const data = await response.json();
-      if (data.error) errorMsg = data.error;
-    } catch {
-      // ignore
-    }
-    const serverError = new Error(errorMsg);
-    (serverError as Error & { status?: number }).status = response.status;
-    throw serverError;
-  }
-  try {
-    return await response.json();
-  } catch (cause) {
-    const invalidResponse = new Error('Le serveur a renvoyé une réponse illisible.');
-    (invalidResponse as Error & { status?: number; cause?: unknown }).status = response.status;
-    (invalidResponse as Error & { cause?: unknown }).cause = cause;
-    throw invalidResponse;
+  } finally {
+    clearTimeout(timeoutId);
+    callerSignal?.removeEventListener('abort', abortFromCaller);
   }
 }
 
 export const api = {
   async getProducts(): Promise<Product[]> {
-    return request<Product[]>('/api/products');
+    try {
+      return await request<Product[]>('/api/products');
+    } catch (error) {
+      const status = (error as Error & { status?: number }).status;
+      const timedOut = (error as Error & { timedOut?: boolean }).timedOut;
+      if (timedOut || (status !== 0 && (status === undefined || status < 500))) throw error;
+      // A single safe retry for the read-only catalogue request handles brief
+      // cold starts and transient gateway errors. Writes are never replayed.
+      await new Promise(resolve => setTimeout(resolve, 500));
+      return request<Product[]>('/api/products');
+    }
   },
 
   async uploadProductMedia(file: Blob, kind: 'image' | 'pdf', scope: 'product' | 'pack' = 'product'): Promise<string> {
@@ -313,7 +344,15 @@ export const api = {
   },
 
   async getPacks(): Promise<Pack[]> {
-    return request<Pack[]>('/api/packs');
+    try {
+      return await request<Pack[]>('/api/packs');
+    } catch (error) {
+      const status = (error as Error & { status?: number }).status;
+      const timedOut = (error as Error & { timedOut?: boolean }).timedOut;
+      if (timedOut || (status !== 0 && (status === undefined || status < 500))) throw error;
+      await new Promise(resolve => setTimeout(resolve, 500));
+      return request<Pack[]>('/api/packs');
+    }
   },
 
   async createPack(packData: Omit<Pack, 'id'>): Promise<Pack> {

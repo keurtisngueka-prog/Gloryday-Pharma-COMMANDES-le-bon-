@@ -84,6 +84,7 @@ import { OrderDiscountModal } from './OrderDiscountModal';
 import { OrderChangeRequestsPanel } from './OrderChangeRequestsPanel';
 import type { ClientOrderChangeRequest } from '../types';
 import { downloadClientDirectoryXlsx } from '../utils/clientDirectorySpreadsheet';
+import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facilityDisplay';
 
 const hasValidOrderCoordinates = (order: Order): boolean => {
   const coordinates = order.customer.coordinates;
@@ -179,7 +180,7 @@ const MobilePaymentReviewModal: React.FC<{
           <div>
             <p className="text-[10px] font-black uppercase tracking-[0.14em] text-emerald-800">Contrôle du paiement</p>
             <h2 id="mobile-payment-review-title" className="mt-1 text-lg font-black text-slate-950">{approved ? 'Confirmer le versement reçu' : 'Refuser le versement'}</h2>
-            <p className="mt-1 text-xs text-slate-600">Commande {order.reference} · {order.customer.facilityName}</p>
+            <p className="mt-1 text-xs text-slate-600">Commande {order.reference} · {getFacilityDisplayName(order.customer)}</p>
           </div>
           <button type="button" onClick={onClose} disabled={saving} aria-label="Fermer" className="rounded-full border border-slate-200 px-3 py-1.5 text-sm font-bold text-slate-500 hover:bg-slate-50 disabled:opacity-50">×</button>
         </header>
@@ -644,7 +645,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return o.reference.toLowerCase().includes(q) || 
-           o.customer.facilityName.toLowerCase().includes(q) ||
+           getFacilitySearchText(o.customer).toLocaleLowerCase('fr').includes(q) ||
            o.customer.phone.toLowerCase().includes(q) ||
            (o.customer.secondaryPhone || '').toLowerCase().includes(q);
   });
@@ -658,14 +659,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const query = searchQuery.trim();
     if (!query) return;
     const normalized = query.toLocaleLowerCase('fr');
-    const orderMatch = orders.some(order => [order.reference, order.customer.facilityName, order.customer.phone, order.customer.secondaryPhone]
+    const orderMatch = orders.some(order => [order.reference, getFacilitySearchText(order.customer), order.customer.phone, order.customer.secondaryPhone]
       .some(value => String(value || '').toLocaleLowerCase('fr').includes(normalized)));
     if (orderMatch && canViewOrders) {
       setOrderStatusFilter('all');
       selectAdminTab('orders');
       return;
     }
-    const clientMatch = clients.some(client => [client.facilityName, client.contactName, client.phone, client.loginPhone]
+    const clientMatch = clients.some(client => [getFacilitySearchText(client), client.contactName, client.phone, client.loginPhone]
       .some(value => String(value || '').toLocaleLowerCase('fr').includes(normalized)));
     if (clientMatch && canViewClients) {
       setClientDirectorySearch(query);
@@ -1420,7 +1421,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  placeholder="Rechercher référence, clinique..."
+                  placeholder="Rechercher référence ou nom/type de structure…"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:bg-white focus:ring-2 focus:ring-[#0d44e8] w-56 sm:w-64"
@@ -1710,7 +1711,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
 
                     <div className="text-slate-800">
-                      <strong className="text-sm font-bold">{order.customer.facilityName}</strong> · Contact : {order.customer.contactName || 'Réception'} ({order.customer.phone})
+                      <strong className="text-sm font-bold">{getFacilityDisplayName(order.customer)}</strong> · Contact : {order.customer.contactName || 'Réception'} ({order.customer.phone})
                       {order.customer.secondaryPhone && <span className="text-slate-500"> · 2e tél. : {order.customer.secondaryPhone}</span>}
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
@@ -2510,7 +2511,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 type="text"
                 value={clientDirectorySearch}
                 onChange={(e) => setClientDirectorySearch(e.target.value)}
-                placeholder="Rechercher un client, une structure, un contact ou un téléphone..."
+                placeholder="Rechercher un nom/type de structure, un contact ou un téléphone…"
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#0d44e8]"
               />
             </div>
@@ -2520,7 +2521,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {clients.filter((client) => {
               const query = clientDirectorySearch.trim().toLowerCase();
               if (!query) return true;
-              return [client.facilityName, client.contactName, client.phone, client.secondaryPhone, client.deliveryAddress]
+              return [getFacilitySearchText(client), client.contactName, client.phone, client.secondaryPhone, client.deliveryAddress]
                 .some((value) => String(value || '').toLowerCase().includes(query));
             }).map((c) => {
               const clientOrdersCount = typeof c.totalOrdersCount === 'number'
@@ -2537,7 +2538,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div key={c.id} className="dashboard-row-interactive p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="font-bold text-slate-900 text-sm">{c.facilityName}</h4>
+                      <h4 className="font-bold text-slate-900 text-sm">{getFacilityDisplayName(c)}</h4>
                       <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[11px] tabular-nums">
                     {clientOrdersCount} commande{clientOrdersCount > 1 ? 's' : ''}
                       </span>

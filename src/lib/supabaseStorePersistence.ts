@@ -2677,6 +2677,47 @@ export class SupabaseStorePersistence {
     return { user: data.user_data as User, expiresAt };
   }
 
+  async listNotificationsForUser(
+    user: Pick<User, 'id' | 'role'>,
+    since: number,
+  ): Promise<AppNotification[]> {
+    const profileId = this.profileIds.get(user.id);
+    let query = this.client
+      .from('notifications')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (since > 0) query = query.gte('created_at', new Date(since).toISOString());
+    query = profileId
+      ? query.or(`user_id.eq.${profileId},user_id.is.null`)
+      : query.is('user_id', null);
+
+    const { data, error } = await query;
+    assertNoError('lecture des notifications récentes', error);
+    return rows(data)
+      .map((row): AppNotification => {
+        const saved = dataObject(row.data);
+        const targetedUserId = row.user_id && profileId && String(row.user_id) === profileId
+          ? user.id
+          : typeof saved.userId === 'string' ? saved.userId : undefined;
+        return {
+          ...saved,
+          id: String(row.id),
+          timestamp: String(row.created_at),
+          type: row.type,
+          title: row.title || saved.title,
+          message: String(row.message),
+          userId: targetedUserId,
+          targetRole: row.target_role || saved.targetRole || 'all',
+          read: Boolean(row.is_read),
+        } as AppNotification;
+      })
+      .filter(notification => notification.userId === user.id
+        || (!notification.userId && (notification.targetRole === 'all' || notification.targetRole === user.role)))
+      .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
+      .slice(0, 30);
+  }
+
   async revokeAppSession(tokenHash: string): Promise<void> {
     const { error } = await this.client.from('app_sessions').delete().eq('token_hash', tokenHash);
     if (this.isMissingTableError(error, 'app_sessions')) return;

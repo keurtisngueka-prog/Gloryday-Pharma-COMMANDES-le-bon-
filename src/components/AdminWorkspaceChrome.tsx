@@ -15,6 +15,7 @@ import {
   Sun,
 } from 'lucide-react';
 import type { AppNotification, Order, User } from '../types';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 
 const StaffMessagesModule = React.lazy(() => import('./StaffMessagesModule').then(module => ({ default: module.StaffMessagesModule })));
 
@@ -222,7 +223,7 @@ export const AdminWorkspaceOverview: React.FC<AdminWorkspaceOverviewProps> = ({
               {activeOrders.map(order => (
                 <button type="button" key={order.id} className="admin-workspace-order-row" onClick={() => onOpenOrders(order)}>
                   <span className="admin-workspace-order-ref">{order.reference}</span>
-                  <span className="admin-workspace-order-client"><strong>{order.customer.facilityName}</strong><small>{order.items.length} article(s) · reçue à {formatTime(order.createdAt)}</small></span>
+                  <span className="admin-workspace-order-client"><strong>{getFacilityDisplayName(order.customer)}</strong><small>{order.items.length} article(s) · reçue à {formatTime(order.createdAt)}</small></span>
                   <span className={`admin-workspace-status ${getOrderStatusClass(order.status)}`}>{order.status}</span>
                   <span className="admin-workspace-text-link">Ouvrir <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></span>
                 </button>

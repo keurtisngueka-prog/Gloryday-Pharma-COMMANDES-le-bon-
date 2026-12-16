@@ -5,6 +5,7 @@ import { api } from '../api';
 import { GABON_LOCALITIES, getGabonLocality, getNeighborhoodLocality } from '../data/gabonLocations';
 import { ALL_LIBREVILLE_NEIGHBORHOODS } from '../data/librevilleZones';
 import { PhoneNumberInput } from './PhoneNumberInput';
+import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facilityDisplay';
 
 const STAGE_LABELS: Record<ProspectStage, string> = {
   a_contacter: 'À contacter',
@@ -193,7 +194,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
       if (stageFilter !== 'all' && prospect.stage !== stageFilter) return false;
       if (ownerFilter !== 'all' && prospect.ownerId !== ownerFilter) return false;
       if (!query) return true;
-      return [prospect.facilityName, prospect.contactName, prospect.phone, prospect.city, prospect.neighborhood]
+      return [getFacilitySearchText(prospect), prospect.contactName, prospect.phone, prospect.city, prospect.neighborhood]
         .some(value => value?.toLocaleLowerCase('fr').includes(query));
     }).sort((left, right) => {
       const leftDue = left.nextContactAt || '9999-12-31';
@@ -390,14 +391,14 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
         <section className={`${mobileDetailOpen ? 'hidden' : 'block'} min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:block`}>
           <div className="space-y-3 border-b border-slate-100 p-3.5 sm:p-4">
             <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-extrabold text-slate-900">Carnet partagé <span className="font-semibold text-slate-500">({visibleProspects.length})</span></h2><button type="button" onClick={() => void refresh()} aria-label="Actualiser" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button></div>
-            <div className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Rechercher une structure, un contact…" className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-xs focus:border-blue-400 focus:bg-white focus:outline-none" /></div>
+            <div className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Rechercher par nom ou type de structure, contact…" className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-xs focus:border-blue-400 focus:bg-white focus:outline-none" /></div>
             <label className="block text-[10px] font-bold text-slate-600">Responsable<select value={ownerFilter} onChange={event => setOwnerFilter(event.target.value)} className="ml-2 min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[10px] font-semibold"><option value="all">Toute l’équipe</option>{prospectOwners.map(([ownerId, ownerName]) => <option key={ownerId} value={ownerId}>{ownerName}</option>)}</select></label>
             <div className="flex gap-1.5 overflow-x-auto pb-0.5">{([{ id: 'all', label: 'Toutes' }, ...Object.entries(STAGE_LABELS).map(([id, label]) => ({ id, label }))] as { id: 'all' | ProspectStage; label: string }[]).map(item => <button key={item.id} type="button" onClick={() => setStageFilter(item.id)} className={`shrink-0 rounded-full px-2.5 py-1.5 text-[10px] font-bold ${stageFilter === item.id ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>{item.label}</button>)}</div>
           </div>
           {loading && prospects.length === 0 ? <div className="p-8 text-center text-xs text-slate-500">Chargement du carnet…</div> : visibleProspects.length === 0 ? <div className="p-8 text-center"><Users className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-2 text-sm font-bold text-slate-800">Aucune structure dans cette sélection</p><p className="mt-1 text-xs text-slate-500">Ajoutez une première pharmacie, clinique ou laboratoire.</p></div> : <ul className="divide-y divide-slate-100">{visibleProspects.map(prospect => {
             const due = Boolean(prospect.nextContactAt && prospect.nextContactAt <= today && prospect.stage !== 'client' && prospect.stage !== 'non_interesse');
             return <li key={prospect.id}><button type="button" onClick={() => { setSelectedId(prospect.id); setMobileDetailOpen(true); }} className={`w-full px-3.5 py-3 text-left transition hover:bg-slate-50 sm:px-4 ${selectedId === prospect.id ? 'bg-blue-50/70' : ''}`}>
-              <span className="flex min-w-0 items-start justify-between gap-2"><span className="min-w-0"><strong className="block truncate text-sm text-slate-900">{prospect.facilityName}</strong><span className="mt-0.5 block truncate text-[11px] text-slate-600">{prospect.contactName}{prospect.contactRole ? ` · ${prospect.contactRole}` : ''}</span></span><ChevronRight className="mt-1 h-4 w-4 shrink-0 text-slate-400" /></span>
+              <span className="flex min-w-0 items-start justify-between gap-2"><span className="min-w-0"><strong className="block truncate text-sm text-slate-900">{getFacilityDisplayName(prospect)}</strong><span className="mt-0.5 block truncate text-[11px] text-slate-600">{prospect.contactName}{prospect.contactRole ? ` · ${prospect.contactRole}` : ''}</span></span><ChevronRight className="mt-1 h-4 w-4 shrink-0 text-slate-400" /></span>
               <span className="mt-2 flex flex-wrap items-center gap-1.5"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${STAGE_STYLES[prospect.stage]}`}>{STAGE_LABELS[prospect.stage]}</span>{due && <span className="rounded-full bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-800">Relance à faire</span>}<span className="text-[10px] text-slate-500">{[prospect.neighborhood, prospect.city].filter(Boolean).join(', ') || prospect.phone}</span></span>
               <span className="mt-1.5 flex min-w-0 items-center gap-1 text-[10px] text-slate-500"><Clock3 className="h-3 w-3 shrink-0" /><span className="min-w-0 truncate">{prospect.nextContactAt ? `${prospect.nextAction || 'Action à préciser'} · ${formatDate(prospect.nextContactAt)}` : 'Aucune action planifiée'}</span><span className="ml-auto shrink-0">{prospect.ownerName}</span></span>
             </button></li>;
@@ -409,7 +410,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
             <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex min-w-0 items-start gap-2">
                 <button type="button" onClick={() => setMobileDetailOpen(false)} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-700 xl:hidden"><ChevronRight className="h-4 w-4 rotate-180" />Prospects</button>
-                <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="break-words text-lg font-extrabold text-slate-950">{selected.facilityName}</h2><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${STAGE_STYLES[selected.stage]}`}>{STAGE_LABELS[selected.stage]}</span></div><p className="mt-1 text-xs text-slate-500">{selected.facilityType || 'Type à préciser'} · Fiche créée par {selected.ownerName}</p></div>
+                <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="break-words text-lg font-extrabold text-slate-950">{getFacilityDisplayName(selected)}</h2><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${STAGE_STYLES[selected.stage]}`}>{STAGE_LABELS[selected.stage]}</span></div><p className="mt-1 text-xs text-slate-500">Fiche créée par {selected.ownerName}</p></div>
               </div>
               <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex sm:flex-wrap sm:justify-end">
                 <a href={`tel:${selected.phone}`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-extrabold text-blue-900 hover:bg-blue-100"><Phone className="h-4 w-4" />Appeler</a>
@@ -502,7 +503,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
           <h2 id="prospect-convert-title" className="text-lg font-extrabold text-slate-950">Confirmer le passage en client ?</h2>
           <p className="mt-1 text-sm text-slate-600">Cette action rattache la structure au répertoire Clients. Elle est séparée de la création d’une proforma.</p>
           <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-xs">
-            <div><dt className="text-slate-500">Structure</dt><dd className="mt-0.5 font-bold text-slate-900">{selected.facilityName}</dd></div>
+            <div><dt className="text-slate-500">Structure</dt><dd className="mt-0.5 font-bold text-slate-900">{getFacilityDisplayName(selected)}</dd></div>
             <div><dt className="text-slate-500">Contact</dt><dd className="mt-0.5 font-bold text-slate-900">{selected.contactName}</dd></div>
             <div><dt className="text-slate-500">Téléphone</dt><dd className="mt-0.5 font-bold text-slate-900">{selected.phone}</dd></div>
             <div><dt className="text-slate-500">Lieu</dt><dd className="mt-0.5 font-bold text-slate-900">{[selected.neighborhood, selected.city].filter(Boolean).join(', ') || 'À compléter'}</dd></div>

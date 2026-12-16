@@ -28,6 +28,7 @@ import { computeDeliveryTimeWindow, resolveOrderDestinationCoordinates } from '.
 import { api } from '../api';
 import { normalizeCourierPhone } from '../utils/courierDirectory';
 import { LiveDeliveryMap } from './LiveDeliveryMap';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 
 function safeProofImageSource(value?: string): string | undefined {
   const source = value?.trim();
@@ -269,7 +270,7 @@ export const DeliveryTrackingModal: React.FC<DeliveryTrackingModalProps> = ({
     {
       key: 'delivered',
       label: 'Livré à l’établissement',
-      sublabel: `${order.customer.facilityName}`,
+      sublabel: getFacilityDisplayName(order.customer),
       icon: CheckCircle2,
       desc: 'Colis réceptionné, vérifié et émargé par le responsable médical.'
     }
@@ -438,7 +439,7 @@ export const DeliveryTrackingModal: React.FC<DeliveryTrackingModalProps> = ({
 
   // WhatsApp Message
   const whatsappText = encodeURIComponent(
-    `Bonjour ${courierName}, je vous contacte concernant la livraison de la commande Gloryday Pharma n° *${order.reference}* destinée à *${order.customer.facilityName}* (${order.customer.deliveryAddress}). Quel est votre délai estimé d'arrivée ? Merci !`
+    `Bonjour ${courierName}, je vous contacte concernant la livraison de la commande Gloryday Pharma n° *${order.reference}* destinée à *${getFacilityDisplayName(order.customer)}* (${order.customer.deliveryAddress}). Quel est votre délai estimé d'arrivée ? Merci !`
   );
   const whatsappUrl = `https://wa.me/${courierPhone.replace(/\D/g, '')}?text=${whatsappText}`;
 
@@ -459,7 +460,7 @@ export const DeliveryTrackingModal: React.FC<DeliveryTrackingModalProps> = ({
             </h2>
             <p className="text-slate-300 text-xs mt-0.5 flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-              <span>{order.customer.facilityName}</span>
+              <span>{getFacilityDisplayName(order.customer)}</span>
               <span>·</span>
               <span className="text-slate-400">{order.customer.city || 'Libreville'}</span>
             </p>
@@ -715,7 +716,7 @@ export const DeliveryTrackingModal: React.FC<DeliveryTrackingModalProps> = ({
                 <LiveDeliveryMap
                   points={locationPoints}
                   destination={mapDestinationCoords}
-                  destinationLabel={order.customer.facilityName}
+                  destinationLabel={getFacilityDisplayName(order.customer)}
                 />
               </div>
               <aside className="flex flex-col gap-3 rounded-[24px] bg-slate-50 p-3 sm:p-4">
@@ -737,7 +738,7 @@ export const DeliveryTrackingModal: React.FC<DeliveryTrackingModalProps> = ({
                     <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-700"><MapPin className="h-3 w-3" /></span>
                     <div className="min-w-0">
                       <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Destination de la commande {order.reference}</div>
-                      <div className="mt-0.5 truncate text-xs font-extrabold text-slate-900">{order.customer.facilityName}</div>
+                      <div className="mt-0.5 truncate text-xs font-extrabold text-slate-900">{getFacilityDisplayName(order.customer)}</div>
                       <div className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-slate-500">{order.customer.deliveryAddress || deliveryZone}</div>
                       {hasConfirmedOrderGps ? (
                         <div className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 ring-1 ring-emerald-100">
@@ -776,7 +777,7 @@ export const DeliveryTrackingModal: React.FC<DeliveryTrackingModalProps> = ({
             <div className="flex items-start gap-2.5 text-slate-700">
               <MapPin className="w-4 h-4 text-[#0d44e8] shrink-0 mt-0.5" />
               <div>
-                <strong className="text-slate-900">{order.customer.facilityName}</strong>
+                <strong className="text-slate-900">{getFacilityDisplayName(order.customer)}</strong>
                 <div className="text-slate-500 text-[11px]">{order.customer.deliveryAddress}</div>
                 <div className="text-slate-500 text-[11px]">Contact réception : {order.customer.contactName} ({order.customer.phone})</div>
                 {openStreetMapDirectionsUrl ? (

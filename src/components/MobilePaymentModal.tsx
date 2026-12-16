@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Order } from '../types';
 import { getOrderRemainingBalance } from '../utils/orderFinance';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 
 interface MobilePaymentModalProps {
   isOpen: boolean;
@@ -147,7 +148,7 @@ export const MobilePaymentModal: React.FC<MobilePaymentModalProps> = ({
   const generateWhatsAppProofUrl = () => {
     const cleanNum = (operator === 'airtel_money' ? '24177003004' : '24166240399');
     const paymentPeriod = paymentType === 'partial' ? `\n- Solde prévu le : *${plannedRemainderDueDate}*` : '';
-    const msg = `Bonjour Gloryday Pharma Gabon,\nJe transmets le justificatif de paiement ${paymentType === 'partial' ? 'partiel' : 'total'} pour la commande *${order.reference}* :\n- Montant versé : *${paymentAmount.toLocaleString('fr-FR')} FCFA*${paymentPeriod}\n- Opérateur : *${operator === 'airtel_money' ? 'Airtel Money' : 'Moov Money'}*\n- Réf Transaction : *${transactionRef || 'En attente'}*\n- Établissement : *${order.customer.facilityName}*\nMerci de vérifier le versement.`;
+    const msg = `Bonjour Gloryday Pharma Gabon,\nJe transmets le justificatif de paiement ${paymentType === 'partial' ? 'partiel' : 'total'} pour la commande *${order.reference}* :\n- Montant versé : *${paymentAmount.toLocaleString('fr-FR')} FCFA*${paymentPeriod}\n- Opérateur : *${operator === 'airtel_money' ? 'Airtel Money' : 'Moov Money'}*\n- Réf Transaction : *${transactionRef || 'En attente'}*\n- Établissement : *${getFacilityDisplayName(order.customer)}*\nMerci de vérifier le versement.`;
     return `https://wa.me/${cleanNum}?text=${encodeURIComponent(msg)}`;
   };
 
@@ -301,7 +302,7 @@ export const MobilePaymentModal: React.FC<MobilePaymentModalProps> = ({
                   <span>DOUBLON DÉTECTÉ : Référence déjà existante</span>
                 </div>
                 <p className="text-[11px] text-amber-700">
-                  Cette référence est déjà liée à la commande <strong>{duplicateOrder.reference}</strong> ({duplicateOrder.customer.facilityName}).
+                  Cette référence est déjà liée à la commande <strong>{duplicateOrder.reference}</strong> ({getFacilityDisplayName(duplicateOrder.customer)}).
                 </p>
               </div>
             )}

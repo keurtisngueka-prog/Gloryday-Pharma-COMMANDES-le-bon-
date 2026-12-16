@@ -29,6 +29,7 @@ import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
 import { normalizeText } from '../utils/search';
 import { formatInvoiceDate } from '../utils/formatInvoiceDate';
 import { formatProductReference } from '../utils/productDisplay';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 
 interface OrderFinanceModalProps {
   order: Order;
@@ -780,7 +781,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
               <span>Gestion Financière & Logistique : {order.reference}</span>
             </h2>
             <p className="text-[11px] text-slate-400">
-              {order.customer.facilityName}{(canViewPayments || canViewInvoices) && <> · Total Commande : <strong className="text-white font-mono">{order.estimatedTotal.toLocaleString('fr-FR')} FCFA</strong></>}
+              {getFacilityDisplayName(order.customer)}{(canViewPayments || canViewInvoices) && <> · Total Commande : <strong className="text-white font-mono">{order.estimatedTotal.toLocaleString('fr-FR')} FCFA</strong></>}
             </p>
           </div>
           <button
@@ -1100,7 +1101,14 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                           </div>
                           <div className="flex items-center justify-between gap-2 text-xs font-black text-slate-800">
                             <span>Ligne : {line.lineTotal.toLocaleString('fr-FR')} F CFA{(line.savings || 0) > 0 && <span className="ml-1 text-[10px] font-medium text-slate-500">· remise conservée {line.savings!.toLocaleString('fr-FR')} F CFA</span>}</span>
-                            {line.isAddedToInvoice && <button type="button" onClick={() => setCorrectionLines((previous) => previous.filter((_, itemIndex) => itemIndex !== index))} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-200 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50"><Trash2 className="h-3 w-3" />Retirer</button>}
+                            <button
+                              type="button"
+                              onClick={() => setCorrectionLines((previous) => previous.length > 1 ? previous.filter((_, itemIndex) => itemIndex !== index) : previous)}
+                              disabled={correctionLines.length <= 1}
+                              title={correctionLines.length <= 1 ? 'La facture corrigée doit conserver au moins une ligne. Pour retirer toute la facture, utilisez son annulation.' : 'Retirer ce produit de la facture corrigée'}
+                              aria-label={`Retirer ${line.productName} de la facture corrigée`}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-200 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            ><Trash2 className="h-3 w-3" />Retirer</button>
                           </div>
                         </div>
                       );

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Download, FileText, Search } from 'lucide-react';
 import type { InvoiceRecord, Order } from '../types';
 import { downloadInvoiceProjectPdf } from '../utils/pdfGenerator';
+import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facilityDisplay';
 
 type InvoiceEntry = { order: Order; invoice: InvoiceRecord };
 type InvoiceTypeFilter = 'all' | 'facture' | 'avoir';
@@ -48,7 +49,7 @@ export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orde
         invoice.customerOrderNumber || order.customerOrderNumber,
         invoice.clientFacilityName,
         order.customer.invoiceName,
-        order.customer.facilityName,
+        getFacilitySearchText(order.customer),
         order.customer.contactName,
         order.customer.phone,
       ].some((value) => String(value || '').toLocaleLowerCase('fr').includes(query));
@@ -68,7 +69,7 @@ export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orde
       String(invoice.issueDate || '').slice(0, 10),
       invoice.type === 'facture' ? 'Facture' : 'Avoir',
       invoice.number,
-      invoice.clientFacilityName || order.customer.invoiceName || order.customer.facilityName,
+      invoice.clientFacilityName || order.customer.invoiceName || getFacilityDisplayName(order.customer),
       order.customer.contactName || '',
       order.customer.phone || '',
       invoice.orderReference || order.reference,
@@ -138,7 +139,7 @@ export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orde
                   return <tr key={key} className="align-top hover:bg-slate-50/70">
                     <td className="whitespace-nowrap px-3 py-3 text-slate-600">{dateLabel(invoice.issueDate)}</td>
                     <td className="px-3 py-3"><span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-black uppercase ${invoice.type === 'facture' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{invoice.type === 'facture' ? 'Facture' : 'Avoir'}</span><div className="mt-1 font-mono font-black text-slate-950">{invoice.number}</div></td>
-                    <td className="px-3 py-3"><div className="font-bold text-slate-900">{invoice.clientFacilityName || order.customer.invoiceName || order.customer.facilityName}</div><div className="mt-0.5 text-[10px] text-slate-500">{order.customer.contactName || 'Contact non renseigné'} · {order.customer.phone}</div></td>
+                    <td className="px-3 py-3"><div className="font-bold text-slate-900">{getFacilityDisplayName(order.customer)}</div><div className="mt-0.5 text-[10px] text-slate-500">{order.customer.contactName || 'Contact non renseigné'} · {order.customer.phone}</div></td>
                     <td className="px-3 py-3"><div className="font-mono font-bold text-slate-800">{invoice.orderReference || order.reference}</div><div className="mt-0.5 text-[10px] text-slate-500">NB client : {invoice.customerOrderNumber || order.customerOrderNumber || '—'}</div></td>
                     <td className="whitespace-nowrap px-3 py-3 text-right font-black tabular-nums text-slate-900">{money(invoice.totalTTC)}</td>
                     <td className="px-3 py-3"><div className="flex justify-end gap-1.5"><button type="button" onClick={() => void downloadPdf({ order, invoice })} disabled={downloadingKey === key} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 font-bold text-slate-700 hover:bg-white disabled:opacity-50"><Download className="h-3.5 w-3.5" />{downloadingKey === key ? 'PDF…' : 'PDF'}</button>{onOpenFinanceModal && <button type="button" onClick={() => onOpenFinanceModal(order)} className="rounded-lg px-2.5 py-2 font-bold text-emerald-800 hover:bg-emerald-50">Commande</button>}</div></td>
@@ -153,7 +154,7 @@ export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orde
               const key = `${order.id}:${invoice.id}`;
               return <li key={key} className="space-y-2.5 p-3">
                 <div className="flex items-start justify-between gap-3"><div><span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-black uppercase ${invoice.type === 'facture' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{invoice.type === 'facture' ? 'Facture' : 'Avoir'}</span><div className="mt-1 font-mono text-sm font-black text-slate-950">{invoice.number}</div><div className="mt-0.5 text-[10px] text-slate-500">{dateLabel(invoice.issueDate)}</div></div><strong className="shrink-0 text-right text-sm tabular-nums text-slate-900">{money(invoice.totalTTC)}</strong></div>
-                <div><p className="text-xs font-bold text-slate-900">{invoice.clientFacilityName || order.customer.invoiceName || order.customer.facilityName}</p><p className="mt-0.5 text-[10px] text-slate-500">Commande {invoice.orderReference || order.reference} · NB client {invoice.customerOrderNumber || order.customerOrderNumber || '—'}</p></div>
+                <div><p className="text-xs font-bold text-slate-900">{getFacilityDisplayName(order.customer)}</p><p className="mt-0.5 text-[10px] text-slate-500">Commande {invoice.orderReference || order.reference} · NB client {invoice.customerOrderNumber || order.customerOrderNumber || '—'}</p></div>
                 <div className="flex gap-2"><button type="button" onClick={() => void downloadPdf({ order, invoice })} disabled={downloadingKey === key} className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-700 disabled:opacity-50"><Download className="h-3.5 w-3.5" />{downloadingKey === key ? 'Préparation…' : 'Télécharger PDF'}</button>{onOpenFinanceModal && <button type="button" onClick={() => onOpenFinanceModal(order)} className="min-h-9 rounded-lg bg-emerald-50 px-3 text-xs font-bold text-emerald-900">Commande</button>}</div>
               </li>;
             })}

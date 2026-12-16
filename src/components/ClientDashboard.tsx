@@ -51,6 +51,7 @@ import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { MobilePaymentModal } from './MobilePaymentModal';
 import { ClientProfileModal, type ClientProfileSection } from './ClientProfileModal';
 import { OrderConversationModal } from './OrderConversationModal';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 
 interface ClientDashboardProps {
   orders: Order[];
@@ -1085,7 +1086,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 <span className="font-semibold text-slate-700">{activeDeliveryOrder.status}</span>
               </div>
               <h3 className="text-base sm:text-lg font-bold text-slate-900 mt-1">
-                Livraison à {activeDeliveryOrder.customer.facilityName}
+                Livraison à {getFacilityDisplayName(activeDeliveryOrder.customer)}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                 {activeDeliveryOrder.customer.deliveryAddress} · {activeDeliveryOrder.items.length} produit(s) · {activeDeliveryOrder.estimatedTotal.toLocaleString('fr-FR')} FCFA
@@ -1866,7 +1867,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         </div>
                         <p className="mt-1 truncate text-xs font-semibold text-slate-700">Commande {invoice.orderReference || order.reference} · {issueDateLabel}</p>
                         {invoice.correctionReason && <p className="mt-1 line-clamp-1 text-[10px] text-slate-500">Motif de correction : {invoice.correctionReason}</p>}
-                        <p className="mt-1 line-clamp-1 text-[11px] text-slate-500">{lineSummary || invoice.clientFacilityName || order.customer.facilityName}</p>
+                        <p className="mt-1 line-clamp-1 text-[11px] text-slate-500">{lineSummary || getFacilityDisplayName(order.customer)}</p>
                       </div>
                     </div>
                     <div className="flex flex-col gap-3 border-t border-slate-100 pt-3 sm:min-w-[250px] sm:items-end sm:border-0 sm:pt-0">

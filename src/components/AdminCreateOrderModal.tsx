@@ -10,6 +10,7 @@ import { normalizeText } from '../utils/search';
 import { ProductImage } from './ProductImage';
 import { buildGabonDeliveryAddress, isGrandLibrevilleLocality } from '../data/gabonLocations';
 import { detectNeighborhoodFromAddress, extractDeliveryInstructions, getNeighborhoodById } from '../data/librevilleZones';
+import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facilityDisplay';
 
 interface AdminCreateOrderModalProps {
   clients: any[];
@@ -123,7 +124,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const product = orderProducts.find(candidate => candidate.id === selectedProductId);
   const variant = product?.variants?.find(candidate => (candidate.inventoryProductId || candidate.label) === selectedVariant);
   const matchingClients = eligibleClients.filter(candidate =>
-    [candidate.facilityName, candidate.contactName, candidate.phone, candidate.companyPhone, candidate.loginPhone, candidate.secondaryPhone]
+    [getFacilitySearchText(candidate), candidate.contactName, candidate.phone, candidate.companyPhone, candidate.loginPhone, candidate.secondaryPhone]
       .some(value => String(value || '').toLocaleLowerCase('fr').includes(clientSearch.trim().toLocaleLowerCase('fr'))));
   const productQuery = productSearch.trim();
   const normalizedProductQuery = normalizeText(productQuery);
@@ -323,7 +324,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
               <div className="flex items-center gap-2 font-bold"><CheckCircle2 className="h-5 w-5" />{successInvoice ? `Facture ${successInvoice.number} créée` : `Commande enregistrée : ${successOrder.reference}`}</div>
-              <p className="mt-1 text-sm">Client : {successOrder.customer.facilityName} · Total calculé : {formatMoney(successOrder.estimatedTotal)}</p>
+              <p className="mt-1 text-sm">Client : {getFacilityDisplayName(successOrder.customer)} · Total calculé : {formatMoney(successOrder.estimatedTotal)}</p>
               {successOrder.hasQuoteItems && <p className="mt-2 text-xs font-semibold text-amber-800">Certains articles nécessitent un devis ou un réapprovisionnement. Le PDF de commande reste disponible.</p>}
             </div>
             {error && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">{error}</p>}
@@ -342,10 +343,10 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
           <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
             <label className="block text-xs font-bold text-slate-700">
               Fiche client / établissement
-              <input value={clientSearch} onChange={event => setClientSearch(event.target.value)} placeholder="Rechercher un établissement ou téléphone" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-blue-500" />
+              <input value={clientSearch} onChange={event => setClientSearch(event.target.value)} placeholder="Rechercher nom, type de structure ou téléphone" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-blue-500" />
               <select required value={clientId} onChange={event => selectClient(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold outline-none focus:border-blue-500">
                 <option value="">Choisir un client</option>
-                {matchingClients.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.facilityName || candidate.contactName || candidate.phone} — entreprise {candidate.companyPhone || candidate.phone || 'sans téléphone'}{candidate.loginPhone ? ` · connexion ${candidate.loginPhone}` : ' · sans compte'}</option>)}
+                {matchingClients.map(candidate => <option key={candidate.id} value={candidate.id}>{getFacilityDisplayName(candidate)} — entreprise {candidate.companyPhone || candidate.phone || 'sans téléphone'}{candidate.loginPhone ? ` · connexion ${candidate.loginPhone}` : ' · sans compte'}</option>)}
               </select>
             </label>
 

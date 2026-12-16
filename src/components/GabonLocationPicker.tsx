@@ -38,7 +38,7 @@ export const GabonLocationPicker: React.FC<GabonLocationPickerProps> = ({
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="block text-xs font-bold text-slate-700">
-        Ville / commune *
+        Ville / province *
         <select
           id={`${idPrefix}-city`}
           required={!otherCityMode}
@@ -57,7 +57,7 @@ export const GabonLocationPicker: React.FC<GabonLocationPickerProps> = ({
           {GABON_LOCALITIES.map((item) => (
             <option key={item.name} value={item.name}>{item.name} · {item.province}</option>
           ))}
-          <option value="__other__">Autre ville / commune…</option>
+          <option value="__other__">Autre ville / province…</option>
         </select>
         {otherCityMode && (
           <input
@@ -66,7 +66,7 @@ export const GabonLocationPicker: React.FC<GabonLocationPickerProps> = ({
             maxLength={100}
             value={city}
             onChange={(event) => onCityChange(event.target.value)}
-            placeholder="Saisir la ville ou la commune"
+            placeholder="Saisir la ville ou la province"
             className={selectClass}
           />
         )}

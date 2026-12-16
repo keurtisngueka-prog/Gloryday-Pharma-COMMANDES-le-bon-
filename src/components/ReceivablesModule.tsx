@@ -3,6 +3,7 @@ import { AlertCircle, BellRing, CalendarClock, CheckCircle2, ChevronDown, Clock3
 import { api } from '../api';
 import type { CollectionReminder, CollectionReminderChannel, CollectionReminderOutcome, Order } from '../types';
 import { formatCollectionDueDate, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
+import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facilityDisplay';
 
 interface ReceivablesModuleProps {
   orders: Order[];
@@ -108,7 +109,7 @@ export const ReceivablesModule: React.FC<ReceivablesModuleProps> = ({
       if (filter === 'partial' && (getOrderPaidAmount(order) <= 0 || balance <= 0)) return false;
       if (!query) return true;
       const invoiceRefs = (order.invoices || []).map((invoice) => invoice.number).join(' ');
-      return [order.reference, order.customer.facilityName, order.customer.contactName, order.customer.phone, invoiceRefs]
+      return [order.reference, getFacilitySearchText(order.customer), order.customer.contactName, order.customer.phone, invoiceRefs]
         .some((value) => String(value || '').toLocaleLowerCase('fr').includes(query));
     }).sort((a, b) => {
       const overdueDiff = Number(isCollectionOverdue(b)) - Number(isCollectionOverdue(a));
@@ -126,7 +127,7 @@ export const ReceivablesModule: React.FC<ReceivablesModuleProps> = ({
       const key = order.userId || order.customer.phone || order.customer.facilityName;
       const group = map.get(key) || {
         key,
-        name: order.customer.facilityName,
+        name: getFacilityDisplayName(order.customer),
         phone: order.customer.phone,
         orders: [],
         balance: 0,
@@ -189,7 +190,7 @@ export const ReceivablesModule: React.FC<ReceivablesModuleProps> = ({
       const balance = getOrderRemainingBalance(order);
       const age = order.collectionDueDate && isCollectionOverdue(order) ? dayDifference(order.collectionDueDate, today) : 0;
       return [
-        order.customer.facilityName, order.customer.contactName || '', order.customer.phone, order.reference,
+        getFacilityDisplayName(order.customer), order.customer.contactName || '', order.customer.phone, order.reference,
         order.invoices?.filter((invoice) => invoice.type === 'facture').map((invoice) => invoice.number).join(', ') || '',
         order.createdAt.slice(0, 10), order.estimatedTotal || 0, paid, balance,
         order.collectionDueDate || '', age, history[0] ? formatTimestamp(history[0].occurredAt) : '',
@@ -215,7 +216,7 @@ export const ReceivablesModule: React.FC<ReceivablesModuleProps> = ({
         const latest = history[0];
         const overdue = order.collectionDueDate && isCollectionOverdue(order);
         return {
-          Client: order.customer.facilityName,
+          Client: getFacilityDisplayName(order.customer),
           Contact: order.customer.contactName || '',
           Téléphone: order.customer.phone,
           Commande: order.reference,
@@ -394,7 +395,7 @@ export const ReceivablesModule: React.FC<ReceivablesModuleProps> = ({
       {selectedOrder && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm" role="presentation">
           <form onSubmit={(event) => void submitReminder(event)} role="dialog" aria-modal="true" aria-labelledby="collection-reminder-title" className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-950 p-4 text-white"><div><h2 id="collection-reminder-title" className="font-bold">Consigner une relance</h2><p className="mt-0.5 text-xs text-slate-300">{selectedOrder.customer.facilityName} · {selectedOrder.reference}</p></div><button type="button" onClick={() => setSelectedOrder(null)} aria-label="Fermer" className="rounded-full bg-white/10 p-2 hover:bg-white/20"><X className="h-4 w-4" /></button></div>
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-950 p-4 text-white"><div><h2 id="collection-reminder-title" className="font-bold">Consigner une relance</h2><p className="mt-0.5 text-xs text-slate-300">{getFacilityDisplayName(selectedOrder.customer)} · {selectedOrder.reference}</p></div><button type="button" onClick={() => setSelectedOrder(null)} aria-label="Fermer" className="rounded-full bg-white/10 p-2 hover:bg-white/20"><X className="h-4 w-4" /></button></div>
             <div className="space-y-4 p-4 sm:p-5">
               {formError && <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{formError}</div>}
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Solde : {formatMoney(getOrderRemainingBalance(selectedOrder))}.</strong> Enregistrer une relance ne marque pas un paiement comme reçu. Pour un WhatsApp préparé, il faudra encore appuyer sur Envoyer dans WhatsApp.</div>

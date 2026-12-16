@@ -12,6 +12,7 @@ import {
 import { Order } from '../types';
 import { formatOrderWhatsAppMessage, generateWhatsAppOrderUrl, generateWhatsAppWebOrderUrl } from '../utils/whatsapp';
 import { computeDeliveryTimeWindow } from '../data/librevilleZones';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 import { MobilePaymentModal } from './MobilePaymentModal';
 import { OrderPdfDocumentModal } from './OrderPdfDocumentModal';
 import { api } from '../api';
@@ -168,7 +169,7 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
         <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
           <div>
             <span className="text-slate-400 block text-[10px] uppercase">Établissement</span>
-            <strong className="text-slate-900 block truncate">{order.customer.facilityName}</strong>
+            <strong className="text-slate-900 block truncate">{getFacilityDisplayName(order.customer)}</strong>
           </div>
           <div>
             <span className="text-slate-400 block text-[10px] uppercase">Contact WhatsApp</span>

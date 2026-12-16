@@ -19,6 +19,7 @@ import {
 import { Order, OrderStatus } from '../types';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { formatCollectionDueDate, getOrderPaidAmount, getOrderRemainingBalance, isCollectionOverdue } from '../utils/orderFinance';
+import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facilityDisplay';
 
 interface ClientPurchaseHistoryViewProps {
   clients: any[];
@@ -207,7 +208,7 @@ export const ClientPurchaseHistoryView: React.FC<ClientPurchaseHistoryViewProps>
     const q = clientFilterQuery.toLowerCase();
     return enrichedClients.filter(
       (c) =>
-        c.facilityName.toLowerCase().includes(q) ||
+        getFacilitySearchText(c).toLocaleLowerCase('fr').includes(q) ||
         c.contactName.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q)
     );
@@ -393,7 +394,7 @@ export const ClientPurchaseHistoryView: React.FC<ClientPurchaseHistoryViewProps>
             ) : (
               filteredSelectorClients.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.facilityName} ({c.totalOrdersCount} cmd · {c.totalSpent.toLocaleString('fr-FR')} FCFA)
+                  {getFacilityDisplayName(c)} ({c.totalOrdersCount} cmd · {c.totalSpent.toLocaleString('fr-FR')} FCFA)
                 </option>
               ))
             )}
@@ -425,7 +426,7 @@ export const ClientPurchaseHistoryView: React.FC<ClientPurchaseHistoryViewProps>
                 ) : (
                   <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-md text-[9px] ${isSelected ? 'bg-white/20' : 'bg-white'}`}>{c.facilityName.charAt(0).toUpperCase()}</span>
                 )}
-                <span>{c.facilityName}</span>
+                <span>{getFacilityDisplayName(c)}</span>
                 <span
                   className={`text-[10px] font-mono tabular-nums ${
                     isSelected ? 'text-blue-100' : 'text-slate-500'
@@ -450,8 +451,6 @@ export const ClientPurchaseHistoryView: React.FC<ClientPurchaseHistoryViewProps>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3.5">
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-blue-300 font-semibold">
-                  <span>{activeClient.facilityType}</span>
-                  <span aria-hidden="true">·</span>
                   <span>Client sélectionné</span>
                   {activeClient.lastOrderDate && (
                     <>
@@ -464,7 +463,7 @@ export const ClientPurchaseHistoryView: React.FC<ClientPurchaseHistoryViewProps>
                   )}
                 </div>
                 <h3 className="text-lg sm:text-xl font-black text-white mt-0.5">
-                  {activeClient.facilityName}
+                  {getFacilityDisplayName(activeClient)}
                 </h3>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300 mt-1">
                   <span className="flex items-center gap-1">

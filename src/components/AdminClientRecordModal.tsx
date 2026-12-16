@@ -6,6 +6,7 @@ import { GabonLocationPicker } from './GabonLocationPicker';
 import { PhoneNumberInput } from './PhoneNumberInput';
 import { buildGabonDeliveryAddress, isGrandLibrevilleLocality } from '../data/gabonLocations';
 import { getNeighborhoodById } from '../data/librevilleZones';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 
 interface AdminClientRecordModalProps {
   record?: (ClientRecord & { linkedUserId?: string }) | null;
@@ -142,7 +143,7 @@ export const AdminClientRecordModal: React.FC<AdminClientRecordModalProps> = ({ 
             <label className="block text-xs font-bold text-slate-700">Compte de connexion à rattacher
               <select value={linkedUserId} onChange={(event) => setLinkedUserId(event.target.value)} disabled={Boolean(record?.linkedUserId)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold disabled:bg-slate-100">
                 <option value="">Aucun pour le moment</option>
-                {accountOptions.map((account) => <option key={account.linkedUserId} value={account.linkedUserId}>{account.facilityName} — connexion {account.loginPhone || account.phone}</option>)}
+                {accountOptions.map((account) => <option key={account.linkedUserId} value={account.linkedUserId}>{getFacilityDisplayName(account)} — connexion {account.loginPhone || account.phone}</option>)}
               </select>
             </label>
             <p className="mt-1.5 text-[11px] text-slate-600">Le téléphone de connexion reste distinct du numéro de l’entreprise. Le rattachement donne accès à l’historique de ce dossier.</p>

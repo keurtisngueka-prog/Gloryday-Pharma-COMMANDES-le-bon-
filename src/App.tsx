@@ -47,6 +47,75 @@ import { setActiveVolumeDiscountSettings } from './utils/volumeDiscount';
 import { getEffectiveProductPrice, isProductPromoted } from './utils/productPromotions';
 import { userHasPermission } from './permissions';
 
+const PUBLIC_CATALOG_CACHE_KEY = 'gloryday_public_catalog_cache_v1';
+const PUBLIC_PACKS_CACHE_KEY = 'gloryday_public_packs_cache_v1';
+
+function safePublicCatalog(products: Product[]): Product[] {
+  return products.map(product => {
+    const cachedProduct: Product = {
+      ...product,
+      status: 'disponible',
+      variants: product.variants.map(variant => ({ ...variant }))
+    };
+    delete cachedProduct.supplier;
+    delete cachedProduct.imageSourceUrl;
+    delete cachedProduct.stockCountStatus;
+    delete cachedProduct.inventoryStockEntries;
+    delete cachedProduct.stockQuantity;
+    delete cachedProduct.quantityAvailable;
+    delete cachedProduct.alertThreshold;
+    delete cachedProduct.lowStockAlertThreshold;
+    delete cachedProduct.purchasePrice;
+    delete cachedProduct.purchasePriceVerified;
+    delete cachedProduct.hasPhysicalStock;
+    delete cachedProduct.availabilityToConfirm;
+    cachedProduct.variants.forEach(variant => {
+      delete variant.inventoryProductName;
+      delete variant.inventoryProductReference;
+      delete variant.availabilityToConfirm;
+    });
+    return cachedProduct;
+  });
+}
+
+function readCachedPublicCatalog(): Product[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PUBLIC_CATALOG_CACHE_KEY) || 'null');
+    return Array.isArray(parsed) ? parsed as Product[] : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedPublicCatalog(products: Product[]): void {
+  try {
+    const safeCatalog = safePublicCatalog(products);
+    const serialized = JSON.stringify(safeCatalog);
+    // Keep below the common browser storage quota; the live API remains the source of truth.
+    if (serialized.length <= 3_500_000) localStorage.setItem(PUBLIC_CATALOG_CACHE_KEY, serialized);
+  } catch {
+    // A blocked or full browser cache must never prevent normal catalogue use.
+  }
+}
+
+function readCachedPacks(): Pack[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PUBLIC_PACKS_CACHE_KEY) || 'null');
+    return Array.isArray(parsed) ? parsed as Pack[] : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedPacks(packs: Pack[]): void {
+  try {
+    const serialized = JSON.stringify(packs);
+    if (serialized.length <= 1_000_000) localStorage.setItem(PUBLIC_PACKS_CACHE_KEY, serialized);
+  } catch {
+    // Cached packs are only a resilience aid; storage failures are harmless.
+  }
+}
+
 // Components
 import { Navbar } from './components/Navbar';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -234,10 +303,10 @@ export default function App() {
   const [isHelpCenterOpen, setIsHelpCenterOpen] = useState(false);
 
   // Core Data
-  const [products, setProducts] = useState<Product[]>([]);
+  const [products, setProducts] = useState<Product[]>(() => readCachedPublicCatalog());
   const [isCatalogLoading, setIsCatalogLoading] = useState(true);
   const [catalogLoadError, setCatalogLoadError] = useState<string | null>(null);
-  const [packs, setPacks] = useState<Pack[]>([]);
+  const [packs, setPacks] = useState<Pack[]>(() => readCachedPacks());
   const [orders, setOrders] = useState<Order[]>([]);
   const [clients, setClients] = useState<any[]>([]);
   const [quotes, setQuotes] = useState<CommercialQuote[]>([]);
@@ -266,6 +335,14 @@ export default function App() {
     try { localStorage.setItem('gloryday_theme_preference', isDarkTheme ? 'dark' : 'light'); }
     catch { /* Theme remains available for this session if storage is blocked. */ }
   }, [isDarkTheme]);
+
+  useEffect(() => {
+    if (products.length > 0) writeCachedPublicCatalog(products);
+  }, [products]);
+
+  useEffect(() => {
+    if (packs.length > 0) writeCachedPacks(packs);
+  }, [packs]);
 
   useEffect(() => {
     const unlock = () => {
@@ -599,6 +676,7 @@ export default function App() {
       const catalog = await api.getProducts();
       if (expectedGeneration !== authGeneration.current) return;
       setProducts(catalog);
+      writeCachedPublicCatalog(catalog);
       // Product cards render behind the intro as soon as the list arrives.
       // Warm only the first visible thumbnails and cap the wait so a slow image
       // host cannot hold the customer on the brand screen.
@@ -629,6 +707,7 @@ export default function App() {
     // from rendering. Keep each initial request independent.
     if (packsResult.status === 'fulfilled') {
       setPacks(packsResult.value);
+      writeCachedPacks(packsResult.value);
     } else {
       console.warn('Chargement des packs impossible', packsResult.reason);
     }

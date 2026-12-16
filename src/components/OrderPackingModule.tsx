@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertCircle, ArrowLeft, Check, ClipboardCheck, FileText, PackageCheck, Truck } from 'lucide-react';
 import type { Order } from '../types';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 
 interface OrderPackingModuleProps {
   orders: Order[];
@@ -86,7 +87,7 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
           </div>
           <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
             {queue.map(order => <button key={order.id} type="button" onClick={() => { setSelectedId(order.id); setError(''); setMobileDetailOpen(true); }} aria-pressed={selected?.id === order.id} className={`w-full px-4 py-3 text-left transition ${selected?.id === order.id ? 'bg-emerald-50 ring-inset ring-1 ring-emerald-300' : 'hover:bg-white'}`}>
-              <div className="flex items-center justify-between gap-2"><strong className="text-xs font-black text-slate-900">{order.reference} · {order.customer.facilityName}</strong><span className={`h-2 w-2 shrink-0 rounded-full ${order.status === 'Confirmée' ? 'bg-amber-500' : 'bg-emerald-700'}`} /></div>
+              <div className="flex items-center justify-between gap-2"><strong className="text-xs font-black text-slate-900">{order.reference} · {getFacilityDisplayName(order.customer)}</strong><span className={`h-2 w-2 shrink-0 rounded-full ${order.status === 'Confirmée' ? 'bg-amber-500' : 'bg-emerald-700'}`} /></div>
               <p className="mt-1 text-[10px] text-slate-600">{order.items.length} article(s) · {order.status === 'Confirmée' ? 'en attente de préparation' : 'préparation commencée'}</p>
               {order.customerOrderNumber && <p className="mt-1 text-[9px] font-semibold text-slate-500">NB client : {order.customerOrderNumber}</p>}
             </button>)}
@@ -100,7 +101,7 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
             <div className="border-b border-slate-100 pb-3">
               <button type="button" onClick={() => setMobileDetailOpen(false)} className="mb-2 inline-flex items-center gap-1 rounded-md py-1 pr-2 text-[10px] font-bold text-slate-600 lg:hidden"><ArrowLeft className="h-3.5 w-3.5" />File de colisage</button>
               <h3 className="text-sm font-black text-slate-900">Préparer {selected.reference}</h3>
-              <p className="mt-1 text-[10px] text-slate-600">{selected.customer.facilityName}{selected.customerOrderNumber ? ` · NB client : ${selected.customerOrderNumber}` : ''}</p>
+              <p className="mt-1 text-[10px] text-slate-600">{getFacilityDisplayName(selected.customer)}{selected.customerOrderNumber ? ` · NB client : ${selected.customerOrderNumber}` : ''}</p>
             </div>
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[28rem] text-left text-[10px]">

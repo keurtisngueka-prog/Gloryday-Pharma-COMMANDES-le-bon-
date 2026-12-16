@@ -716,6 +716,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   store.deliveryLocations ||= {};
   store.deliveryTrackingSessions ||= {};
   store.clientRecords ||= [];
+  // Hydration above already fetched the catalogue. Avoid immediately querying
+  // the same product and variant tables again on the first screen load.
+  let productsLastRefreshAt = Date.now();
+  let productsRefreshPromise: Promise<Product[]> | null = null;
+  const productRefreshIntervalMs = 3_000;
   const clearDeliveryLocations = async (orderId: string) => {
     if (persistence) {
       try {
@@ -1313,13 +1318,17 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   }));
 
   app.get('/api/products', asyncHandler(async (_req, res) => {
-    if (persistence) {
+    if (persistence && Date.now() - productsLastRefreshAt >= productRefreshIntervalMs) {
+      const pendingRefresh = productsRefreshPromise || persistence.loadProducts();
+      productsRefreshPromise = pendingRefresh;
       try {
-        const latestProducts = await persistence.loadProducts();
-        store.products = latestProducts;
+        store.products = await pendingRefresh;
       } catch (error) {
         if (store.products.length === 0) throw error;
         console.warn('Lecture du catalogue Supabase impossible, conservation du dernier catalogue chargé :', error instanceof Error ? error.message : error);
+      } finally {
+        productsLastRefreshAt = Date.now();
+        if (productsRefreshPromise === pendingRefresh) productsRefreshPromise = null;
       }
     }
     const user = await readSession(_req);
@@ -7569,7 +7578,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         return;
       }
       const originalLines = originalInvoice.lineItems || [];
-      if (originalLines.length === 0 || rawLines.length < originalLines.length) {
+      if (originalLines.length === 0) {
         res.status(409).json({ error: 'Cette ancienne facture ne contient pas le détail par article nécessaire à une correction.' });
         return;
       }
@@ -7580,14 +7589,14 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         res.status(400).json({ error: 'Les références des lignes de facture sont invalides ou en double.' });
         return;
       }
-      const originalLineKeys = originalLines.map((line) => `${line.itemIndex}:${line.quantity}`).sort();
       const submittedExistingLineKeys = rawLines
         .filter((line: any) => originalLines.some((saved) => saved.itemIndex === Number(line?.itemIndex)))
         .map((line: any) => `${Number(line?.itemIndex)}:${Number(line?.quantity)}`)
         .sort();
-      if (JSON.stringify(originalLineKeys) !== JSON.stringify(submittedExistingLineKeys) ||
+      const originalLineKeys = new Set(originalLines.map((line) => `${line.itemIndex}:${line.quantity}`));
+      if (submittedExistingLineKeys.some((key: string) => !originalLineKeys.has(key)) ||
           rawLines.some((line: any) => !originalLines.some((saved) => saved.itemIndex === Number(line?.itemIndex)) && line?.isAddedToInvoice !== true)) {
-        res.status(400).json({ error: 'La correction peut changer la désignation, le conditionnement et les prix; les quantités livrées restent inchangées.' });
+        res.status(400).json({ error: 'La correction peut retirer une ligne, changer la désignation, le conditionnement et les prix, ou ajouter une ligne; les quantités livrées restent inchangées.' });
         return;
       }
 
@@ -8729,10 +8738,18 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     res.json({ success: true });
   }));
 
-  app.get('/api/events', (_req, res) => {
+  app.get('/api/events', asyncHandler(async (_req, res) => {
     const user = (_req as AuthenticatedRequest).authenticatedUser!;
     const requestedSince = Number(_req.query.since);
     const since = Number.isFinite(requestedSince) && requestedSince > 0 ? requestedSince : 0;
+    if (persistence) {
+      try {
+        res.json(await persistence.listNotificationsForUser(user, since));
+        return;
+      } catch (error) {
+        console.warn('Lecture des notifications Supabase impossible, utilisation du cache local :', error instanceof Error ? error.message : error);
+      }
+    }
     const visibleNotifications = store.notifications.filter(notification => {
       if (user.role === 'Super-Admin') {
         return notification.userId === user.id || (!notification.userId && (notification.targetRole === 'all' || notification.targetRole === 'Super-Admin'));
@@ -8744,7 +8761,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
       .slice(0, 30);
     res.json(recentNotifications);
-  });
+  }));
 
   app.get('/api/cron/collection-due-reminders', asyncHandler(async (req, res) => {
     const cronSecret = process.env.CRON_SECRET?.trim() || '';

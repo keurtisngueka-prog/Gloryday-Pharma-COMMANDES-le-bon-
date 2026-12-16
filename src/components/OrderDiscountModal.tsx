@@ -4,6 +4,7 @@ import type { Order, OrderDiscountSummary } from '../types';
 import { api } from '../api';
 import { FREE_DELIVERY_THRESHOLD_FCFA } from '../utils/orderFinance';
 import { getNeighborhoodById } from '../data/librevilleZones';
+import { getFacilityDisplayName } from '../utils/facilityDisplay';
 
 interface OrderDiscountModalProps {
   order: Order;
@@ -95,7 +96,7 @@ export const OrderDiscountModal: React.FC<OrderDiscountModalProps> = ({ order, o
             <span className="rounded-xl bg-emerald-100 p-2 text-emerald-800"><Percent className="h-5 w-5" /></span>
             <div>
               <h2 id="order-discount-title" className="text-lg font-black text-slate-950">Accorder une remise</h2>
-              <p className="mt-1 text-xs text-slate-600">Commande {order.reference} · {order.customer.facilityName}</p>
+              <p className="mt-1 text-xs text-slate-600">Commande {order.reference} · {getFacilityDisplayName(order.customer)}</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-500 hover:bg-white" aria-label="Fermer"><X className="h-5 w-5" /></button>
