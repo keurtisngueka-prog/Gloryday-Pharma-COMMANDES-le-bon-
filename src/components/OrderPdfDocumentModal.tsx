@@ -16,24 +16,13 @@ interface OrderPdfDocumentModalProps {
   isClientView?: boolean;
 }
 
-const PAYMENT_LABELS: Record<string, string> = {
-  especes: 'Espèces à la livraison',
-  airtel_money: 'Airtel Money Gabon',
-  moov_money: 'Moov Money Gabon',
-  virement: 'Virement bancaire',
-  cheque: 'Chèque',
-  en_compte: 'Paiement à terme'
-};
-
 export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
   order,
   pdfDataUrl,
-  onClose,
-  isClientView = false
+  onClose
 }) => {
   const [docMode, setDocMode] = useState<'order' | 'visa'>('order');
-  const [staffApplyCss, setStaffApplyCss] = useState(order.proformaCssApplied === true);
-  const applyCss = isClientView || staffApplyCss;
+  const applyCss = true;
   const [downloadingOrder, setDownloadingOrder] = useState(false);
   const [downloadingVisa, setDownloadingVisa] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -51,10 +40,10 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
     (sum, item) => sum + (Number(item.savings) || 0),
     0
   );
+  const displayedDiscountAmount = Math.max(totalSavings, Number(order.orderDiscountAmount) || 0);
   const deliveryFee = Number(order.deliveryFee ?? order.customer.deliveryFee) || 0;
-  const cssAmount = applyCss ? calculateInvoiceTaxAmounts(itemsSubtotal).cssAmount : 0;
+  const cssAmount = calculateInvoiceTaxAmounts(itemsSubtotal).cssAmount;
   const orderTotal = (Number(order.estimatedTotal) || itemsSubtotal + deliveryFee) + cssAmount;
-  const mobilePayment = order.mobilePayment || order.customer.mobilePayment;
 
   const handleDownloadOrderPdf = async () => {
     setPdfError(null);
@@ -127,13 +116,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
               </button>
             </div>
 
-            {docMode === 'order' && !isClientView && (
-              <label className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] font-semibold text-emerald-900">
-                <input type="checkbox" checked={staffApplyCss} onChange={(event) => setStaffApplyCss(event.target.checked)} className="accent-emerald-700" />
-                CSS 1 % sur proforma
-              </label>
-            )}
-            {docMode === 'order' && isClientView && (
+            {docMode === 'order' && (
               <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] font-semibold text-emerald-900">CSS 1 % incluse</span>
             )}
 
@@ -211,7 +194,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                     Document Officiel A4
                   </span>
                   <h4 className="text-base sm:text-lg font-black text-slate-900">
-                    {docMode === 'order' ? 'PROFORMA INDICATIVE' : 'BON POUR ACCORD & ENGAGEMENT'}
+                    {docMode === 'order' ? 'PROFORMA' : 'BON POUR ACCORD & ENGAGEMENT'}
                   </h4>
                 </div>
                 <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs space-y-0.5 sm:text-right">
@@ -231,9 +214,6 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                   <div className="font-bold text-slate-900 text-sm">
                     {order.customer.invoiceName || order.customer.facilityName || 'Établissement'}
                   </div>
-                  <div className="text-slate-600">
-                    Contact : <strong className="text-slate-800">{order.customer.contactName || order.customer.facilityName}</strong>
-                  </div>
                   <div className="text-slate-600 flex items-center gap-1">
                     <Phone className="w-3 h-3 text-slate-400" />
                     <span>Téléphone : <strong className="text-slate-800 font-mono">{[order.customer.phone, order.customer.secondaryPhone].filter(Boolean).join(' | ')}</strong></span>
@@ -243,7 +223,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                 <div className="space-y-1">
                   <span className="text-[10px] font-black uppercase tracking-wider text-[#0d44e8] flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5" />
-                    Réception & Règlement
+                    Livraison
                   </span>
                   <div className="font-bold text-slate-900">
                     {order.customer.deliveryMode === 'livraison' ? 'Livraison sur site' : 'Retrait en agence'}
@@ -251,17 +231,9 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                   <div className="text-slate-600">
                     Adresse : <strong className="text-slate-800">{order.customer.deliveryAddress || 'Libreville, Gabon'}</strong>
                   </div>
-                  <div className="text-slate-600">
-                    Mode de règlement : <strong className="text-slate-800">{PAYMENT_LABELS[order.customer.paymentMethod] || order.customer.paymentMethod}</strong>
-                    {mobilePayment?.transactionReference && (
-                      <span className="ml-1 font-mono text-emerald-700 font-bold">
-                        (Réf. {mobilePayment.transactionReference})
-                      </span>
-                    )}
-                  </div>
                   {order.customer.notes && (
                     <div className="text-slate-500 italic pt-0.5">
-                      Instructions : {order.customer.notes}
+                      Précisions : {order.customer.notes}
                     </div>
                   )}
                 </div>
@@ -275,7 +247,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                       <th className="py-2.5 px-3">Article et variante</th>
                       <th className="py-2.5 px-3 text-center">Qté</th>
                       <th className="py-2.5 px-3 text-right">Prix unit. (F CFA)</th>
-                      <th className="py-2.5 px-3 text-right">Remise (F CFA)</th>
+                      {totalSavings > 0 && <th className="py-2.5 px-3 text-right">Remise</th>}
                       <th className="py-2.5 px-3 text-right">Total (F CFA)</th>
                     </tr>
                   </thead>
@@ -301,9 +273,9 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                               unitPrice.toLocaleString('fr-FR')
                             )}
                           </td>
-                          <td className="py-2.5 px-3 text-right text-emerald-700 tabular-nums">
+                          {totalSavings > 0 && <td className="py-2.5 px-3 text-right text-emerald-700 tabular-nums">
                             {item.isQuote ? '—' : (Number(item.savings) || 0).toLocaleString('fr-FR')}
-                          </td>
+                          </td>}
                           <td className="py-2.5 px-3 text-right font-bold text-slate-900 tabular-nums">
                             {item.isQuote ? (
                               <span className="text-amber-700">Sur devis</span>
@@ -336,27 +308,14 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                     <span>Sous-total articles</span>
                     <span className="font-semibold tabular-nums">{itemsSubtotal.toLocaleString('fr-FR')} F CFA</span>
                   </div>
-                  {cssAmount > 0 && <div className="flex justify-between text-slate-600"><span>CSS 1 %</span><span className="font-semibold tabular-nums">{cssAmount.toLocaleString('fr-FR')} F CFA</span></div>}
+                  <div className="flex justify-between text-slate-600"><span>CSS 1 %</span><span className="font-semibold tabular-nums">{cssAmount.toLocaleString('fr-FR')} F CFA</span></div>
                   {deliveryFee > 0 && (
                     <div className="flex justify-between text-slate-600">
                       <span>Livraison</span>
                       <span className="font-semibold tabular-nums">{deliveryFee.toLocaleString('fr-FR')} F CFA</span>
                     </div>
                   )}
-                  {totalSavings > 0 && (
-                    <>
-                      <div className="flex justify-between text-emerald-700 font-bold">
-                        <span>Remises incluses</span>
-                        <span className="tabular-nums">-{totalSavings.toLocaleString('fr-FR')} F CFA</span>
-                      </div>
-                      {Number(order.orderDiscountAmount) > 0 && (
-                        <div className="flex justify-between pl-2 text-[10px] font-semibold text-emerald-700">
-                          <span>Dont remise de commande</span>
-                          <span className="tabular-nums">-{Math.min(totalSavings, Number(order.orderDiscountAmount)).toLocaleString('fr-FR')} F CFA</span>
-                        </div>
-                      )}
-                    </>
-                  )}
+                  {displayedDiscountAmount > 0 && <div className="flex justify-between text-emerald-700 font-bold"><span>Remise appliquée</span><span className="tabular-nums">-{displayedDiscountAmount.toLocaleString('fr-FR')} F CFA</span></div>}
                   <div className="pt-2 border-t border-slate-200 flex justify-between items-baseline">
                     <span className="font-black text-[#0d44e8] uppercase text-xs">Total Estimé</span>
                     <span className="text-base font-black text-slate-900 tabular-nums">
@@ -365,6 +324,12 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {docMode === 'order' && (
+                <p className="border-t border-slate-200 pt-2 text-[10px] font-medium text-slate-500">
+                  Virement ECOBANK · RIB 40024 00002 36188011806 64 · glorydaypharma@gmail.com
+                </p>
+              )}
 
               {/* 3-Signature Approval Block when in Visa Mode */}
               {docMode === 'visa' && (

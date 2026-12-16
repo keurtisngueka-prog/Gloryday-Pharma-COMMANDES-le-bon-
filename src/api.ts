@@ -715,7 +715,7 @@ export const api = {
     return result.updatedIds;
   },
 
-  async createOrder(customer: Order['customer'], items: CartItem[], idempotencyKey: string, proformaCssApplied = false): Promise<Order> {
+  async createOrder(customer: Order['customer'], items: CartItem[], idempotencyKey: string, proformaCssApplied = true): Promise<Order> {
     try {
       return await request<Order>('/api/orders', {
         method: 'POST',

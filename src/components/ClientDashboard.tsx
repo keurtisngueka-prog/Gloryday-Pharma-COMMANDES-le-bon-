@@ -2095,9 +2095,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                 const deliveryLineStatus = item.isQuote
                                   ? 'À chiffrer'
                                   : remainingQuantity === 0
-                                    ? 'Tout remis'
+                                    ? 'Tout livré'
                                     : deliveredQuantity > 0
-                                      ? 'Remise partielle'
+                                      ? 'Livraison partielle'
                                       : item.isDeferredStock
                                         ? 'Confirmation en cours'
                                         : 'En préparation';
@@ -2112,8 +2112,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                     <div className="mt-2 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                                       <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Demandé au départ</div><div className="mt-0.5 text-xs font-black tabular-nums text-slate-800">{originalQuantity}</div></div>
                                       <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Quantité retenue</div><div className="mt-0.5 text-xs font-black tabular-nums text-slate-800">{item.quantity}</div></div>
-                                      <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Remis</div><div className="mt-0.5 text-xs font-black tabular-nums text-emerald-800">{deliveredQuantity}</div></div>
-                                      <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Reste</div><div className="mt-0.5 text-xs font-black tabular-nums text-amber-800">{remainingQuantity}</div></div>
+                                      <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">Livré</div><div className="mt-0.5 text-xs font-black tabular-nums text-emerald-800">{deliveredQuantity}</div></div>
+                                      <div className="rounded-lg bg-white px-1.5 py-1.5"><div className="text-[9px] font-bold text-slate-400">À livrer</div><div className="mt-0.5 text-xs font-black tabular-nums text-amber-800">{remainingQuantity}</div></div>
                                     </div>
                                     {closedRemainderQuantity > 0 && (
                                       <p className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-2 text-[10px] leading-relaxed text-emerald-900">
@@ -2123,10 +2123,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                     {remainingQuantity > 0 && !item.isQuote && (
                                       <p className="mt-2 text-[10px] leading-relaxed text-slate-600">
                                         {nextPendingDelivery
-                                          ? <>Prochaine remise prévue : <strong>{nextPendingDelivery}</strong></>
+                                          ? <>Prochaine livraison prévue : <strong>{nextPendingDelivery}</strong></>
                                           : item.isDeferredStock
                                             ? 'Gloryday Pharma confirme les modalités et vous informera ici de la suite de votre commande.'
-                                            : 'La date de remise du reliquat sera affichée dès qu’elle sera confirmée.'}
+                                            : 'La date de livraison du reliquat sera affichée dès qu’elle sera confirmée.'}
                                       </p>
                                     )}
                                   </div>

@@ -763,7 +763,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
       'statut_commande',
       'Quantités remises / reliquat',
       order.reference,
-      `${lines.reduce((sum, line) => sum + line.quantity, 0)} unité(s) remises ; ${isPartialDelivery ? 'reliquat conservé à fournir' : 'commande entièrement remise'}. ${notes}`
+      `${lines.reduce((sum, line) => sum + line.quantity, 0)} unité(s) livrées ; ${isPartialDelivery ? 'reliquat conservé à fournir' : 'commande entièrement livrée'}. ${notes}`
     );
     } finally {
       deliverySubmitLockRef.current = false;
@@ -1410,19 +1410,19 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                     <div key={`${item.productId}-${item.variant}-${itemIndex}`} className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_115px_150px] sm:items-center">
                       <div>
                         <strong className="block text-sm text-slate-900">{formatProductNameWithVariant(item.productName, item.variant)}</strong>
-                        <span className="text-xs text-slate-500">Commandé {item.quantity} · déjà remis {delivered} · reste {remaining}</span>
+                        <span className="text-xs text-slate-500">Commandé {item.quantity} · déjà livré {delivered} · reste {remaining}</span>
                         {item.isQuote || Number(item.price) <= 0 ? (
                           <span className="mt-0.5 block text-[11px] font-semibold text-amber-700">À chiffrer avant remise</span>
                         ) : item.isDeferredStock ? (
                           <span className={`mt-1 block text-[11px] font-semibold ${allocatedReady > 0 ? 'text-emerald-800' : 'text-amber-800'}`}>
                             {allocatedReady > 0
-                              ? `${allocatedReady} unité(s) réapprovisionnée(s), prête(s) à remettre${remaining > allocatedReady ? ` · ${remaining - allocatedReady} en reliquat` : ''}`
+                              ? `${allocatedReady} unité(s) réapprovisionnée(s), prête(s) à livrer${remaining > allocatedReady ? ` · ${remaining - allocatedReady} en reliquat` : ''}`
                               : 'Réapprovisionnement requis avant la remise; le reste reste en reliquat.'}
                           </span>
                         ) : null}
                       </div>
                       <label className="text-xs font-semibold text-slate-600">
-                        Remis aujourd’hui
+                        Livré aujourd’hui
                         <input
                           type="number"
                           min="0"
@@ -1432,11 +1432,11 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                           disabled={remaining === 0 || (isDeferred && allocatedReady === 0)}
                           onChange={(event) => setDeliveryQuantities((current) => ({ ...current, [itemIndex]: event.target.value }))}
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums disabled:bg-slate-100"
-                          aria-label={`Quantité remise aujourd’hui pour ${item.productName}`}
+                          aria-label={`Quantité livrée aujourd’hui pour ${item.productName}`}
                         />
                       </label>
                       <span className={`rounded-full px-2.5 py-1 text-center text-[11px] font-bold ${remaining === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
-                        {remaining === 0 ? 'Entièrement remis' : 'Reliquat à fournir'}
+                        {remaining === 0 ? 'Entièrement livré' : 'Reliquat à fournir'}
                       </span>
                     </div>
                   );

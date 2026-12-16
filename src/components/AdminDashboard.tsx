@@ -1764,7 +1764,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <li key={`${order.id}-deferred-${index}`} className="rounded-lg border border-amber-200/80 bg-white/80 p-2.5 text-[11px] text-amber-950">
                               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                                 <strong className="min-w-0">{productName}</strong>
-                                <strong className="shrink-0 tabular-nums">{isQuote ? 'À chiffrer' : remaining <= 0 ? 'Tout remis' : allocatedReady >= remaining ? `${allocatedReady} prêt(s) à remettre` : allocatedReady > 0 ? `${allocatedReady} prêt(s) · ${restockNeed} à réapprovisionner` : `${remaining} à fournir`}</strong>
+                                <strong className="shrink-0 tabular-nums">{isQuote ? 'À chiffrer' : remaining <= 0 ? 'Tout livré' : allocatedReady >= remaining ? `${allocatedReady} prêt(s) à livrer` : allocatedReady > 0 ? `${allocatedReady} prêt(s) · ${restockNeed} à réapprovisionner` : `${remaining} à fournir`}</strong>
                               </div>
                               <div className="mt-2 space-y-1.5">
                                 {variants.map((variantLine, variantIndex) => (
@@ -1774,7 +1774,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       <span className="rounded-md bg-white px-2 py-1 text-slate-700">Demandées <strong className="tabular-nums">{variantLine.requested}</strong></span>
                                       <span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-800">Prêtes <strong className="tabular-nums">{variantLine.allocatedReady}</strong></span>
                                       <span className={`rounded-md px-2 py-1 ${variantLine.restockNeed > 0 ? 'bg-amber-100 text-amber-950' : 'bg-slate-100 text-slate-600'}`}>À recevoir <strong className="tabular-nums">{variantLine.restockNeed}</strong></span>
-                                      {variantLine.delivered > 0 && <span className="rounded-md bg-blue-50 px-2 py-1 text-blue-800">Déjà remis <strong className="tabular-nums">{variantLine.delivered}</strong></span>}
+                                      {variantLine.delivered > 0 && <span className="rounded-md bg-blue-50 px-2 py-1 text-blue-800">Déjà livré <strong className="tabular-nums">{variantLine.delivered}</strong></span>}
                                     </div>
                                   </div>
                                 ))}
@@ -1782,9 +1782,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               {!isQuote && remaining <= 0 ? (
                                 <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">Tous les articles de cette ligne ont été remis.</p>
                               ) : !isQuote && allocatedReady > 0 && restockNeed === 0 ? (
-                                <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800"><strong>Réapprovisionnement effectué.</strong> {allocatedReady} unité(s) sont affectées à cette commande et prêtes à remettre.</p>
+                                <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800"><strong>Réapprovisionnement effectué.</strong> {allocatedReady} unité(s) sont affectées à cette commande et prêtes à livrer.</p>
                               ) : !isQuote && allocatedReady > 0 ? (
-                                <p className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-[10px] leading-relaxed text-amber-900"><strong>Réapprovisionnement partiel.</strong> {allocatedReady} unité(s) affectées et prêtes à remettre ; {restockNeed} restent à réapprovisionner.</p>
+                                <p className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-[10px] leading-relaxed text-amber-900"><strong>Réapprovisionnement partiel.</strong> {allocatedReady} unité(s) affectées et prêtes à livrer ; {restockNeed} restent à réapprovisionner.</p>
                               ) : availableAtOrder === undefined ? (
                                 <p className="mt-1 text-[10px] leading-relaxed text-amber-900">Stock au moment de la commande non enregistré. Relever le stock actuel avant de confirmer une quantité ou une date.</p>
                               ) : availableAtOrder === 0 ? (
@@ -1792,7 +1792,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               ) : (
                                 <p className="mt-1 text-[10px] leading-relaxed text-amber-900"><strong>Stock insuffisant à la commande.</strong> Demandé : {requested} · stock constaté : {availableAtOrder} · manque initial : {shortfall}.</p>
                               )}
-                              {delivered > 0 && <span className="mt-1 block text-[10px] text-slate-600">Déjà remis : {delivered}</span>}
+                              {delivered > 0 && <span className="mt-1 block text-[10px] text-slate-600">Déjà livré : {delivered}</span>}
                               {canReceiveStock && restockNeed > 0 && !isQuote && products.some(product => product.id === productId) && (
                                 <button
                                   type="button"

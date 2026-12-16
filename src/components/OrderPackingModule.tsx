@@ -93,7 +93,7 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
             </button>)}
             {queue.length === 0 && <p className="p-6 text-center text-xs text-slate-500">Aucune commande à préparer dans ce filtre.</p>}
           </div>
-          <p className="border-t border-slate-100 p-3 text-[9px] text-slate-500">Une livraison partielle conserve les quantités restant à remettre.</p>
+          <p className="border-t border-slate-100 p-3 text-[9px] text-slate-500">Une livraison partielle conserve les quantités restant à livrer.</p>
         </aside>
 
         <main className={`${mobileDetailOpen ? 'block' : 'hidden'} min-w-0 p-4 sm:p-5 lg:block`} aria-label="Détail du colisage">
@@ -105,7 +105,7 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
             </div>
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[28rem] text-left text-[10px]">
-                <thead><tr className="border-b border-slate-200 text-[9px] font-black uppercase text-slate-500"><th className="py-2 pr-3">Article · réf.</th><th className="px-2 py-2 text-right">Commandé</th><th className="px-2 py-2 text-right">Déjà remis</th><th className="py-2 pl-2 text-right">Reste</th></tr></thead>
+                <thead><tr className="border-b border-slate-200 text-[9px] font-black uppercase text-slate-500"><th className="py-2 pr-3">Article · réf.</th><th className="px-2 py-2 text-right">Commandé</th><th className="px-2 py-2 text-right">Déjà livré</th><th className="py-2 pl-2 text-right">Reste</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">{selected.items.map((item, index) => {
                   const fulfilled = Math.min(item.quantity, alreadyFulfilled(selected, index));
                   const remaining = Math.max(0, item.quantity - fulfilled);
@@ -118,7 +118,7 @@ export const OrderPackingModule: React.FC<OrderPackingModuleProps> = ({
                 })}</tbody>
               </table>
             </div>
-            {selected.isPartialDelivery && <div className="mt-4 rounded-xl border border-amber-200 bg-amber-100/70 p-3"><p className="text-[10px] font-black text-amber-950">Reliquat à remettre plus tard</p><p className="mt-1 text-[9px] leading-relaxed text-amber-950">Les quantités déjà remises et le reste sont calculés à partir des remises enregistrées sur la commande.</p></div>}
+            {selected.isPartialDelivery && <div className="mt-4 rounded-xl border border-amber-200 bg-amber-100/70 p-3"><p className="text-[10px] font-black text-amber-950">Reliquat à livrer plus tard</p><p className="mt-1 text-[9px] leading-relaxed text-amber-950">Les quantités déjà livrées et le reste sont calculés à partir des livraisons enregistrées sur la commande.</p></div>}
             <details className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 lg:hidden">
               <summary className="cursor-pointer text-[10px] font-bold text-slate-800">Documents & réception</summary>
               <div className="mt-2 space-y-1 text-[9px] text-slate-600"><p>NB client : <strong>{selected.customerOrderNumber || 'Non renseigné'}</strong></p><p>Documents émis : <strong>{selected.invoices?.length || 0} facture(s)</strong></p></div>

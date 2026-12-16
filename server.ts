@@ -5655,8 +5655,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'Le choix d’application de la CSS sur la proforma est invalide.' });
       return;
     }
-    // Client proformas always include the CSS; only staff-created proformas can opt out.
-    const proformaCssApplied = !isStaffOrderCreation || req.body?.proformaCssApplied === true;
+    // The 1% CSS is always included on proformas, including staff-created orders.
+    const proformaCssApplied = true;
     const requestedItems = req.body?.items;
     if (!clientProfile || (isStaffOrderCreation && !clientRecordId) || !Array.isArray(requestedItems) || requestedItems.length === 0 || requestedItems.length > 100) {
       res.status(400).json({ error: 'Informations client et articles requis.' });

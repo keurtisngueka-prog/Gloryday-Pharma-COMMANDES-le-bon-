@@ -1120,7 +1120,7 @@ export default function App() {
     }
   };
 
-  const handleConfirmAndSubmitOrder = async (proformaCssApplied = false) => {
+  const handleConfirmAndSubmitOrder = async (proformaCssApplied = true) => {
     if (!pendingCustomerInfo || cartItems.length === 0) return;
     if (!currentUser || currentUser.role !== 'client') {
       setIsAuthModalOpen(true);

@@ -281,7 +281,7 @@ export const DraftsManagerModal: React.FC<DraftsManagerModalProps> = ({
               <div>
                 <strong className="block font-bold">Connexion internet indisponible ou instable</strong>
                 <p className="text-amber-800 text-[11px] mt-0.5">
-                  Toutes les modifications apportées à vos brouillons sont enregistrées localement sur votre téléphone ou ordinateur. Vous pouvez aussi générer une proforma indicative PDF ou envoyer le récapitulatif par WhatsApp même sans accès au serveur !
+                  Toutes les modifications apportées à vos brouillons sont enregistrées localement sur votre téléphone ou ordinateur. Vous pouvez aussi générer une proforma PDF ou envoyer le récapitulatif par WhatsApp même sans accès au serveur !
                 </p>
               </div>
             </div>

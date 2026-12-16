@@ -207,10 +207,10 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
       {/* PDF Actions */}
       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 mb-4 text-left">
         <span className="text-xs font-bold text-slate-900 block mb-2">
-          Proforma indicative (PDF A4)
+          Proforma (PDF A4)
         </span>
         <p className="mb-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-[11px] leading-relaxed text-blue-900">
-          Cette proforma récapitule votre demande enregistrée. Elle est indicative et ne vaut pas facture. Gloryday Pharma doit encore confirmer la disponibilité, le délai et le montant définitif.
+          Cette proforma récapitule votre demande enregistrée. Elle ne vaut pas facture. Gloryday Pharma doit encore confirmer la disponibilité, le délai et le montant définitif.
         </p>
         <div className="grid grid-cols-2 gap-2">
           <button

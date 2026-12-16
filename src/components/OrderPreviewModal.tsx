@@ -36,7 +36,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
             <FileText className="w-5 h-5 text-[#0d44e8]" />
             <div>
               <h3 className="font-bold text-sm sm:text-base text-slate-900 leading-tight">
-                Aperçu de la proforma indicative
+                Aperçu de la proforma
               </h3>
               <p className="text-[11px] text-slate-500">
                 Vérifiez les articles et vos coordonnées avant transmission
@@ -66,7 +66,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
             </div>
             <div className="text-right">
               <span className="text-[10px] font-bold uppercase text-slate-400 block">Document</span>
-              <span className="text-xs font-bold text-slate-900 block">Proforma indicative</span>
+              <span className="text-xs font-bold text-slate-900 block">Proforma</span>
               <span className="text-[11px] text-slate-500">{new Date().toLocaleDateString('fr-FR')}</span>
             </div>
           </div>
@@ -171,6 +171,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
                 <strong className="block">CSS 1 % incluse sur la proforma</strong>
                 <span className="font-normal text-emerald-800">Calculée sur les articles, hors frais de livraison. TVA : 0 % non appliquée.</span>
               </p>
+              <p className="text-[10px] font-medium text-slate-600">Virement ECOBANK · RIB 40024 00002 36188011806 64 · glorydaypharma@gmail.com</p>
               {volumeSummary.totalSavings > 0 && (
                 <p className="text-emerald-700 font-bold">
                   ✨ Remise volume appliquée : -{volumeSummary.totalSavings.toLocaleString('fr-FR')} F CFA

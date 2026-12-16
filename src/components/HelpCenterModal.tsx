@@ -28,7 +28,7 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({ isOpen, role =
         { title: 'Factures à rechercher ou exporter', description: 'Recherchez par numéro ou par client dans l’archive, ouvrez la pièce et téléchargez-la ou imprimez-la.', destination: 'admin-invoices' },
         { title: 'Commandes à traiter', description: 'Ouvrez une commande pour vérifier les articles, répondre aux demandes du client, préparer la remise et consulter les documents.', destination: 'admin-orders' },
         { title: 'Prospection et relances', description: 'Consignez les coordonnées de la structure, le contact, les échanges et la prochaine action. Une relance planifiée doit être attribuée à un responsable.', destination: 'clients-list' },
-        { title: 'Commande avec stock manquant', description: 'Vérifiez chaque ligne. Réceptionnez les articles manquants depuis la commande pour les affecter à celle-ci. Si seule une partie peut être fournie, enregistrez la quantité remise et le reliquat; si le client accepte une quantité réduite, consignez son accord avant d’ajuster la proforma.', destination: 'admin-orders' },
+        { title: 'Commande avec stock manquant', description: 'Vérifiez chaque ligne. Réceptionnez les articles manquants depuis la commande pour les affecter à celle-ci. Si seule une partie peut être fournie, enregistrez la quantité livrée et le reliquat; si le client accepte une quantité réduite, consignez son accord avant d’ajuster la proforma.', destination: 'admin-orders' },
       ]
     : [
         { title: 'Passer une commande', description: 'Dans le catalogue, choisissez les articles et ajoutez-les au panier. L’équipe confirme ensuite la commande et sa disponibilité.', destination: 'catalog' },
