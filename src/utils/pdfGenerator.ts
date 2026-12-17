@@ -686,7 +686,12 @@ export async function generateInvoiceProjectPdf(
       }))
     : (order.items || []);
   const hasInvoiceDiscounts = invoiceItems.some((item) => !item.isQuote && Number(item.savings) > 0);
-  const columns = hasInvoiceDiscounts ? [21, 76, 13, 24, 20, 28] : [21, 84, 13, 30, 34];
+  const compactInvoice = invoiceItems.length >= 10 && invoiceItems.length <= 15;
+  // Give product names more room on dense invoices, including when the
+  // optional discount column is present. Both layouts total the A4 content width.
+  const columns = compactInvoice
+    ? hasInvoiceDiscounts ? [17, 85, 10, 22, 18, 30] : [17, 91, 10, 32, 32]
+    : hasInvoiceDiscounts ? [21, 76, 13, 24, 20, 28] : [21, 84, 13, 30, 34];
   const x = [margin];
   columns.forEach((width) => x.push(x[x.length - 1] + width));
   const referenceX = x[0] + 3;
@@ -696,20 +701,22 @@ export async function generateInvoiceProjectPdf(
   const discountX = hasInvoiceDiscounts ? x[5] - 3 : 0;
   const totalX = x[x.length - 1] - 3;
   const drawTableHeader = (top: number) => {
+    const headerHeight = compactInvoice ? 8.5 : 11;
+    const headerTextY = top + (compactInvoice ? 5.8 : 7.2);
     doc.setFillColor(brandGreen[0], brandGreen[1], brandGreen[2]);
-    doc.rect(margin, top, contentWidth, 11, 'F');
+    doc.rect(margin, top, contentWidth, headerHeight, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('times', 'bold');
-    doc.setFontSize(11.2);
-    doc.text('Référence', referenceX, top + 7.2);
-    doc.text('Désignation', designationX, top + 7.2);
-    doc.text('Qté', quantityX, top + 7.2, { align: 'center' });
-    doc.text('P.U. HT', unitPriceX, top + 7.2, { align: 'right' });
-    if (hasInvoiceDiscounts) doc.text('Remise', discountX, top + 7.2, { align: 'right' });
-    doc.text('Montant HT', totalX, top + 7.2, { align: 'right' });
+    doc.setFontSize(compactInvoice ? 8.4 : 11.2);
+    doc.text('Référence', referenceX, headerTextY);
+    doc.text('Désignation', designationX, headerTextY);
+    doc.text('Qté', quantityX, headerTextY, { align: 'center' });
+    doc.text('P.U. HT', unitPriceX, headerTextY, { align: 'right' });
+    if (hasInvoiceDiscounts) doc.text('Remise', discountX, headerTextY, { align: 'right' });
+    doc.text('Montant HT', totalX, headerTextY, { align: 'right' });
     doc.setDrawColor(255, 255, 255);
     doc.setLineWidth(0.2);
-    x.forEach((edge) => doc.line(edge, top, edge, top + 11));
+    x.forEach((edge) => doc.line(edge, top, edge, top + headerHeight));
   };
 
   const includeStamp = invoice.includeStamp === true;
@@ -717,33 +724,34 @@ export async function generateInvoiceProjectPdf(
     text(amountInFrenchWords(invoice.totalTTC)),
     contentWidth - 8,
   );
-  const compactInvoice = invoiceItems.length >= 10 && invoiceItems.length <= 15;
   const totalsHeight = compactInvoice
-    ? Math.max(50, 42 + amountInWordsLines.length * 4.2)
+    ? Math.max(46, 41 + amountInWordsLines.length * 3.2)
     : Math.max(52, 45 + amountInWordsLines.length * 4.2);
-  const signatureHeight = 32;
+  const signatureHeight = compactInvoice ? 26 : 32;
   const finalContentReserve = 7 + totalsHeight + 6 + signatureHeight + 22;
   const finalContentLimit = pageHeight - finalContentReserve;
   let y = clientTop + clientHeight + 5;
   drawTableHeader(y);
-  y += 11;
-  // Keep long invoices compact on A4 while preserving a readable minimum.
-  // Very large or unusually long descriptions continue onto a second page.
-  const rowSpace = Math.max(compactInvoice ? 4.2 : 5, (finalContentLimit - y - 2) / Math.max(1, invoiceItems.length));
-  const invoiceRowFontSize = Math.max(compactInvoice ? 8 : 8.6, Math.min(12.2, (rowSpace - 0.8) / 0.46));
-  const invoiceRowLineHeight = invoiceRowFontSize * (compactInvoice ? 0.36 : 0.4);
-  const invoiceMinimumRowHeight = Math.max(compactInvoice ? 4.2 : 4.8, Math.min(compactInvoice ? 8 : 10.5, rowSpace));
+  y += compactInvoice ? 8.5 : 11;
+  // Keep 13–14 line items readable: long designations wrap inside their
+  // wider cell instead of shrinking all text to force a single line.
+  const rowSpace = Math.max(compactInvoice ? 5.5 : 5, (finalContentLimit - y - 2) / Math.max(1, invoiceItems.length));
+  const invoiceRowFontSize = compactInvoice
+    ? 8.4
+    : Math.max(8.6, Math.min(12.2, (rowSpace - 0.8) / 0.46));
+  const invoiceRowLineHeight = invoiceRowFontSize * (compactInvoice ? 0.33 : 0.4);
+  const invoiceMinimumRowHeight = compactInvoice ? 5.7 : Math.max(4.8, Math.min(10.5, rowSpace));
   invoiceItems.forEach((item, index) => {
     const label = text(formatProductNameWithVariant(item.productName || 'Article', item.variant));
     doc.setFont('times', 'normal');
     doc.setFontSize(invoiceRowFontSize);
     const labelLines = doc.splitTextToSize(label, columns[1] - 7);
-    const rowHeight = Math.max(invoiceMinimumRowHeight, labelLines.length * invoiceRowLineHeight + 1);
+    const rowHeight = Math.max(invoiceMinimumRowHeight, labelLines.length * invoiceRowLineHeight + (compactInvoice ? 0.45 : 1));
     if (y + rowHeight > finalContentLimit) {
       doc.addPage();
       y = 20;
       drawTableHeader(y);
-      y += 10;
+      y += compactInvoice ? 8.5 : 10;
     }
     if (index % 2 === 1) {
       doc.setFillColor(pale[0], pale[1], pale[2]);
@@ -838,34 +846,34 @@ export async function generateInvoiceProjectPdf(
   doc.rect(stampX, signatureTop, signatureWidth, signatureHeight, 'S');
   doc.setTextColor(muted[0], muted[1], muted[2]);
   doc.setFont('times', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(compactInvoice ? 9 : 10);
   doc.text('SIGNATURE DU CLIENT', margin + 4, signatureTop + 5.5);
   doc.setFont('times', 'normal');
-  doc.setFontSize(9.8);
-  doc.text('Nom, date et signature', margin + 4, signatureTop + 27);
+  doc.setFontSize(compactInvoice ? 8.6 : 9.8);
+  doc.text('Nom, date et signature', margin + 4, signatureTop + (compactInvoice ? 21 : 27));
   if (includeStamp) {
     doc.setDrawColor(brandGreen[0], brandGreen[1], brandGreen[2]);
     doc.setLineWidth(0.75);
-    doc.rect(stampX + 2, signatureTop + 2, signatureWidth - 4, 28, 'S');
+    doc.rect(stampX + 2, signatureTop + 2, signatureWidth - 4, compactInvoice ? 22 : 28, 'S');
     doc.setLineWidth(0.35);
-    doc.rect(stampX + 3.2, signatureTop + 3.2, signatureWidth - 6.4, 25.6, 'S');
+    doc.rect(stampX + 3.2, signatureTop + 3.2, signatureWidth - 6.4, compactInvoice ? 19.6 : 25.6, 'S');
     doc.setTextColor(brandGreen[0], brandGreen[1], brandGreen[2]);
     doc.setFont('times', 'bold');
-    doc.setFontSize(11.4);
-    doc.text('GLORYDAY PHARMA', stampX + signatureWidth / 2, signatureTop + 9, { align: 'center' });
+    doc.setFontSize(compactInvoice ? 10 : 11.4);
+    doc.text('GLORYDAY PHARMA', stampX + signatureWidth / 2, signatureTop + (compactInvoice ? 8.5 : 9), { align: 'center' });
     doc.setFont('times', 'normal');
-    doc.setFontSize(8.4);
-    doc.text(text('Consommables, réactifs, équipements médicaux'), stampX + signatureWidth / 2, signatureTop + 17, { align: 'center' });
-    doc.setFontSize(8.4);
-    doc.text('+241 77 00 30 04 / +241 66 24 03 99', stampX + signatureWidth / 2, signatureTop + 23, { align: 'center' });
+    doc.setFontSize(compactInvoice ? 7.3 : 8.4);
+    doc.text(text('Consommables, réactifs, équipements médicaux'), stampX + signatureWidth / 2, signatureTop + (compactInvoice ? 15.5 : 17), { align: 'center' });
+    doc.setFontSize(compactInvoice ? 7.3 : 8.4);
+    doc.text('+241 77 00 30 04 / +241 66 24 03 99', stampX + signatureWidth / 2, signatureTop + (compactInvoice ? 21 : 23), { align: 'center' });
   } else {
     doc.setTextColor(muted[0], muted[1], muted[2]);
     doc.setFont('times', 'bold');
-    doc.setFontSize(9.4);
+    doc.setFontSize(compactInvoice ? 8.6 : 9.4);
     doc.text('CACHET GLORYDAY PHARMA', stampX + signatureWidth / 2, signatureTop + 10, { align: 'center' });
     doc.setFont('times', 'normal');
-    doc.setFontSize(8.8);
-    doc.text('Espace réservé au cachet', stampX + signatureWidth / 2, signatureTop + 21, { align: 'center' });
+    doc.setFontSize(compactInvoice ? 8 : 8.8);
+    doc.text('Espace réservé au cachet', stampX + signatureWidth / 2, signatureTop + (compactInvoice ? 19 : 21), { align: 'center' });
   }
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
