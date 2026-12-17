@@ -135,6 +135,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
 
   // Partial Delivery State
   const [partialNotes, setPartialNotes] = useState(order.partialDeliveryNotes || '');
+  const [showPartialNotes, setShowPartialNotes] = useState(Boolean(order.partialDeliveryNotes));
   const [deliveryQuantities, setDeliveryQuantities] = useState<Record<number, string>>({});
   const [unreservedStockSaleItems, setUnreservedStockSaleItems] = useState<Record<number, boolean>>({});
 
@@ -711,7 +712,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     });
     const notes = partialNotes.trim();
     if (!lines.length && !notes) {
-      setSaveError('Saisissez une quantité réellement remise ou expliquez le reliquat à fournir.');
+      setSaveError('Saisissez au moins une quantité livrée, ou ajoutez une observation sur le reliquat.');
       return;
     }
     const overLimit = lines.find((line) => line.quantity > getOrderRemainingQuantity(order, line.itemIndex));
@@ -759,7 +760,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     logAuditEvent(
       currentUser,
       'statut_commande',
-      'Quantités remises / reliquat',
+      'Quantités livrées / reliquat',
       order.reference,
       `${lines.reduce((sum, line) => sum + line.quantity, 0)} unité(s) livrées ; ${isPartialDelivery ? 'reliquat conservé à fournir' : 'commande entièrement livrée'}. ${notes}`
     );
@@ -827,7 +828,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
               activeTab === 'partial' ? 'bg-[#0f0f12] text-white' : 'text-slate-600 hover:bg-slate-200'
             }`}
           >
-            Remises & reliquats
+            Livraisons & reliquats
           </button>}
         </div>
 
@@ -995,7 +996,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 {deliveryTrackingActive && (
                   <div className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-[11px] text-blue-950">
                     <strong>Facturable à ce jour : {invoiceReadyTotal.toLocaleString('fr-FR')} FCFA.</strong>
-                    <span className="block">La facture reprend toute la quantité commandée et non facturée, y compris les articles en reliquat. Le bon de livraison indique séparément les quantités remises et celles qui restent à fournir.</span>
+                    <span className="block">La facture reprend toute la quantité commandée et non facturée, y compris les articles en reliquat. Le bon de livraison indique séparément les quantités livrées et celles qui restent à fournir.</span>
                     {invoiceReadyLines.length > 0 && <span className="mt-1 block">{invoiceReadyLines.map((line) => `${line.quantity} × ${formatProductNameWithVariant(line.productName, line.variant)}`).join(' · ')}</span>}
                   </div>
                 )}
@@ -1244,7 +1245,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-bold text-blue-950"><FileText className="h-3.5 w-3.5" />Bon de livraison PDF</div>
-                    <p className="mt-1 text-[10px] text-blue-800">Références, quantités commandées, remises et reliquats, avec espace de signature. Aucun prix ni montant n’est affiché.</p>
+                    <p className="mt-1 text-[10px] text-blue-800">Références, quantités commandées, unités livrées et reliquats, avec espace de signature. Aucun prix ni montant n’est affiché.</p>
                   </div>
                   <button
                     type="button"
@@ -1366,7 +1367,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                       );
                     })}
                     {!order.items.some((item, itemIndex) => getOrderClosableShortage(order, itemIndex) > 0 && !item.isQuote && Number(item.price) > 0) && (
-                      <p className="rounded-lg bg-white/80 p-2 text-[11px] text-slate-600">Aucun reliquat non réservé à clôturer. Les unités déjà réservées ou réapprovisionnées doivent d’abord être remises ou réaffectées au stock.</p>
+                      <p className="rounded-lg bg-white/80 p-2 text-[11px] text-slate-600">Aucun reliquat non réservé à clôturer. Les unités déjà réservées ou réapprovisionnées doivent d’abord être livrées ou réaffectées au stock.</p>
                     )}
                   </div>
                   <label className="mt-2 block font-bold">Note de l’appel et accord donné
@@ -1400,9 +1401,9 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 </div>
               )}
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                La facture conserve les quantités commandées, même si une partie reste en reliquat. Ici, saisissez uniquement les unités effectivement remises : le bon de livraison indiquera le reste à fournir. Le stock déjà réservé à la commande n’est pas déduit une seconde fois.
+                Ici, « livrer » signifie enregistrer les unités réellement données au client. La facture garde les quantités commandées ; le bon de livraison indique ce qui est livré aujourd’hui et ce qui reste à livrer. Le stock réservé n’est pas déduit une seconde fois.
               </div>
-              <p className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-[11px] text-blue-900">Après l’enregistrement, le client rattaché à un compte reçoit une notification dans son espace et sur son appareil si les notifications sont autorisées. Elle indique les quantités remises et les articles restant à recevoir. La commande d’origine est conservée ; pour un client sans compte, transmettez le bon de livraison mis à jour par votre canal habituel.</p>
+              <p className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-[11px] text-blue-900">Après l’enregistrement, le client rattaché à un compte reçoit une notification dans son espace et sur son appareil si les notifications sont autorisées. Elle indique les quantités livrées et les articles restant à recevoir. La commande d’origine est conservée ; pour un client sans compte, transmettez le bon de livraison mis à jour par votre canal habituel.</p>
               <div className="space-y-2">
                   {order.items.map((item, itemIndex) => {
                   const delivered = getOrderDeliveredQuantity(order, itemIndex);
@@ -1415,12 +1416,12 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                         <strong className="block text-sm text-slate-900">{formatProductNameWithVariant(item.productName, item.variant)}</strong>
                         <span className="text-xs text-slate-500">Commandé {item.quantity} · déjà livré {delivered} · reste {remaining}</span>
                         {item.isQuote || Number(item.price) <= 0 ? (
-                          <span className="mt-0.5 block text-[11px] font-semibold text-amber-700">À chiffrer avant remise</span>
+                          <span className="mt-0.5 block text-[11px] font-semibold text-amber-700">À chiffrer avant livraison</span>
                         ) : item.isDeferredStock ? (
                           <span className={`mt-1 block text-[11px] font-semibold ${allocatedReady > 0 ? 'text-emerald-800' : 'text-amber-800'}`}>
                             {allocatedReady > 0
                               ? `${allocatedReady} unité(s) réapprovisionnée(s), prête(s) à livrer${remaining > allocatedReady ? ` · ${remaining - allocatedReady} en reliquat` : ''}`
-                              : 'Réapprovisionnement requis avant la remise; le reste reste en reliquat.'}
+                              : 'Réapprovisionnement requis avant la livraison ; le reste reste à livrer.'}
                           </span>
                         ) : null}
                       </div>
@@ -1446,23 +1447,33 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 })}
               </div>
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Note sur le reliquat ou la livraison</label>
-                <textarea
-                  rows={3}
-                  placeholder="Ex. : rupture fournisseur ; client informé, 4 boîtes remises aujourd’hui et 2 prévues vendredi."
-                  value={partialNotes}
-                  onChange={(event) => setPartialNotes(event.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white p-2"
-                />
+                {!showPartialNotes ? (
+                  <button type="button" onClick={() => setShowPartialNotes(true)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">Ajouter une observation (facultatif)</button>
+                ) : (
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label htmlFor="delivery-fulfillment-note" className="font-semibold text-slate-700">Observation (facultatif)</label>
+                      {!partialNotes && <button type="button" onClick={() => setShowPartialNotes(false)} className="text-[10px] font-bold text-slate-500 hover:text-slate-900">Masquer</button>}
+                    </div>
+                    <textarea
+                      id="delivery-fulfillment-note"
+                      rows={3}
+                      placeholder="Ex. : le client a été informé ; le reliquat est prévu vendredi."
+                      value={partialNotes}
+                      onChange={(event) => setPartialNotes(event.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white p-2"
+                    />
+                  </div>
+                )}
               </div>
               {(order.deliveryFulfillments || []).length > 0 && (
                 <details className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                  <summary className="cursor-pointer font-bold text-slate-700">Historique des remises ({order.deliveryFulfillments!.length})</summary>
+                  <summary className="cursor-pointer font-bold text-slate-700">Historique des livraisons ({order.deliveryFulfillments!.length})</summary>
                   <div className="mt-2 space-y-2">
                     {order.deliveryFulfillments!.map((record) => (
                       <div key={record.id} className="rounded-lg bg-white p-2">
                         <strong>{new Date(record.fulfilledAt).toLocaleString('fr-FR')} · {record.recordedByName}</strong>
-                        <p>{record.lines.map((line) => `${line.quantity} × ${order.items[line.itemIndex]?.productName || 'article'}${line.soldWithoutStockReservation ? ' · vendu sans sortie de stock' : ''}`).join(', ') || 'Signalement de reliquat, sans remise'}</p>
+                        <p>{record.lines.map((line) => `${line.quantity} × ${order.items[line.itemIndex]?.productName || 'article'}${line.soldWithoutStockReservation ? ' · vendu sans sortie de stock' : ''}`).join(', ') || 'Signalement de reliquat, sans quantité livrée'}</p>
                         {record.notes && <p className="text-slate-500">{record.notes}</p>}
                       </div>
                     ))}
@@ -1489,7 +1500,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                 disabled={isSaving}
                 className="w-full py-2 bg-slate-900 hover:bg-black text-white font-bold rounded-xl cursor-pointer shadow-xs"
               >
-                {isSaving ? 'Enregistrement…' : 'Enregistrer la remise et le reliquat'}
+                {isSaving ? 'Enregistrement…' : 'Enregistrer les quantités livrées'}
               </button>
             </div>
           )}

@@ -6,7 +6,7 @@ import { STAFF_PERMISSION_GROUPS, getDefaultStaffPermissions, normalizeStaffPerm
 
 const ROLE_DETAILS: Record<StaffRole, string> = {
   'Admin simple': 'Tableau de bord, commandes et clients ; sans réglages système ni export SQL',
-  Secrétaire: 'Proformas et suivi ; correction traçable des factures si le droit est attribué',
+  Secrétaire: 'Proformas, suivi des commandes et enregistrement des quantités livrées',
   Commercial: 'Clients attribués, commandes et devis',
   'Gestionnaire Catalogue': 'Produits, tarifs dégressifs et stock',
   Logistique: 'Préparation et suivi des livraisons',
@@ -41,6 +41,7 @@ const PERMISSION_LABELS = STAFF_PERMISSION_GROUPS.flatMap(group => group.permiss
 
 const STAFF_ACCESS_MATRIX: { label: string; view: StaffPermission[]; act: StaffPermission[] }[] = [
   { label: 'Commandes & suivi', view: ['orders_view'], act: ['orders_create_for_client', 'orders_confirm', 'orders_cancel'] },
+  { label: 'Livraisons & colisage', view: ['logistics_view'], act: ['logistics_manage'] },
   { label: 'Clients & coordonnées', view: ['clients_view'], act: ['clients_manage', 'clients_credit_manage'] },
   { label: 'Devis / proformas', view: ['quotes_view'], act: ['quotes_manage'] },
   { label: 'Factures & paiements', view: ['orders_finance_view'], act: ['orders_finance_manage', 'orders_invoice_correct', 'payments_manage'] },

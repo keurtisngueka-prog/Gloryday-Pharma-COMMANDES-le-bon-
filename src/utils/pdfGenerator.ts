@@ -202,18 +202,21 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
   doc.text(addressLines, rightColumnX, addressY);
   if (notesLines.length) doc.text(notesLines, rightColumnX, notesY);
 
+  const compactProforma = (order.items || []).length >= 10 && (order.items || []).length <= 15;
+  const tableHeaderHeight = compactProforma ? 7.5 : 9;
   const drawTableHeader = (top: number) => {
     doc.setFillColor(green[0], green[1], green[2]);
-    doc.rect(margin, top, contentWidth, 9, 'F');
+    doc.rect(margin, top, contentWidth, tableHeaderHeight, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.text('Réf.', margin + 4, top + 6);
-    doc.text('Article et variante', margin + 28, top + 6);
-    doc.text(text('Qté'), quantityX, top + 6, { align: 'center' });
-    doc.text('Prix unit.', unitPriceX, top + 6, { align: 'right' });
-    if (hasDiscounts) doc.text('Remise', discountX, top + 6, { align: 'right' });
-    doc.text('Total (F CFA)', pageWidth - margin - 4, top + 6, { align: 'right' });
+    doc.setFontSize(compactProforma ? 8.1 : 9.5);
+    const headerTextY = top + (compactProforma ? 5.2 : 6);
+    doc.text('Réf.', margin + 4, headerTextY);
+    doc.text('Article et variante', margin + 28, headerTextY);
+    doc.text(text('Qté'), quantityX, headerTextY, { align: 'center' });
+    doc.text('Prix unit.', unitPriceX, headerTextY, { align: 'right' });
+    if (hasDiscounts) doc.text('Remise', discountX, headerTextY, { align: 'right' });
+    doc.text('Total (F CFA)', pageWidth - margin - 4, headerTextY, { align: 'right' });
   };
 
   let y = clientBoxBottom + 8;
@@ -227,14 +230,14 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
   const unitPriceX = hasDiscounts ? 154 : 162;
   const designationWidth = hasDiscounts ? 76 : 88;
   drawTableHeader(y);
-  y += 9;
+  y += tableHeaderHeight;
 
   let totalSavings = 0;
   let itemsSubtotal = 0;
   const items = order.items || [];
-  const rowFontSize = items.length > 16 ? 8 : items.length > 10 ? 9 : 10;
-  const rowLineHeight = rowFontSize * 0.4;
-  const minimumRowHeight = items.length > 16 ? 8 : items.length > 10 ? 9 : 9.5;
+  const rowFontSize = compactProforma ? 8.5 : items.length > 16 ? 8 : items.length > 10 ? 9 : 10;
+  const rowLineHeight = rowFontSize * (compactProforma ? 0.38 : 0.4);
+  const minimumRowHeight = compactProforma ? 4.7 : items.length > 16 ? 8 : items.length > 10 ? 9 : 9.5;
   items.forEach((item, index) => {
     const itemLabel = text(formatProductNameWithVariant(item.productName, item.variant));
     doc.setFont('helvetica', 'normal');
@@ -245,7 +248,7 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
       doc.addPage();
       y = 20;
       drawTableHeader(y);
-      y += 9;
+      y += tableHeaderHeight;
     }
     if (index % 2 === 1) {
       doc.setFillColor(248, 250, 252);
@@ -291,14 +294,18 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
   const displayedDiscountAmount = Math.max(totalSavings, orderDiscountAmount);
   const totalsRows = 2 + (deliveryFee > 0 ? 1 : 0) + 1 + (displayedDiscountAmount > 0 ? 1 : 0);
   const amountInWordsLines = doc.splitTextToSize(text(amountInFrenchWords(orderTotal)), 84);
-  const boxHeight = 21 + totalsRows * 7 + amountInWordsLines.length * 4.8;
-  if (y + boxHeight + 47 > pageHeight - 18) {
+  const summaryRowGap = compactProforma ? 5.6 : 7;
+  const boxHeight = compactProforma
+    ? 18 + totalsRows * summaryRowGap + amountInWordsLines.length * 4
+    : 21 + totalsRows * 7 + amountInWordsLines.length * 4.8;
+  const signatureReserve = 6 + 32;
+  if (y + boxHeight + signatureReserve > pageHeight - 24) {
     doc.addPage();
     y = 22;
   }
 
-  const totalsBoxX = pageWidth - margin - 92;
-  const totalsBoxWidth = 92;
+  const totalsBoxX = compactProforma ? margin : pageWidth - margin - 92;
+  const totalsBoxWidth = compactProforma ? contentWidth : 92;
   doc.setFillColor(pale[0], pale[1], pale[2]);
   doc.roundedRect(totalsBoxX, y, totalsBoxWidth, boxHeight, 2, 2, 'F');
   doc.setFontSize(10);
@@ -307,27 +314,28 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
   let totalY = y + 7;
   doc.text('Sous-total articles', totalsBoxX + 4, totalY);
   doc.text(`${formatPdfAmount(itemsSubtotal)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
-  totalY += 7;
+  totalY += summaryRowGap;
   doc.text('CSS 1 %', totalsBoxX + 4, totalY);
   doc.text(`${formatPdfAmount(cssAmount)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
   if (deliveryFee > 0) {
-    totalY += 7;
+    totalY += summaryRowGap;
     doc.text('Livraison', totalsBoxX + 4, totalY);
     doc.text(`${formatPdfAmount(deliveryFee)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
   }
   if (displayedDiscountAmount > 0) {
-    totalY += 7;
+    totalY += summaryRowGap;
     doc.setTextColor(5, 150, 105);
     doc.text(text(`Remise appliquée : -${formatPdfAmount(displayedDiscountAmount)} F CFA`), totalsBoxX + 4, totalY);
   }
-  totalY += 8;
+  totalY += compactProforma ? 6 : 8;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12.5);
   doc.setTextColor(0, 0, 0);
   doc.text(text('TOTAL ESTIMÉ'), totalsBoxX + 4, totalY);
   doc.text(`${formatPdfAmount(orderTotal)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
   doc.setFontSize(9.5);
-  doc.text(amountInWordsLines, totalsBoxX + 4, totalY + 5.5, { lineHeightFactor: 1.0 });
+  doc.setFontSize(compactProforma ? 8.8 : 9.5);
+  doc.text(amountInWordsLines, totalsBoxX + 4, totalY + (compactProforma ? 4.8 : 5.5), { lineHeightFactor: 1.0 });
 
   const signatureTop = y + boxHeight + 6;
   const signatureGap = 8;
@@ -349,12 +357,18 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
-    doc.setDrawColor(226, 232, 240);
-    doc.line(margin, pageHeight - 18, pageWidth - margin, pageHeight - 18);
+    doc.setDrawColor(195, 216, 202);
+    doc.line(margin, pageHeight - 22, pageWidth - margin, pageHeight - 22);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(green[0], green[1], green[2]);
+    doc.text(text('VIREMENT ECOBANK · RIB : 40024 00002 36188011806 64'), margin, pageHeight - 15);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.2);
+    doc.setFontSize(8.2);
+    doc.setTextColor(ink[0], ink[1], ink[2]);
+    doc.text('glorydaypharma@gmail.com', margin, pageHeight - 9);
+    doc.setFontSize(7.6);
     doc.setTextColor(muted[0], muted[1], muted[2]);
-    doc.text(text('ECOBANK · RIB 40024 00002 36188011806 64 · glorydaypharma@gmail.com'), margin, pageHeight - 11);
     doc.text(text(`${order.reference} | Page ${page}/${pageCount}`), pageWidth - margin, pageHeight - 5, { align: 'right' });
   }
 
@@ -703,19 +717,22 @@ export async function generateInvoiceProjectPdf(
     text(amountInFrenchWords(invoice.totalTTC)),
     contentWidth - 8,
   );
-  const totalsHeight = Math.max(52, 45 + amountInWordsLines.length * 4.2);
+  const compactInvoice = invoiceItems.length >= 10 && invoiceItems.length <= 15;
+  const totalsHeight = compactInvoice
+    ? Math.max(50, 42 + amountInWordsLines.length * 4.2)
+    : Math.max(52, 45 + amountInWordsLines.length * 4.2);
   const signatureHeight = 32;
-  const finalContentReserve = 7 + totalsHeight + 6 + signatureHeight + 14;
+  const finalContentReserve = 7 + totalsHeight + 6 + signatureHeight + 22;
   const finalContentLimit = pageHeight - finalContentReserve;
   let y = clientTop + clientHeight + 5;
   drawTableHeader(y);
   y += 11;
   // Keep long invoices compact on A4 while preserving a readable minimum.
   // Very large or unusually long descriptions continue onto a second page.
-  const rowSpace = Math.max(5, (finalContentLimit - y - 2) / Math.max(1, invoiceItems.length));
-  const invoiceRowFontSize = Math.max(8.6, Math.min(12.2, (rowSpace - 1) / 0.5));
-  const invoiceRowLineHeight = invoiceRowFontSize * 0.4;
-  const invoiceMinimumRowHeight = Math.max(4.8, Math.min(10.5, rowSpace));
+  const rowSpace = Math.max(compactInvoice ? 4.2 : 5, (finalContentLimit - y - 2) / Math.max(1, invoiceItems.length));
+  const invoiceRowFontSize = Math.max(compactInvoice ? 8 : 8.6, Math.min(12.2, (rowSpace - 0.8) / 0.46));
+  const invoiceRowLineHeight = invoiceRowFontSize * (compactInvoice ? 0.36 : 0.4);
+  const invoiceMinimumRowHeight = Math.max(compactInvoice ? 4.2 : 4.8, Math.min(compactInvoice ? 8 : 10.5, rowSpace));
   invoiceItems.forEach((item, index) => {
     const label = text(formatProductNameWithVariant(item.productName || 'Article', item.variant));
     doc.setFont('times', 'normal');
@@ -769,7 +786,7 @@ export async function generateInvoiceProjectPdf(
   doc.setFontSize(11.2);
   const totalsX = margin;
   const totalsWidth = contentWidth;
-  if (summaryY + totalsHeight + 6 + signatureHeight > pageHeight - 14) {
+  if (summaryY + totalsHeight + 6 + signatureHeight > pageHeight - 24) {
     doc.addPage();
     summaryY = 20;
   }
@@ -807,9 +824,9 @@ export async function generateInvoiceProjectPdf(
   doc.setTextColor(0, 0, 0);
   totalRow('Total TTC', invoice.totalTTC, summaryY + 36, true);
   doc.setFont('times', 'bold');
-  doc.setFontSize(12.2);
+  doc.setFontSize(compactInvoice ? 10.5 : 12.2);
   doc.setTextColor(0, 0, 0);
-  doc.text(amountInWordsLines, totalsX + 4, summaryY + 44, { lineHeightFactor: 1.0 });
+  doc.text(amountInWordsLines, totalsX + 4, summaryY + (compactInvoice ? 42 : 44), { lineHeightFactor: 1.0 });
 
   const signatureTop = summaryY + totalsHeight + 6;
   const signatureGap = 10;
@@ -854,11 +871,17 @@ export async function generateInvoiceProjectPdf(
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
     doc.setDrawColor(rule[0], rule[1], rule[2]);
-    doc.line(margin, pageHeight - 18, pageWidth - margin, pageHeight - 18);
+    doc.line(margin, pageHeight - 22, pageWidth - margin, pageHeight - 22);
+    doc.setFont('times', 'bold');
+    doc.setFontSize(9.2);
+    doc.setTextColor(brandGreen[0], brandGreen[1], brandGreen[2]);
+    doc.text('VIREMENT ECOBANK · RIB : 40024 00002 36188011806 64', margin, pageHeight - 15);
     doc.setFont('times', 'normal');
-    doc.setFontSize(7.2);
+    doc.setFontSize(9);
+    doc.setTextColor(ink[0], ink[1], ink[2]);
+    doc.text('glorydaypharma@gmail.com', margin, pageHeight - 9);
+    doc.setFontSize(8);
     doc.setTextColor(muted[0], muted[1], muted[2]);
-    doc.text('ECOBANK · RIB 40024 00002 36188011806 64 · glorydaypharma@gmail.com', margin, pageHeight - 11);
     doc.text(text(`${invoice.number} · Page ${page}/${pageCount}`), pageWidth - margin, pageHeight - 5, { align: 'right' });
   }
 

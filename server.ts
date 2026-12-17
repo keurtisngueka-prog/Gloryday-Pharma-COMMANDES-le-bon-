@@ -1014,7 +1014,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
           ? role === 'client'
           : method === 'PATCH' && (hasPerm('orders_confirm') || hasPerm('orders_cancel'));
       }
-      else if (route.endsWith('/status')) allowed = role === 'client' || hasPerm('orders_confirm') || hasPerm('orders_cancel');
+      else if (route.endsWith('/status')) allowed = role === 'client' || hasPerm('orders_confirm') || hasPerm('orders_cancel') || hasPerm('logistics_manage');
       else if (method === 'GET') allowed = role === 'client' || hasPerm('orders_view') || hasPerm('orders_create_for_client') || hasPerm('orders_confirm') || hasPerm('orders_cancel') || hasPerm('orders_finance_view') || hasPerm('orders_finance_manage') || hasPerm('orders_invoice_correct') || hasPerm('payments_manage') || hasPerm('logistics_view') || hasPerm('logistics_manage') || hasPerm('receivables_view') || hasPerm('receivables_payments_manage') || hasPerm('receivables_reminders_manage') || hasPerm('finance_view');
       else if (method === 'POST') allowed = role === 'client' || hasPerm('orders_create_for_client');
     } else if (route === '/events') {
@@ -5885,6 +5885,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'Le choix d’application de la CSS sur la proforma est invalide.' });
       return;
     }
+    if (req.body?.applyVolumeDiscount !== undefined && typeof req.body.applyVolumeDiscount !== 'boolean') {
+      res.status(400).json({ error: 'Le choix de la remise par quantité est invalide.' });
+      return;
+    }
     // The 1% CSS is always included on proformas, including staff-created orders.
     const proformaCssApplied = true;
     const requestedItems = req.body?.items;
@@ -6077,8 +6081,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       : getEstimatedDeliveryText(customer.neighborhoodId, customer.deliveryAddress);
 
     const activeDiscountSettings = sanitizeVolumeDiscountSettings(store.volumeDiscounts);
+    const orderDiscountSettings = req.body?.applyVolumeDiscount === false
+      ? { ...activeDiscountSettings, enabled: false }
+      : activeDiscountSettings;
     const pricedItems: OrderItem[] = items.map((item) => {
-      const volumePrice = calculateItemVolumePrice(item.price, item.quantity, item.isQuote, activeDiscountSettings);
+      const volumePrice = calculateItemVolumePrice(item.price, item.quantity, item.isQuote, orderDiscountSettings);
       const manualSavings = Math.round(volumePrice.totalWithDiscount * (Number(item.discountPercent) || 0) / 100);
       const finalLineTotal = Math.max(0, volumePrice.totalWithDiscount - manualSavings);
       const totalSavings = volumePrice.savings + manualSavings;
@@ -6799,7 +6806,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       }
     } else {
       const hasStaffPermission = (permission: StaffPermission) => user.role === 'Super-Admin' || user.permissions?.includes(permission) === true;
-      if (status === 'Annulée' ? !hasStaffPermission('orders_cancel') : !hasStaffPermission('orders_confirm')) {
+      const canStartPreparation = status === 'En préparation' && hasStaffPermission('logistics_manage');
+      if (status === 'Annulée' ? !hasStaffPermission('orders_cancel') : !hasStaffPermission('orders_confirm') && !canStartPreparation) {
         res.status(403).json({ error: status === 'Annulée' ? 'Le droit « Annuler une commande » est requis.' : 'Le droit « Confirmer une commande » est requis.' });
         return;
       }
@@ -8461,13 +8469,20 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       store.notifications.unshift(clientFinanceNotification);
     }
     if (persistence) {
-      const savedOrder = await persistence.persistOrderFinance({
-        order,
+      const financeSideEffects = {
         notifications: clientFinanceNotification ? [clientFinanceNotification] : [],
         staffLog: financeLog,
         couriers: body.courier !== undefined ? store.couriers : undefined,
-      });
+      };
+      const savedOrder = await persistence.persistOrderFinance({
+        order,
+        ...financeSideEffects,
+      }, { deferSideEffects: true });
       order.invoices = savedOrder.invoices;
+      scheduleBackgroundTask(
+        persistence.persistOrderFinanceSideEffects(financeSideEffects),
+        `journal et notifications de la commande ${order.reference}`
+      );
       if (!process.env.VERCEL) saveStoreLocal(store);
     } else {
       saveStoreLocal(store);

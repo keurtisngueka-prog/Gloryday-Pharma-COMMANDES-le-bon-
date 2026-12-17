@@ -1698,7 +1698,7 @@ export class SupabaseStorePersistence {
     notifications: AppNotification[];
     staffLog?: StaffActivityLog;
     couriers?: Courier[];
-  }): Promise<Order> {
+  }, options: { deferSideEffects?: boolean } = {}): Promise<Order> {
     const order = clone(input.order);
     const notifications = clone(input.notifications);
     const staffLog = input.staffLog ? clone(input.staffLog) : undefined;
@@ -1739,24 +1739,59 @@ export class SupabaseStorePersistence {
         staffLogs: staffLog ? [staffLog] : [],
         ...(couriers ? { couriers } : {}),
       };
-      await Promise.all([
-        notifications.length > 0 ? this.persistNotifications(sideEffectsStore) : Promise.resolve(),
-        staffLog ? this.persistActivityLogs(sideEffectsStore) : Promise.resolve(),
-        couriers ? this.persistRuntimeSettings(sideEffectsStore) : Promise.resolve(),
-      ]);
+      if (!options.deferSideEffects) {
+        await Promise.all([
+          notifications.length > 0 ? this.persistNotifications(sideEffectsStore) : Promise.resolve(),
+          staffLog ? this.persistActivityLogs(sideEffectsStore) : Promise.resolve(),
+          couriers ? this.persistRuntimeSettings(sideEffectsStore) : Promise.resolve(),
+        ]);
+      }
 
       const nextBaseline = clone(this.baseline);
       nextBaseline.orders = mergeById(nextBaseline.orders || [], [persistedOrder], (item) => item.id);
-      if (notifications.length > 0) {
-        nextBaseline.notifications = mergeById(nextBaseline.notifications || [], notifications, (item) => item.id);
+      if (!options.deferSideEffects) {
+        if (notifications.length > 0) {
+          nextBaseline.notifications = mergeById(nextBaseline.notifications || [], notifications, (item) => item.id);
+        }
+        if (staffLog) nextBaseline.staffLogs = mergeById(nextBaseline.staffLogs || [], [staffLog], (item) => item.id).slice(0, 500);
+        if (couriers) nextBaseline.couriers = mergeCourierDirectories(couriers);
       }
-      if (staffLog) nextBaseline.staffLogs = mergeById(nextBaseline.staffLogs || [], [staffLog], (item) => item.id).slice(0, 500);
-      if (couriers) nextBaseline.couriers = mergeCourierDirectories(couriers);
       this.baseline = nextBaseline;
       return persistedOrder;
     });
     this.queue = operation.then(() => undefined, () => undefined);
     return operation;
+  }
+
+  async persistOrderFinanceSideEffects(input: {
+    notifications: AppNotification[];
+    staffLog?: StaffActivityLog;
+    couriers?: Courier[];
+  }): Promise<void> {
+    const notifications = clone(input.notifications);
+    const staffLog = input.staffLog ? clone(input.staffLog) : undefined;
+    const couriers = input.couriers ? clone(input.couriers) : undefined;
+    const operation = this.queue.then(async () => {
+      if (!this.baseline) throw new Error('Supabase must be initialized before order finance side effects can be saved.');
+      const sideEffectsStore: PersistentServerStore = {
+        ...this.baseline,
+        notifications,
+        staffLogs: staffLog ? [staffLog] : [],
+        ...(couriers ? { couriers } : {}),
+      };
+      await Promise.all([
+        notifications.length > 0 ? this.persistNotifications(sideEffectsStore) : Promise.resolve(),
+        staffLog ? this.persistActivityLogs(sideEffectsStore) : Promise.resolve(),
+        couriers ? this.persistRuntimeSettings(sideEffectsStore) : Promise.resolve(),
+      ]);
+      const nextBaseline = clone(this.baseline);
+      if (notifications.length > 0) nextBaseline.notifications = mergeById(nextBaseline.notifications || [], notifications, (item) => item.id);
+      if (staffLog) nextBaseline.staffLogs = mergeById(nextBaseline.staffLogs || [], [staffLog], (item) => item.id).slice(0, 500);
+      if (couriers) nextBaseline.couriers = mergeCourierDirectories(couriers);
+      this.baseline = nextBaseline;
+    });
+    this.queue = operation.then(() => undefined, () => undefined);
+    await operation;
   }
 
   private async createOrderAtomicallyInQueue(

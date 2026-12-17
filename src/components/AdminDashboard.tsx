@@ -2294,8 +2294,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <OrderPackingModule
             orders={orders}
             canManage={hasPerm('orders_confirm') || hasPerm('logistics_manage')}
+            canManageDelivery={hasPerm('logistics_manage')}
             onUpdateStatus={onUpdateStatus}
-            onOpenDelivery={onOpenDeliveryModal}
+            onOpenDelivery={onOpenFinanceModal ? (order) => onOpenFinanceModal(order, 'partial') : undefined}
             onViewOrderPdf={onViewOrderPdf}
           />
         </React.Suspense>

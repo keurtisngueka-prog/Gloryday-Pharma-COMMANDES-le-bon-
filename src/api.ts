@@ -723,11 +723,11 @@ export const api = {
     return result.updatedIds;
   },
 
-  async createOrder(customer: Order['customer'], items: CartItem[], idempotencyKey: string, proformaCssApplied = true): Promise<Order> {
+  async createOrder(customer: Order['customer'], items: CartItem[], idempotencyKey: string, proformaCssApplied = true, applyVolumeDiscount = false): Promise<Order> {
     try {
       return await request<Order>('/api/orders', {
         method: 'POST',
-        body: JSON.stringify({ customer, items, idempotencyKey, proformaCssApplied })
+        body: JSON.stringify({ customer, items, idempotencyKey, proformaCssApplied, applyVolumeDiscount })
       });
     } catch (error) {
       const requestStatus = (error as Error & { status?: number }).status;

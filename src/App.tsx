@@ -441,6 +441,13 @@ export default function App() {
     }
   }, [activeTab]);
 
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab]);
+
   // Modals & Flows
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState<'guest_choice' | 'login' | 'register' | 'admin' | 'google_complete'>('login');
@@ -1120,7 +1127,7 @@ export default function App() {
     }
   };
 
-  const handleConfirmAndSubmitOrder = async (proformaCssApplied = true) => {
+  const handleConfirmAndSubmitOrder = async (proformaCssApplied = true, applyVolumeDiscount = false) => {
     if (!pendingCustomerInfo || cartItems.length === 0) return;
     if (!currentUser || currentUser.role !== 'client') {
       setIsAuthModalOpen(true);
@@ -1132,7 +1139,7 @@ export default function App() {
       setIsSubmittingOrder(true);
       // createOrder resolves only after the API has returned its saved order; PDF work starts after that confirmation.
       const idempotencyKey = await getOrderSubmissionKey(currentCartItems);
-      const newOrder = await api.createOrder(pendingCustomerInfo, currentCartItems, idempotencyKey, proformaCssApplied);
+      const newOrder = await api.createOrder(pendingCustomerInfo, currentCartItems, idempotencyKey, proformaCssApplied, applyVolumeDiscount);
       playAppSound('success');
       try {
         localStorage.setItem(getCartStorageKey(currentUser), JSON.stringify([]));
@@ -2014,7 +2021,7 @@ export default function App() {
         <OrderPreviewModal
           items={currentCartItems}
           customer={pendingCustomerInfo}
-          onConfirm={(proformaCssApplied) => void handleConfirmAndSubmitOrder(proformaCssApplied)}
+          onConfirm={(proformaCssApplied, applyVolumeDiscount) => void handleConfirmAndSubmitOrder(proformaCssApplied, applyVolumeDiscount)}
           onBackToEdit={() => setIsPreviewModalOpen(false)}
           isSubmitting={isSubmittingOrder}
         />

@@ -109,6 +109,20 @@ export function normalizeStaffPermissions(input: unknown, fallbackRole: StaffRol
     if (legacyExpansion) legacyExpansion.forEach(granted => expanded.add(granted));
     else expanded.add(permission);
   });
+  // Upgrade existing secretary accounts that still have the former default
+  // permission set, while preserving deliberately customized permission sets.
+  const legacySecretaryDefaults: StaffPermission[] = [
+    'orders_create_for_client', 'clients_view', 'orders_view', 'orders_finance_view', 'orders_invoice_correct',
+  ];
+  if (
+    fallbackRole === 'Secrétaire' &&
+    legacySecretaryDefaults.every(permission => expanded.has(permission)) &&
+    !expanded.has('logistics_view') &&
+    !expanded.has('logistics_manage')
+  ) {
+    expanded.add('logistics_view');
+    expanded.add('logistics_manage');
+  }
   if (expanded.has('stock_receive') || expanded.has('stock_adjust') || expanded.has('stock_batches_manage') || expanded.has('stock_availability_manage') || expanded.has('stock_costs_manage') || expanded.has('stock_export')) {
     expanded.add('stock_view');
   }
@@ -132,7 +146,7 @@ export function getDefaultStaffPermissions(role: StaffRole): StaffPermission[] {
     case 'Logistique':
       return ['orders_view', 'logistics_view', 'logistics_manage'];
     case 'Secrétaire':
-      return ['orders_create_for_client', 'clients_view', 'orders_view', 'orders_finance_view', 'orders_invoice_correct'];
+      return ['orders_create_for_client', 'clients_view', 'orders_view', 'orders_finance_view', 'orders_invoice_correct', 'logistics_view', 'logistics_manage'];
     default:
       return [];
   }

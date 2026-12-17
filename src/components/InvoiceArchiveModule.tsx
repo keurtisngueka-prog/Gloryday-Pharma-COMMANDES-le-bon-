@@ -6,6 +6,7 @@ import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facility
 
 type InvoiceEntry = { order: Order; invoice: InvoiceRecord };
 type InvoiceTypeFilter = 'all' | 'facture' | 'avoir';
+type InvoiceStatusFilter = 'all' | 'active' | 'cancelled';
 
 const money = (value: number) => `${Math.round(Number(value) || 0).toLocaleString('fr-FR')} F CFA`;
 const dateLabel = (value: string) => {
@@ -26,6 +27,7 @@ interface InvoiceArchiveModuleProps {
 export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orders, onOpenFinanceModal }) => {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<InvoiceTypeFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<InvoiceStatusFilter>('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [downloadingKey, setDownloadingKey] = useState('');
@@ -39,6 +41,9 @@ export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orde
     const query = search.trim().toLocaleLowerCase('fr');
     return entries.filter(({ order, invoice }) => {
       if (typeFilter !== 'all' && invoice.type !== typeFilter) return false;
+      const isCancelledInvoice = invoice.type === 'facture' && Boolean(invoice.correctedByInvoiceId);
+      if (statusFilter === 'active' && isCancelledInvoice) return false;
+      if (statusFilter === 'cancelled' && !isCancelledInvoice) return false;
       const day = String(invoice.issueDate || '').slice(0, 10);
       if (fromDate && day < fromDate) return false;
       if (toDate && day > toDate) return false;
@@ -54,20 +59,21 @@ export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orde
         order.customer.phone,
       ].some((value) => String(value || '').toLocaleLowerCase('fr').includes(query));
     });
-  }, [entries, fromDate, search, toDate, typeFilter]);
+  }, [entries, fromDate, search, statusFilter, toDate, typeFilter]);
 
   const invoiceTotal = filteredEntries
-    .filter(({ invoice }) => invoice.type === 'facture')
+    .filter(({ invoice }) => invoice.type === 'facture' && !invoice.correctedByInvoiceId)
     .reduce((sum, { invoice }) => sum + Math.max(0, Number(invoice.totalTTC) || 0), 0);
   const creditTotal = filteredEntries
     .filter(({ invoice }) => invoice.type === 'avoir')
     .reduce((sum, { invoice }) => sum + Math.max(0, Number(invoice.totalTTC) || 0), 0);
 
   const exportCsv = () => {
-    const header = ['Date', 'Type', 'Numéro', 'Client', 'Responsable', 'Téléphone', 'Commande Gloryday', 'NB commande client', 'Montant F CFA'];
+    const header = ['Date', 'Type', 'Statut', 'Numéro', 'Client', 'Responsable', 'Téléphone', 'Commande Gloryday', 'NB commande client', 'Montant F CFA'];
     const rows = filteredEntries.map(({ order, invoice }) => [
       String(invoice.issueDate || '').slice(0, 10),
       invoice.type === 'facture' ? 'Facture' : 'Avoir',
+      invoice.correctedByInvoiceId ? `Annulée · remplacée par ${entries.find(({ invoice: candidate }) => candidate.id === invoice.correctedByInvoiceId)?.invoice.number || 'facture corrigée'}` : 'Valide',
       invoice.number,
       invoice.clientFacilityName || order.customer.invoiceName || getFacilityDisplayName(order.customer),
       order.customer.contactName || '',
@@ -113,13 +119,14 @@ export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orde
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase text-slate-500">Documents trouvés</p><p className="mt-1 text-xl font-black tabular-nums text-slate-950">{filteredEntries.length}</p></div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3"><p className="text-[10px] font-bold uppercase text-emerald-800">Factures</p><p className="mt-1 text-lg font-black tabular-nums text-emerald-950">{money(invoiceTotal)}</p></div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3"><p className="text-[10px] font-bold uppercase text-emerald-800">Factures actives</p><p className="mt-1 text-lg font-black tabular-nums text-emerald-950">{money(invoiceTotal)}</p></div>
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-[10px] font-bold uppercase text-amber-800">Avoirs</p><p className="mt-1 text-lg font-black tabular-nums text-amber-950">{money(creditTotal)}</p></div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(220px,1fr)_160px_150px_150px]">
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(200px,1fr)_150px_170px_135px_135px]">
         <label className="relative block"><span className="sr-only">Rechercher une facture</span><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Client, facture, commande, téléphone…" className="min-h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" /></label>
         <label className="text-[10px] font-bold text-slate-600"><span className="sr-only">Type de document</span><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as InvoiceTypeFilter)} className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"><option value="all">Factures et avoirs</option><option value="facture">Factures seules</option><option value="avoir">Avoirs seuls</option></select></label>
+        <label className="text-[10px] font-bold text-slate-600"><span className="sr-only">Statut de la facture</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as InvoiceStatusFilter)} className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"><option value="all">Actives et annulées</option><option value="active">Factures actives</option><option value="cancelled">Factures annulées / remplacées</option></select></label>
         <label className="text-[10px] font-bold text-slate-600">Du<input type="date" value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} className="mt-1 block min-h-9 w-full rounded-xl border border-slate-200 bg-white px-2 text-xs font-medium" /></label>
         <label className="text-[10px] font-bold text-slate-600">Au<input type="date" value={toDate} min={fromDate || undefined} onChange={(event) => setToDate(event.target.value)} className="mt-1 block min-h-9 w-full rounded-xl border border-slate-200 bg-white px-2 text-xs font-medium" /></label>
       </div>
@@ -138,7 +145,7 @@ export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orde
                   const key = `${order.id}:${invoice.id}`;
                   return <tr key={key} className="align-top hover:bg-slate-50/70">
                     <td className="whitespace-nowrap px-3 py-3 text-slate-600">{dateLabel(invoice.issueDate)}</td>
-                    <td className="px-3 py-3"><span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-black uppercase ${invoice.type === 'facture' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{invoice.type === 'facture' ? 'Facture' : 'Avoir'}</span><div className="mt-1 font-mono font-black text-slate-950">{invoice.number}</div></td>
+                    <td className="px-3 py-3"><span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-black uppercase ${invoice.type === 'facture' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{invoice.type === 'facture' ? 'Facture' : 'Avoir'}</span><div className="mt-1 font-mono font-black text-slate-950">{invoice.number}</div>{invoice.correctedByInvoiceId && <div className="mt-1 max-w-44 text-[9px] font-bold leading-4 text-rose-700">Annulée · remplacée par {entries.find(({ invoice: candidate }) => candidate.id === invoice.correctedByInvoiceId)?.invoice.number || 'une facture corrigée'}</div>}</td>
                     <td className="px-3 py-3"><div className="font-bold text-slate-900">{getFacilityDisplayName(order.customer)}</div><div className="mt-0.5 text-[10px] text-slate-500">{order.customer.contactName || 'Contact non renseigné'} · {order.customer.phone}</div></td>
                     <td className="px-3 py-3"><div className="font-mono font-bold text-slate-800">{invoice.orderReference || order.reference}</div><div className="mt-0.5 text-[10px] text-slate-500">NB client : {invoice.customerOrderNumber || order.customerOrderNumber || '—'}</div></td>
                     <td className="whitespace-nowrap px-3 py-3 text-right font-black tabular-nums text-slate-900">{money(invoice.totalTTC)}</td>
@@ -153,7 +160,7 @@ export const InvoiceArchiveModule: React.FC<InvoiceArchiveModuleProps> = ({ orde
             {filteredEntries.map(({ order, invoice }) => {
               const key = `${order.id}:${invoice.id}`;
               return <li key={key} className="space-y-2.5 p-3">
-                <div className="flex items-start justify-between gap-3"><div><span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-black uppercase ${invoice.type === 'facture' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{invoice.type === 'facture' ? 'Facture' : 'Avoir'}</span><div className="mt-1 font-mono text-sm font-black text-slate-950">{invoice.number}</div><div className="mt-0.5 text-[10px] text-slate-500">{dateLabel(invoice.issueDate)}</div></div><strong className="shrink-0 text-right text-sm tabular-nums text-slate-900">{money(invoice.totalTTC)}</strong></div>
+                <div className="flex items-start justify-between gap-3"><div><span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-black uppercase ${invoice.type === 'facture' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{invoice.type === 'facture' ? 'Facture' : 'Avoir'}</span><div className="mt-1 font-mono text-sm font-black text-slate-950">{invoice.number}</div><div className="mt-0.5 text-[10px] text-slate-500">{dateLabel(invoice.issueDate)}</div>{invoice.correctedByInvoiceId && <div className="mt-1 text-[10px] font-bold text-rose-700">Annulée · remplacée par {entries.find(({ invoice: candidate }) => candidate.id === invoice.correctedByInvoiceId)?.invoice.number || 'une facture corrigée'}</div>}</div><strong className="shrink-0 text-right text-sm tabular-nums text-slate-900">{money(invoice.totalTTC)}</strong></div>
                 <div><p className="text-xs font-bold text-slate-900">{getFacilityDisplayName(order.customer)}</p><p className="mt-0.5 text-[10px] text-slate-500">Commande {invoice.orderReference || order.reference} · NB client {invoice.customerOrderNumber || order.customerOrderNumber || '—'}</p></div>
                 <div className="flex gap-2"><button type="button" onClick={() => void downloadPdf({ order, invoice })} disabled={downloadingKey === key} className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-700 disabled:opacity-50"><Download className="h-3.5 w-3.5" />{downloadingKey === key ? 'Préparation…' : 'Télécharger PDF'}</button>{onOpenFinanceModal && <button type="button" onClick={() => onOpenFinanceModal(order)} className="min-h-9 rounded-lg bg-emerald-50 px-3 text-xs font-bold text-emerald-900">Commande</button>}</div>
               </li>;

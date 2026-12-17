@@ -1,14 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { FileText, ArrowLeft, CheckCircle2, Building2, MapPin, Phone } from 'lucide-react';
 import { CartItem, CustomerInfo } from '../types';
-import { calculateCartVolumeSummary, calculateItemVolumePrice } from '../utils/volumeDiscount';
+import { calculateCartVolumeSummary, calculateItemVolumePrice, getActiveVolumeDiscountSettings } from '../utils/volumeDiscount';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
 
 interface OrderPreviewModalProps {
   items: CartItem[];
   customer: CustomerInfo;
-  onConfirm: (applyCss: boolean) => void;
+  onConfirm: (applyCss: boolean, applyVolumeDiscount: boolean) => void;
   onBackToEdit: () => void;
   isSubmitting: boolean;
 }
@@ -20,9 +20,13 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
   onBackToEdit,
   isSubmitting
 }) => {
+  const [applyVolumeDiscount, setApplyVolumeDiscount] = useState(false);
   const applyCss = true;
   const quoteItems = items.filter(it => it.isQuote);
-  const volumeSummary = calculateCartVolumeSummary(items);
+  const configuredVolumeDiscounts = getActiveVolumeDiscountSettings();
+  const noVolumeDiscounts = { ...configuredVolumeDiscounts, enabled: false };
+  const availableVolumeSummary = calculateCartVolumeSummary(items, configuredVolumeDiscounts);
+  const volumeSummary = calculateCartVolumeSummary(items, applyVolumeDiscount ? configuredVolumeDiscounts : noVolumeDiscounts);
   const deliveryFee = customer.deliveryFee || 0;
   const cssAmount = applyCss ? calculateInvoiceTaxAmounts(volumeSummary.netTotal).cssAmount : 0;
   const grandTotal = volumeSummary.netTotal + cssAmount + deliveryFee;
@@ -130,7 +134,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {items.map((item, idx) => {
-                  const itemCalc = calculateItemVolumePrice(item.price, item.quantity, item.isQuote);
+                  const itemCalc = calculateItemVolumePrice(item.price, item.quantity, item.isQuote, applyVolumeDiscount ? configuredVolumeDiscounts : noVolumeDiscounts);
                   return (
                     <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}>
                       <td className="py-2.5 px-3">
@@ -172,9 +176,15 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
                 <span className="font-normal text-emerald-800">Calculée sur les articles, hors frais de livraison. TVA : 0 % non appliquée.</span>
               </p>
               <p className="text-[10px] font-medium text-slate-600">Virement ECOBANK · RIB 40024 00002 36188011806 64 · glorydaypharma@gmail.com</p>
+              {availableVolumeSummary.totalSavings > 0 && (
+                <label className="mt-2 flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] text-slate-800">
+                  <input type="checkbox" checked={applyVolumeDiscount} onChange={(event) => setApplyVolumeDiscount(event.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-700" />
+                  <span><strong className="block">Appliquer la remise par quantité (facultatif)</strong><span className="text-slate-600">{applyVolumeDiscount ? `Remise appliquée : ${volumeSummary.totalSavings.toLocaleString('fr-FR')} F CFA.` : `Remise possible : ${availableVolumeSummary.totalSavings.toLocaleString('fr-FR')} F CFA. Cochez pour l’appliquer.`}</span></span>
+                </label>
+              )}
               {volumeSummary.totalSavings > 0 && (
                 <p className="text-emerald-700 font-bold">
-                  ✨ Remise volume appliquée : -{volumeSummary.totalSavings.toLocaleString('fr-FR')} F CFA
+                  ✨ Remise par quantité appliquée : -{volumeSummary.totalSavings.toLocaleString('fr-FR')} F CFA
                 </p>
               )}
             </div>
@@ -211,7 +221,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onConfirm(applyCss)}
+                onClick={() => onConfirm(applyCss, applyVolumeDiscount)}
                 className="w-full sm:w-auto h-11 px-6 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer"
                 style={{
                   boxShadow: 'rgba(4, 24, 85, 0.28) 0px 2px 6px -1px, rgba(66, 174, 247, 0.48) 0px 6px 14px 0px inset'
