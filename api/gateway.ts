@@ -37,6 +37,15 @@ export default async function handler(req: Request, res: Response): Promise<void
       value: queryParams
     });
 
+    // A lightweight probe isolates Vercel connectivity from application startup
+    // and Supabase hydration. It is useful when a mobile carrier can load the
+    // shell but API requests appear to hang.
+    if (req.method === 'GET' && req.url.split('?', 1)[0] === '/api/health') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ ok: true, service: 'gloryday-api', timestamp: new Date().toISOString() });
+      return;
+    }
+
     // Do not cache a rejected initialization promise at module scope. A transient
     // Supabase/network failure must be allowed to recover on the next request.
     const app = await getVercelApp();
