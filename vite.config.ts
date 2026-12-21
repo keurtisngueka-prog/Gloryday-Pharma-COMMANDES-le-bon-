@@ -34,7 +34,28 @@ export default defineConfig(async ({ command, mode }) => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,webmanifest}'],
           // Keep the map renderer lazy so the courier map does not enlarge the install-time PWA cache.
-          globIgnores: ['**/maplibre-gl-*.js', '**/maplibre-gl-worker-*.js'],
+          // Product photos are fetched only as they enter the viewport. Do not
+          // make mobile browsers download the entire photo catalogue while
+          // installing the service worker; cache viewed images at runtime.
+          globIgnores: [
+            '**/maplibre-gl-*.js',
+            '**/maplibre-gl-worker-*.js',
+            '**/images/products/**',
+          ],
+          // Product photos are loaded on demand and retained for repeat visits
+          // on metered or intermittent mobile networks instead of downloading
+          // the full 33MB image catalogue during installation.
+          runtimeCaching: [{
+            urlPattern: ({ url }) => url.origin === self.location.origin
+              && url.pathname.startsWith('/images/products/')
+              && /\.(?:png|jpe?g|webp|svg)$/i.test(url.pathname),
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'gloryday-product-images-v1',
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 180 },
+            },
+          }],
           importScripts: ['/push-handler.js'],
         },
       })

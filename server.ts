@@ -9233,18 +9233,23 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const requestedIds = Array.isArray(req.body?.ids)
       ? new Set(req.body.ids.slice(0, 100).map((id: unknown) => String(id)))
       : new Set<string>();
-    let updated = 0;
+    const updatedNotifications: AppNotification[] = [];
     for (const notification of store.notifications) {
       const belongsToUser = notification.userId === user.id || (
         !notification.userId && (notification.targetRole === 'all' || notification.targetRole === user.role)
       );
       if (requestedIds.has(notification.id) && belongsToUser && !notification.read) {
         notification.read = true;
-        updated += 1;
+        updatedNotifications.push(notification);
       }
     }
-    if (updated > 0) await saveStore(store, persistence);
-    res.json({ updated });
+    // Marking notifications read must not rewrite the whole application store:
+    // on Vercel that turns a tiny action into many Supabase writes and can hit
+    // the function's 60s limit, especially when several users are active.
+    if (updatedNotifications.length > 0) {
+      await saveNotificationBatch(store, persistence, updatedNotifications);
+    }
+    res.json({ updated: updatedNotifications.length });
   }));
 
   app.get('/api/supabase/migration-sql', (_req, res) => {

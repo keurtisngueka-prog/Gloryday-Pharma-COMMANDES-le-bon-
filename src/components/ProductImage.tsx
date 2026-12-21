@@ -197,11 +197,16 @@ export function ProductImage({ product, src, fallbackSrcs = [], className = '', 
     !candidate.split(/[?#]/, 1)[0].endsWith(NEUTRAL_PRODUCT_IMAGE_URL))));
   const candidatesKey = imageCandidates.join('\u0000');
   const [failedSources, setFailedSources] = useState<string[]>([]);
+  const [loadedSource, setLoadedSource] = useState('');
 
-  useEffect(() => setFailedSources([]), [candidatesKey]);
+  useEffect(() => {
+    setFailedSources([]);
+    setLoadedSource('');
+  }, [candidatesKey]);
 
   const selectedSrc = imageCandidates.find(candidate => !failedSources.includes(candidate));
   const hasWorkingImage = Boolean(selectedSrc);
+  const imageIsLoaded = Boolean(selectedSrc && selectedSrc === loadedSource);
   const branded = hasKnownProductBrand(product);
   const illustrationKind = getIllustrationKind(product);
 
@@ -209,13 +214,18 @@ export function ProductImage({ product, src, fallbackSrcs = [], className = '', 
     <div className={`flex items-center justify-center overflow-hidden ${className || 'h-full w-full'}`}>
       <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-50">
         {hasWorkingImage ? (
-          <img
-            src={selectedSrc}
-            alt={product.name}
-            loading="lazy"
-            onError={() => selectedSrc && setFailedSources(current => current.includes(selectedSrc) ? current : [...current, selectedSrc])}
-            className={`h-full w-full object-contain ${imageClassName}`}
-          />
+          <>
+            {!imageIsLoaded && <NeutralIllustration kind={illustrationKind} />}
+            <img
+              src={selectedSrc}
+              alt={product.name}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => selectedSrc && setLoadedSource(selectedSrc)}
+              onError={() => selectedSrc && setFailedSources(current => current.includes(selectedSrc) ? current : [...current, selectedSrc])}
+              className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-200 ${imageIsLoaded ? 'opacity-100' : 'opacity-0'} ${imageClassName}`}
+            />
+          </>
         ) : (
           <>
             <NeutralIllustration kind={illustrationKind} />
