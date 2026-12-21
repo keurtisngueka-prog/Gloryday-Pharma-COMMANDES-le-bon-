@@ -1466,7 +1466,7 @@ export default function App() {
   const mobileAdminTabs = currentUser && currentUser.role !== 'client' ? getStaffMobileTabs(currentUser) : [];
 
   return (
-    <div className={`gloryday-app min-h-screen flex flex-col bg-white text-slate-900 font-['Plus_Jakarta_Sans',sans-serif] ${isAdminWorkspace ? 'admin-workspace-app' : ''}`}>
+    <div className={`gloryday-app min-h-screen flex flex-col bg-white text-slate-900 ${isAdminWorkspace ? 'admin-workspace-app' : ''}`}>
       {/* Lateral Menu / Drawer */}
       <AppSidebar
         isOpen={isSidebarOpen}

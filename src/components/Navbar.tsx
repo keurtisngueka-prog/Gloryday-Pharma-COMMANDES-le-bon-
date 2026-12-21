@@ -165,7 +165,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="font-extrabold text-base sm:text-lg text-[#000000] tracking-tight">
                   GLORYDAY
                 </span>
-                <span className="text-[11px] font-bold text-[#0d44e8] uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider">
                   Pharma
                 </span>
               </div>
