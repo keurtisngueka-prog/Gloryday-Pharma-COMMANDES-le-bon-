@@ -3514,16 +3514,13 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   app.get('/api/admin/commercial-accounts', (req, res) => {
     const user = (req as AuthenticatedRequest).authenticatedUser!;
     const canSeeTeam = user.role === 'Super-Admin' || user.permissions?.includes('stats_view');
-    const environmentAccounts = environmentStaffAccounts()
-      .filter((account) => account.role === 'Commercial')
-      .map((account) => ({
+    const environmentAccounts = environmentStaffAccounts().map((account) => ({
         id: `environment-${Buffer.from(account.identifier).toString('hex').slice(0, 24)}`,
         name: account.name,
         role: account.role,
         active: true,
       }));
-    const managedAccounts = store.staffAccounts
-      .filter((account) => account.role === 'Commercial')
+    const managedAccounts = store.staffAccounts.filter((account) => account.active)
       .map((account) => ({ id: account.id, name: account.name, role: account.role, active: account.active }));
     const accounts = [...environmentAccounts, ...managedAccounts]
       .filter((account) => canSeeTeam || account.id === user.id)
@@ -4726,17 +4723,48 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
   app.patch('/api/clients/:id/assign', asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { commercialId } = req.body || {};
-    const found = store.accounts.find(a => a.user.id === id);
-    if (!found) {
-      res.status(404).json({ error: 'Client introuvable' });
+    const actor = (req as AuthenticatedRequest).authenticatedUser!;
+    const { commercialId: rawCommercialId } = req.body || {};
+    if (actor.role !== 'Super-Admin' && !actor.permissions?.includes('clients_manage')) {
+      res.status(403).json({ error: 'Vous ne pouvez pas attribuer ce client.' });
       return;
     }
-    found.user.assignedToCommercialId = commercialId;
+    const commercialId = typeof rawCommercialId === 'string' ? rawCommercialId.trim() : '';
+    const managedAssignee = commercialId
+      ? store.staffAccounts.find(account => account.id === commercialId && account.active && isStaffRole(account.role))
+      : undefined;
+    const legacyAssignee = commercialId
+      ? store.accounts.find(account => account.user.id === commercialId && account.user.role !== 'client')
+      : undefined;
+    const environmentAssigneeExists = Boolean(commercialId && environmentStaffAccounts().some(account =>
+      'environment-' + Buffer.from(account.identifier).toString('hex').slice(0, 24) === commercialId
+    ));
+    const assigneeId = managedAssignee?.id || legacyAssignee?.user.id || (environmentAssigneeExists ? commercialId : undefined);
+    if (commercialId && !assigneeId) {
+      res.status(400).json({ error: 'Le membre choisi ne peut pas recevoir de clients.' });
+      return;
+    }
+    const clientRecord = (store.clientRecords || []).find(record => record.id === id);
+    if (clientRecord) {
+      clientRecord.assignedToCommercialId = assigneeId;
+      clientRecord.updatedAt = new Date().toISOString();
+      if (clientRecord.linkedUserId) {
+        const linkedAccount = store.accounts.find(account => account.user.id === clientRecord.linkedUserId);
+        if (linkedAccount) linkedAccount.user.assignedToCommercialId = assigneeId;
+      }
+      await saveStore(store, persistence);
+      res.json(clientRecord);
+      return;
+    }
+    const found = store.accounts.find(account => account.user.id === id && account.user.role === 'client');
+    if (!found) {
+      res.status(404).json({ error: 'Client introuvable.' });
+      return;
+    }
+    found.user.assignedToCommercialId = assigneeId;
     await saveStore(store, persistence);
     res.json(found.user);
   }));
-
   app.get('/api/quotes', (_req, res) => {
     const user = (_req as AuthenticatedRequest).authenticatedUser!;
     const quotes = user.role === 'Commercial'

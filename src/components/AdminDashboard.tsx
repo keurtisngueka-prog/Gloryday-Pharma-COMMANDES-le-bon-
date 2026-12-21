@@ -2760,6 +2760,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <AdminClientRecordModal
           record={editingClientRecord}
           clients={clients}
+          canAssignCommercial={isSuperAdmin}
           onClose={() => { setIsClientRecordModalOpen(false); setEditingClientRecord(null); }}
           onSaved={() => { setIsClientRecordModalOpen(false); setEditingClientRecord(null); onRefresh(); }}
         />
