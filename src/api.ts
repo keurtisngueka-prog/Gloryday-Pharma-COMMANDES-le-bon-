@@ -97,7 +97,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   }
   let response: Response;
   const controller = new AbortController();
-  const timeoutMs = 30_000;
+  // The first auth call can initialize a cold Vercel instance and hydrate
+  // Supabase before the route is ready. Leave headroom below its 60s limit.
+  const timeoutMs = endpoint.startsWith('/api/auth/') ? 55_000 : 30_000;
   let timedOut = false;
   const timeoutId = setTimeout(() => {
     timedOut = true;

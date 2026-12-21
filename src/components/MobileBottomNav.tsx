@@ -7,6 +7,11 @@ export interface AdminMobileTabOption {
   icon: 'home' | 'orders' | 'messages' | 'products' | 'clients' | 'quotes' | 'finance';
 }
 
+const glassNavStyle = (activeIndex: number, itemCount: number): React.CSSProperties => ({
+  '--nav-active-index': activeIndex,
+  '--nav-item-count': itemCount,
+} as React.CSSProperties);
+
 interface MobileBottomNavProps {
   activeTab: string;
   setActiveTab: (tab: any) => void;
@@ -60,15 +65,18 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       finance: Receipt,
     } as const;
     const visibleTabs = adminTabs.slice(0, 4);
+    const itemCount = Math.max(visibleTabs.length, 1);
+    const activeIndex = Math.max(0, visibleTabs.findIndex(tab => tab.route === activeTab));
 
     return (
       <nav
         aria-label="Navigation de l’équipe"
         data-admin-space="true"
-        className="admin-mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 bg-white/95 shadow-[0_-4px_20px_rgba(22,22,24,0.06)] backdrop-blur-md"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        className="mobile-glass-nav admin-mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40"
+        style={{ ...glassNavStyle(activeIndex, itemCount), paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
-        <div className="grid h-16 max-w-md mx-auto px-1" style={{ gridTemplateColumns: `repeat(${Math.max(visibleTabs.length, 1)}, minmax(0, 1fr))` }}>
+        <div className="mobile-glass-nav-track relative grid h-16 max-w-md mx-auto px-1" style={{ gridTemplateColumns: `repeat(${itemCount}, minmax(0, 1fr))` }}>
+          <span className="mobile-glass-nav-indicator" aria-hidden="true" />
           {visibleTabs.map(tab => {
             const Icon = iconByName[tab.icon];
             const isCurrent = activeTab === tab.route;
@@ -90,14 +98,20 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     );
   }
 
+  const itemCount = isClientSpace ? 4 : 5;
+  const activeIndex = isClientSpace
+    ? (activeTab === 'bulk-order' ? 1 : activeTab === 'cart' ? 2 : activeTab === 'dashboard' ? 3 : 0)
+    : (activeTab === 'admin-orders' ? 1 : activeTab === 'admin-messages' ? 2 : activeTab === 'dashboard' ? 3 : 0);
+
   return (
     <nav 
       aria-label={isAdminSpace ? 'Navigation de l’équipe' : 'Navigation principale mobile'}
       data-admin-space={isAdminSpace ? 'true' : undefined}
-      className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(22,22,24,0.06)] ${isAdminSpace ? 'admin-mobile-bottom-nav' : ''}`}
-      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      className={`mobile-glass-nav md:hidden fixed bottom-0 inset-x-0 z-40 ${isAdminSpace ? 'admin-mobile-bottom-nav' : ''}`}
+      style={{ ...glassNavStyle(activeIndex, itemCount), paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <div className={`grid ${isClientSpace || isAdminSpace ? 'grid-cols-4' : 'grid-cols-5'} items-center h-16 max-w-md mx-auto px-1`}>
+      <div className={`mobile-glass-nav-track relative grid ${isClientSpace || isAdminSpace ? 'grid-cols-4' : 'grid-cols-5'} items-center h-16 max-w-md mx-auto px-1`}>
+        <span className="mobile-glass-nav-indicator" aria-hidden="true" />
         {/* Tab 1: Catalogue */}
         <button
           type="button"
