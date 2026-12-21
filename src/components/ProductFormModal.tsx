@@ -47,7 +47,7 @@ function estimateDataUrlBytes(dataUrl: string): number {
   return Math.round((base64Part.length * 3) / 4);
 }
 
-async function compressAndResizeImageFile(file: File): Promise<{ dataUrl: string; sizeBytes: number }> {
+async function compressAndResizeImageFile(file: File, maxDimension = MAX_IMAGE_DIMENSION, quality = IMAGE_QUALITY): Promise<{ dataUrl: string; sizeBytes: number }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Impossible de lire le fichier image sélectionné.'));
@@ -59,13 +59,13 @@ async function compressAndResizeImageFile(file: File): Promise<{ dataUrl: string
           let width = img.naturalWidth || img.width;
           let height = img.naturalHeight || img.height;
 
-          if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
+          if (width > maxDimension || height > maxDimension) {
             if (width >= height) {
-              height = Math.round((height * MAX_IMAGE_DIMENSION) / width);
-              width = MAX_IMAGE_DIMENSION;
+              height = Math.round((height * maxDimension) / width);
+              width = maxDimension;
             } else {
-              width = Math.round((width * MAX_IMAGE_DIMENSION) / height);
-              height = MAX_IMAGE_DIMENSION;
+              width = Math.round((width * maxDimension) / height);
+              height = maxDimension;
             }
           }
 
@@ -83,9 +83,9 @@ async function compressAndResizeImageFile(file: File): Promise<{ dataUrl: string
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-          let dataUrl = canvas.toDataURL('image/webp', IMAGE_QUALITY);
+          let dataUrl = canvas.toDataURL('image/webp', quality);
           if (!dataUrl.startsWith('data:image/webp')) {
-            dataUrl = canvas.toDataURL('image/jpeg', IMAGE_QUALITY);
+            dataUrl = canvas.toDataURL('image/jpeg', quality);
           }
 
           resolve({
@@ -440,6 +440,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setSubmitting(true);
       setError(null);
       let cleanImage = imageUrl.trim();
+      let cleanThumbnailUrl = cleanImage;
       const cleanImageSourceUrl = imageSourceUrl.trim();
       let cleanPdfUrl = pdfNoticeUrl.trim();
       const cleanPdfName = pdfNoticeName.trim();
@@ -451,6 +452,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         if (!imageResponse.ok) throw new Error('Impossible de préparer la photo compressée.');
         const imageBlob = await imageResponse.blob();
         cleanImage = await api.uploadProductMedia(imageBlob, 'image');
+        const thumbnailFile = new File([imageBlob], 'product-image.webp', { type: imageBlob.type || 'image/webp' });
+        const compressedThumbnail = await compressAndResizeImageFile(thumbnailFile, 360, 0.72);
+        const thumbnailResponse = await fetch(compressedThumbnail.dataUrl);
+        if (!thumbnailResponse.ok) throw new Error('Impossible de préparer la miniature du produit.');
+        cleanThumbnailUrl = await api.uploadProductMedia(await thumbnailResponse.blob(), 'image');
         setImageUrl(cleanImage);
       }
       if (pdfFileToUpload) {
@@ -474,7 +480,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         packagingNeedsReview,
         status,
         variants,
-        ...(initialProduct && !imageDirty ? {} : { image: cleanImage, thumbnailUrl: cleanImage }),
+        ...(initialProduct && !imageDirty ? {} : { image: cleanImage, thumbnailUrl: cleanThumbnailUrl }),
         pdfNoticeUrl: cleanPdfUrl,
         pdfNoticeName: cleanPdfUrl ? (cleanPdfName || 'Notice_technique.pdf') : '',
         isPromotion,

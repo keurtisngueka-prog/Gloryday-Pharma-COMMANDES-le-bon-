@@ -1141,6 +1141,7 @@ export default function App() {
       const idempotencyKey = await getOrderSubmissionKey(currentCartItems);
       const newOrder = await api.createOrder(pendingCustomerInfo, currentCartItems, idempotencyKey, proformaCssApplied, applyVolumeDiscount);
       playAppSound('success');
+      showToast(`Commande ${newOrder.reference} envoyée à l’équipe Gloryday.`, 'success');
       try {
         localStorage.setItem(getCartStorageKey(currentUser), JSON.stringify([]));
       } catch {
@@ -1797,7 +1798,8 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Horizontal Categories Carousel (No Pill Cliché) */}
+                  {/* Keep the catalogue rubriques reachable while the product list scrolls. */}
+                  <div className="sticky top-14 z-20 -mx-3 space-y-1.5 border-b border-slate-100 bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md sm:top-16 sm:mx-0 sm:rounded-xl sm:border sm:px-2">
                   <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                     {CATEGORIES.map((cat) => (
                       <button
@@ -1838,6 +1840,7 @@ export default function App() {
                       ))}
                     </div>
                   )}
+                  </div>
 
                   {/* Secondary Filters Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-600">

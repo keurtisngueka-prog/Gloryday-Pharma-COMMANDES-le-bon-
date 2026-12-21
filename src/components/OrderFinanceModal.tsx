@@ -103,6 +103,8 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
   const [invoicePaymentMethod, setInvoicePaymentMethod] = useState<PaymentInstallment['paymentMethod']>('especes');
   const [invoicePaymentReference, setInvoicePaymentReference] = useState('');
   const [invoicePaymentConfirmed, setInvoicePaymentConfirmed] = useState(false);
+  const [invoiceLinePriceOverrides, setInvoiceLinePriceOverrides] = useState<Record<string, string>>({});
+  useEffect(() => setInvoiceLinePriceOverrides({}), [order.id]);
   const [creditReason, setCreditReason] = useState('');
   const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
   const [correctionReason, setCorrectionReason] = useState('');
@@ -173,7 +175,22 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
   const hasInvoiceDocument = (order.invoices || []).some((invoice) => invoice.type === 'facture');
   const invoiceReadyLines = getInvoiceReadyLineItems(order);
   const invoiceReadyTotal = invoiceReadyLines.reduce((sum, line) => sum + line.lineTotal, 0);
-  const invoicePreviewTaxes = calculateInvoiceTaxAmounts(invoiceReadyTotal);
+  const invoiceDraftLineKey = (line: InvoiceLineItem, index: number) => `${line.itemIndex}:${line.productId}:${index}`;
+  const invoiceDraftLines = invoiceReadyLines.map((line, index) => {
+    const rawOverride = invoiceLinePriceOverrides[invoiceDraftLineKey(line, index)];
+    if (rawOverride === undefined) return line;
+    const unitPrice = Math.max(0, Math.trunc(Number(rawOverride) || 0));
+    const quantity = Math.max(0, Math.trunc(Number(line.quantity) || 0));
+    const originalGross = Math.max(0, Math.trunc(Number(line.unitPrice) || 0)) * quantity;
+    const originalSavings = Math.max(0, Math.trunc(Number(line.savings) || (originalGross - line.lineTotal)));
+    const discountPercent = line.discountPercent !== undefined
+      ? Math.min(100, Math.max(0, Number(line.discountPercent) || 0))
+      : originalGross > 0 ? Math.min(100, Math.max(0, originalSavings / originalGross * 100)) : 0;
+    const savings = Math.round(unitPrice * quantity * discountPercent / 100);
+    return { ...line, unitPrice, savings, lineTotal: Math.max(0, unitPrice * quantity - savings) };
+  });
+  const invoiceDraftTotal = invoiceDraftLines.reduce((sum, line) => sum + line.lineTotal, 0);
+  const invoicePreviewTaxes = calculateInvoiceTaxAmounts(invoiceDraftTotal);
   const invoicePreviewRecord: InvoiceRecord = {
     id: 'invoice-preview',
     orderId: order.id,
@@ -189,9 +206,9 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     cssAmount: invoicePreviewTaxes.cssAmount,
     totalHT: invoicePreviewTaxes.totalHT,
     totalTTC: invoicePreviewTaxes.totalTTC,
-    lineItems: invoiceReadyLines,
+    lineItems: invoiceDraftLines,
   };
-  const fullInvoicePaymentAmount = invoiceReadyTotal > 0
+  const fullInvoicePaymentAmount = invoiceDraftTotal > 0
     ? Math.max(0, getOrderBillingTotal({ ...order, invoices: [...(order.invoices || []), invoicePreviewRecord] }) - totalPaid)
     : 0;
   const collectionOverdue = canViewPayments && isCollectionOverdue({ ...order, collectionDueDate: collectionDueDate || undefined });
@@ -386,7 +403,11 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     try {
     const isFacture = invoiceType === 'facture';
 
-    const lineItems = isFacture ? getInvoiceReadyLineItems(order) : [];
+    const lineItems = isFacture ? invoiceDraftLines : [];
+    if (isFacture && lineItems.some((line) => !Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0 || line.unitPrice * line.quantity > 1_000_000_000)) {
+      setSaveError('Chaque prix unitaire doit être entier, positif et rester sous la limite autorisée pour sa quantité.');
+      return;
+    }
     const merchandiseTotal = lineItems.reduce((sum, line) => sum + line.lineTotal, 0);
     const baseAmount = isFacture ? merchandiseTotal : getOrderBillingTotal(order);
     const taxAmounts = isFacture
@@ -1180,6 +1201,33 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
 
                 {invoiceType === 'facture' && (
                   <>
+                    {invoiceDraftLines.length > 0 && <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5">
+                      <div>
+                        <strong className="block text-xs text-slate-800">Prix de cette facture</strong>
+                        <span className="text-[10px] text-slate-500">Modifiez un prix pour ce document seulement; le prix du catalogue reste inchangé.</span>
+                      </div>
+                      {invoiceDraftLines.map((line, index) => {
+                        const key = invoiceDraftLineKey(line, index);
+                        const rawPrice = invoiceLinePriceOverrides[key];
+                        return <label key={key} className="grid grid-cols-[minmax(0,1fr)_112px] items-center gap-2 border-t border-slate-100 pt-2 text-[10px] text-slate-700">
+                          <span className="min-w-0"><strong className="block truncate">{line.productName}</strong><span className="text-slate-500">{line.variant} · {line.quantity} unité(s)</span></span>
+                          <span className="font-semibold">Prix unitaire · FCFA
+                            <input
+                              type="number"
+                              min="0"
+                              max="1000000000"
+                              step="1"
+                              value={rawPrice ?? line.unitPrice}
+                              onChange={(event) => setInvoiceLinePriceOverrides((previous) => ({ ...previous, [key]: event.target.value }))}
+                              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right text-xs tabular-nums"
+                              aria-label={`Prix unitaire facturé pour ${line.productName} ${line.variant}`}
+                            />
+                          </span>
+                          {rawPrice !== undefined && <button type="button" onClick={() => setInvoiceLinePriceOverrides((previous) => { const next = { ...previous }; delete next[key]; return next; })} className="justify-self-start text-[10px] font-semibold text-emerald-800">Reprendre le prix catalogue</button>}
+                        </label>;
+                      })}
+                      <p className="border-t border-slate-100 pt-2 text-right text-xs font-bold text-slate-900">Total estimé avec CSS : {calculateInvoiceTaxAmounts(invoiceDraftTotal).totalTTC.toLocaleString('fr-FR')} F CFA</p>
+                    </div>}
                     <label className="block text-xs font-semibold text-slate-700">N° de commande client (BC) · facultatif
                       <input type="text" maxLength={100} value={customerOrderNumber} onChange={(event) => setCustomerOrderNumber(event.target.value)} placeholder="Ex. BC-2026-0148" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
                       <span className="mt-1 block text-[10px] font-normal text-slate-500">À renseigner si le client vous a donné un bon de commande; il sera imprimé sur la facture.</span>

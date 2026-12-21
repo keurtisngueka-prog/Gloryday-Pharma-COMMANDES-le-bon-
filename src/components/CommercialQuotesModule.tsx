@@ -28,6 +28,7 @@ const createEmptyQuoteLine = () => ({
   variantIndex: 0,
   quantity: 1,
   discountPercent: 0,
+  unitPriceOverride: undefined as number | undefined,
 });
 
 export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
@@ -45,7 +46,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
   const [selectedClientId, setSelectedClientId] = useState(initialProspect?.id || '');
   const [prospects, setProspects] = useState<SalesProspect[]>([]);
   const [prospectsLoading, setProspectsLoading] = useState(false);
-  const [selectedItems, setSelectedItems] = useState<{ productId: string; variantIndex: number; quantity: number; discountPercent: number }[]>([
+  const [selectedItems, setSelectedItems] = useState<{ productId: string; variantIndex: number; quantity: number; discountPercent: number; unitPriceOverride?: number }[]>([
     createEmptyQuoteLine()
   ]);
   const [productFilter, setProductFilter] = useState('');
@@ -166,7 +167,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
       const prod = products.find(p => p.id === item.productId);
       const v = prod?.variants[item.variantIndex] || prod?.variants[0];
       if (prod?.isQuote) return sum;
-      const p = v?.price || 0;
+      const p = item.unitPriceOverride ?? v?.price ?? 0;
       return sum + p * Math.max(1, Math.trunc(Number(item.quantity) || 1));
     }, 0);
   };
@@ -176,7 +177,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
     const product = products.find((candidate) => candidate.id === item.productId);
     const variant = product?.variants[item.variantIndex] || product?.variants[0];
     if (product?.isQuote) return sum;
-    const grossLineTotal = (Number(variant?.price) || 0) * Math.max(1, Math.trunc(Number(item.quantity) || 1));
+    const grossLineTotal = (Number(item.unitPriceOverride ?? variant?.price) || 0) * Math.max(1, Math.trunc(Number(item.quantity) || 1));
     return sum + Math.round(grossLineTotal * Math.min(100, Math.max(0, Number(item.discountPercent) || 0)) / 100);
   }, 0);
   const subtotalAfterLineDiscount = Math.max(0, subtotal - lineDiscountAmount);
@@ -199,7 +200,8 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
       const product = products.find((candidate) => candidate.id === item.productId);
       const variant = product?.variants?.[item.variantIndex] || product?.variants?.[0];
       return !product || !variant || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 10000
-        || !Number.isFinite(item.discountPercent) || item.discountPercent < 0 || item.discountPercent > 100;
+        || !Number.isFinite(item.discountPercent) || item.discountPercent < 0 || item.discountPercent > 100
+        || (item.unitPriceOverride !== undefined && (!Number.isSafeInteger(item.unitPriceOverride) || item.unitPriceOverride < 0 || item.unitPriceOverride > 1_000_000_000 || item.unitPriceOverride * item.quantity > 1_000_000_000));
     })) {
       setError('Vérifiez chaque produit, conditionnement et quantité (1 à 10 000).');
       return;
@@ -234,17 +236,20 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
         if (!prod) throw new Error('Choisissez un produit sur chaque ligne du devis.');
         const v = prod.variants[item.variantIndex] || prod.variants[0];
         if (!v) throw new Error('Choisissez un conditionnement pour chaque produit.');
+        const unitPrice = Math.max(0, Math.trunc(Number(item.unitPriceOverride ?? v.price) || 0));
+        const isQuote = unitPrice <= 0 || (Boolean(prod.isQuote) && item.unitPriceOverride === undefined);
         return {
           productId: prod.id,
           productReference: prod.reference,
           productName: prod.name,
           variant: v.label,
-          price: v.price,
+          price: unitPrice,
+          unitPriceOverride: item.unitPriceOverride,
           quantity: item.quantity,
-          total: prod.isQuote || v.price <= 0 ? 0 : v.price * item.quantity,
+          total: isQuote ? 0 : unitPrice * item.quantity,
           discountPercent: item.discountPercent,
-          savings: prod.isQuote || v.price <= 0 ? 0 : Math.round((v.price || 0) * item.quantity * item.discountPercent / 100),
-          isQuote: v.price === 0 || Boolean(prod.isQuote)
+          savings: isQuote ? 0 : Math.round(unitPrice * item.quantity * item.discountPercent / 100),
+          isQuote
         };
       });
 
@@ -518,13 +523,14 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                   {selectedItems.map((item, idx) => {
                     const selectedProduct = products.find((candidate) => candidate.id === item.productId);
                     const selectedVariant = selectedProduct?.variants[item.variantIndex] || selectedProduct?.variants[0];
-                    const quoteLine = !selectedVariant || Boolean(selectedProduct?.isQuote) || Number(selectedVariant.price) <= 0;
-                    const lineGross = quoteLine ? 0 : (Number(selectedVariant?.price) || 0) * Math.max(1, item.quantity || 1);
+                    const selectedUnitPrice = Number(item.unitPriceOverride ?? selectedVariant?.price ?? 0);
+                    const quoteLine = !selectedVariant || selectedUnitPrice <= 0 || (Boolean(selectedProduct?.isQuote) && item.unitPriceOverride === undefined);
+                    const lineGross = quoteLine ? 0 : selectedUnitPrice * Math.max(1, item.quantity || 1);
                     const lineDiscount = Math.round(lineGross * item.discountPercent / 100);
-                    return <div key={idx} className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_76px_92px_32px] sm:items-center">
+                    return <div key={idx} className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_92px_76px_92px_32px] sm:items-center">
                       <select
                         value={item.productId}
-                        onChange={(e) => updateSelectedItem(idx, { productId: e.target.value, variantIndex: 0, discountPercent: 0 })}
+                        onChange={(e) => updateSelectedItem(idx, { productId: e.target.value, variantIndex: 0, discountPercent: 0, unitPriceOverride: undefined })}
                         disabled={productQuery.length < 2 && !item.productId}
                         aria-label={`Produit ligne ${idx + 1}`}
                         className="min-w-0 rounded-lg border border-slate-300 bg-white p-2 text-xs"
@@ -544,13 +550,26 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                       <select
                         aria-label={`Conditionnement ligne ${idx + 1}`}
                         value={item.variantIndex}
-                        onChange={(event) => updateSelectedItem(idx, { variantIndex: Number(event.target.value), discountPercent: 0 })}
+                        onChange={(event) => updateSelectedItem(idx, { variantIndex: Number(event.target.value), discountPercent: 0, unitPriceOverride: undefined })}
                         className="min-w-0 rounded-lg border border-slate-300 bg-white p-2 text-xs"
                       >
                         {(products.find((candidate) => candidate.id === item.productId)?.variants || []).map((variant, variantIndex) => (
                           <option key={`${variant.label}-${variantIndex}`} value={variantIndex}>{variant.label} · {variant.price > 0 ? `${variant.price.toLocaleString('fr-FR')} FCFA` : 'Sur devis'}</option>
                         ))}
                       </select>
+                      <label className="text-[10px] font-bold text-slate-600">Prix unitaire · FCFA
+                        <input
+                          type="number"
+                          min="0"
+                          max="1000000000"
+                          step="1"
+                          value={item.unitPriceOverride ?? selectedVariant?.price ?? 0}
+                          onChange={(event) => updateSelectedItem(idx, { unitPriceOverride: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })}
+                          disabled={!selectedVariant}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-center text-xs font-bold"
+                          aria-label={`Prix unitaire de l’article ${idx + 1} dans cette proforma`}
+                        />
+                      </label>
                       <input
                         type="number"
                         min="1"
@@ -581,7 +600,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
-                      {lineDiscount > 0 && <p className="text-[10px] font-semibold text-emerald-700 sm:col-span-5">Remise sur cette ligne : −{lineDiscount.toLocaleString('fr-FR')} FCFA · net après remise : {(lineGross - lineDiscount).toLocaleString('fr-FR')} FCFA</p>}
+                      {lineDiscount > 0 && <p className="text-[10px] font-semibold text-emerald-700 sm:col-span-6">Remise sur cette ligne : −{lineDiscount.toLocaleString('fr-FR')} FCFA · net après remise : {(lineGross - lineDiscount).toLocaleString('fr-FR')} FCFA</p>}
                     </div>
                   })}
                 </div>

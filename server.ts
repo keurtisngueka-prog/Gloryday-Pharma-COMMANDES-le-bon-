@@ -720,7 +720,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   // the same product and variant tables again on the first screen load.
   let productsLastRefreshAt = Date.now();
   let productsRefreshPromise: Promise<Product[]> | null = null;
-  const productRefreshIntervalMs = 3_000;
+  const productRefreshIntervalMs = 10_000;
   const clearDeliveryLocations = async (orderId: string) => {
     if (persistence) {
       try {
@@ -791,6 +791,22 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   };
 
   const sessions = new Map<string, SessionEntry>();
+  const sessionReadCache = new Map<string, { user: User; cacheUntil: number; sessionExpiresAt: number }>();
+  const sessionReadPromises = new Map<string, Promise<User | null>>();
+  const SESSION_READ_CACHE_MS = 10_000;
+
+  const cacheSessionRead = (sessionId: string, user: User, sessionExpiresAt: number) => {
+    const now = Date.now();
+    for (const [cachedSessionId, cached] of sessionReadCache) {
+      if (cached.cacheUntil <= now || cached.sessionExpiresAt <= now) sessionReadCache.delete(cachedSessionId);
+    }
+    if (sessionReadCache.size >= 1_000) sessionReadCache.delete(sessionReadCache.keys().next().value!);
+    sessionReadCache.set(sessionId, {
+      user: cleanUser(user),
+      cacheUntil: Math.min(now + SESSION_READ_CACHE_MS, sessionExpiresAt),
+      sessionExpiresAt,
+    });
+  };
   const loginAttempts = new Map<string, { count: number; resetAt: number }>();
   const deliveryTrackingLastPost = new Map<string, number>();
   const localLoginBlocked = (key: string) => {
@@ -866,6 +882,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         console.warn('Session conservée en mémoire (table public.app_sessions non disponible) :', error instanceof Error ? error.message : error);
       }
     }
+    cacheSessionRead(sessionId, user, expiresAt);
     // The app and its API share one origin, so Lax blocks cross-site form submissions.
     res.cookie(SESSION_COOKIE, sessionId, {
       httpOnly: true,
@@ -890,23 +907,48 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   const readSession = async (req: express.Request): Promise<User | null> => {
     const sessionId = getSessionId(req);
     if (!sessionId) return null;
-    if (persistence) {
-      try {
-        const tokenHash = createHash('sha256').update(sessionId).digest('hex');
-        const remoteSession = await persistence.getAppSession(tokenHash);
-        if (remoteSession) return cleanUser(remoteSession.user);
-        if (process.env.NODE_ENV === 'production') return null;
-      } catch (error) {
-        if (process.env.NODE_ENV === 'production') return null;
-        console.warn('Lecture de session Supabase ignorée, basculement sur la session en mémoire :', error instanceof Error ? error.message : error);
+    const now = Date.now();
+    const cached = sessionReadCache.get(sessionId);
+    if (cached) {
+      if (cached.cacheUntil > now && cached.sessionExpiresAt > now) return cleanUser(cached.user);
+      sessionReadCache.delete(sessionId);
+    }
+    const inFlightLookup = sessionReadPromises.get(sessionId);
+    if (inFlightLookup) return inFlightLookup;
+
+    const lookup = (async (): Promise<User | null> => {
+      if (persistence) {
+        try {
+          const tokenHash = createHash('sha256').update(sessionId).digest('hex');
+          const remoteSession = await persistence.getAppSession(tokenHash);
+          if (remoteSession) {
+            const expiresAt = Date.parse(remoteSession.expiresAt);
+            if (expiresAt > Date.now()) {
+              cacheSessionRead(sessionId, remoteSession.user, expiresAt);
+              return cleanUser(remoteSession.user);
+            }
+            return null;
+          }
+          if (process.env.NODE_ENV === 'production') return null;
+        } catch (error) {
+          if (process.env.NODE_ENV === 'production') return null;
+          console.warn('Lecture de session Supabase ignorée, basculement sur la session en mémoire :', error instanceof Error ? error.message : error);
+        }
       }
+      const session = sessions.get(sessionId);
+      if (!session || session.expiresAt <= Date.now()) {
+        sessions.delete(sessionId);
+        return null;
+      }
+      cacheSessionRead(sessionId, session.user, session.expiresAt);
+      return cleanUser(session.user);
+    })();
+    sessionReadPromises.set(sessionId, lookup);
+    try {
+      return await lookup;
+    } finally {
+      if (sessionReadPromises.get(sessionId) === lookup) sessionReadPromises.delete(sessionId);
     }
-    const session = sessions.get(sessionId);
-    if (!session || session.expiresAt <= Date.now()) {
-      sessions.delete(sessionId);
-      return null;
-    }
-    return session.user;
   };
 
   const isPublicApi = (req: express.Request) =>
@@ -1319,18 +1361,23 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   }));
 
   app.get('/api/products', asyncHandler(async (_req, res) => {
-    if (persistence && Date.now() - productsLastRefreshAt >= productRefreshIntervalMs) {
-      const pendingRefresh = productsRefreshPromise || persistence.loadProducts();
+    if (persistence && Date.now() - productsLastRefreshAt >= productRefreshIntervalMs && !productsRefreshPromise) {
+      const pendingRefresh = persistence.loadProducts()
+        .then((products) => {
+          store.products = products;
+          productsLastRefreshAt = Date.now();
+          return products;
+        })
+        .catch((error) => {
+          productsLastRefreshAt = Date.now();
+          console.warn('Lecture du catalogue Supabase impossible, conservation du dernier catalogue chargé :', error instanceof Error ? error.message : error);
+          return store.products;
+        });
       productsRefreshPromise = pendingRefresh;
-      try {
-        store.products = await pendingRefresh;
-      } catch (error) {
-        if (store.products.length === 0) throw error;
-        console.warn('Lecture du catalogue Supabase impossible, conservation du dernier catalogue chargé :', error instanceof Error ? error.message : error);
-      } finally {
-        productsLastRefreshAt = Date.now();
+      void pendingRefresh.finally(() => {
         if (productsRefreshPromise === pendingRefresh) productsRefreshPromise = null;
-      }
+      });
+      scheduleBackgroundTask(pendingRefresh, 'rafraîchissement du catalogue');
     }
     const user = await readSession(_req);
     const canViewStock = hasStockPermission(user, 'stock_view');
@@ -1806,7 +1853,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       return;
     }
     for (const [label, value] of [['photo', req.body?.image], ['source de la photo', req.body?.imageSourceUrl]] as const) {
-      if (typeof value === 'string' && value.trim() && !isHttpProductUrl(value.trim())) {
+      const existingValue = label === 'photo' ? previousProduct.image : previousProduct.imageSourceUrl;
+      if (typeof value === 'string' && value.trim() && !isHttpProductUrl(value.trim()) && value.trim() !== existingValue?.trim()) {
         res.status(400).json({ error: `Le lien de la ${label} doit être une URL web valide.` });
         return;
       }
@@ -2858,6 +2906,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const sessionId = getSessionId(req);
     if (sessionId) {
       sessions.delete(sessionId);
+      sessionReadCache.delete(sessionId);
       if (persistence) {
         try {
           await persistence.revokeAppSession(createHash('sha256').update(sessionId).digest('hex'));
@@ -4748,8 +4797,18 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         res.status(403).json({ error: 'Votre compte ne peut pas accorder de remise commerciale.' });
         return;
       }
-      const isQuote = Number(variant.price) <= 0 || Boolean(product.isQuote);
-      const price = Math.max(0, Math.trunc(Number(variant.price) || 0));
+      const hasUnitPriceOverride = rawItem?.unitPriceOverride !== undefined && rawItem?.unitPriceOverride !== null;
+      if (hasUnitPriceOverride && !canApplyQuoteDiscount) {
+        res.status(403).json({ error: 'Votre compte ne peut pas modifier le prix d’un article sur une proforma.' });
+        return;
+      }
+      const requestedUnitPrice = hasUnitPriceOverride ? Number(rawItem.unitPriceOverride) : Number(variant.price);
+      if (!Number.isSafeInteger(requestedUnitPrice) || requestedUnitPrice < 0 || requestedUnitPrice > 1_000_000_000 || requestedUnitPrice * quantity > 1_000_000_000) {
+        res.status(400).json({ error: 'Le prix unitaire de la proforma est invalide.' });
+        return;
+      }
+      const isQuote = requestedUnitPrice <= 0 || (Boolean(product.isQuote) && !hasUnitPriceOverride);
+      const price = Math.max(0, Math.trunc(requestedUnitPrice));
       const grossLineTotal = isQuote ? 0 : price * quantity;
       const lineSavings = Math.round(grossLineTotal * requestedLineDiscount / 100);
       items.push({
