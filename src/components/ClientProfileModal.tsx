@@ -197,8 +197,8 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
         <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-100 bg-white px-5 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)] sm:px-8">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[0.18em] text-emerald-800">Espace client</p>
-            <h2 id="client-profile-title" className="mt-1 text-xl font-black text-slate-900">Profil & coordonnées</h2>
-            <p className="mt-1 text-xs text-slate-500">{activeSectionLabel} · vos informations Gloryday</p>
+            <h2 id="client-profile-title" className="mt-1 text-xl font-black text-slate-900">{activeSection === 'overview' ? 'Profil & coordonnées' : activeSectionLabel}</h2>
+            <p className="mt-1 text-xs text-slate-500">Informations de votre compte Gloryday</p>
           </div>
           <button ref={closeButtonRef} type="button" onClick={onClose} disabled={isSaving} aria-label="Fermer le profil" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50">
             <X className="h-5 w-5" />
@@ -206,8 +206,8 @@ export const ClientProfileModal: React.FC<ClientProfileModalProps> = ({ user, on
         </header>
 
         {activeSection !== 'overview' && <div className="shrink-0 border-b border-slate-100 px-5 py-3 sm:px-8">
-          <button type="button" onClick={() => { setActiveSection('overview'); setErrorMessage(null); setSuccessMessage(null); }} disabled={isSaving || isChangingPassword} className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-bold text-emerald-900 transition hover:bg-emerald-50 disabled:opacity-50">
-            <ArrowLeft className="h-4 w-4" />Rubriques du profil
+          <button type="button" onClick={onClose} disabled={isSaving || isChangingPassword} className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-bold text-emerald-900 transition hover:bg-emerald-50 disabled:opacity-50">
+            <ArrowLeft className="h-4 w-4" />Retour à Mon espace
           </button>
         </div>}
 

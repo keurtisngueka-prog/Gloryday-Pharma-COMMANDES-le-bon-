@@ -25,8 +25,12 @@ export const AdminClientRecordModal: React.FC<AdminClientRecordModalProps> = ({ 
   [clients]);
   const [commercialOptions, setCommercialOptions] = useState<StaffAccountSummary[]>([]);
   const [assignedToCommercialId, setAssignedToCommercialId] = useState(record?.assignedToCommercialId || '');
+  const [originType, setOriginType] = useState<'staff' | 'company' | 'unknown'>(record?.originType || (record ? 'unknown' : 'company'));
+  const [originatedByStaffId, setOriginatedByStaffId] = useState(record?.originatedByStaffId || '');
   const [savedRecordId, setSavedRecordId] = useState(record?.id || '');
   const [savedAssignmentId, setSavedAssignmentId] = useState(record?.assignedToCommercialId || '');
+  const [savedOriginType, setSavedOriginType] = useState(record?.originType || (record ? 'unknown' : 'company'));
+  const [savedOriginStaffId, setSavedOriginStaffId] = useState(record?.originatedByStaffId || '');
   const [commercialOptionsError, setCommercialOptionsError] = useState('');
   useEffect(() => {
     if (!canAssignCommercial) return;
@@ -70,6 +74,10 @@ export const AdminClientRecordModal: React.FC<AdminClientRecordModalProps> = ({ 
       setError('Choisissez une ville et un quartier pour cette fiche client.');
       return;
     }
+    if (canAssignCommercial && originType === 'staff' && !originatedByStaffId) {
+      setError('Choisissez le membre de l’équipe qui a apporté ce client.');
+      return;
+    }
     setSaving(true);
     try {
       const data = {
@@ -89,9 +97,16 @@ export const AdminClientRecordModal: React.FC<AdminClientRecordModalProps> = ({ 
         ? await api.updateClientRecord(existingRecordId, data)
         : await api.createClientRecord(data);
       setSavedRecordId(saved.id);
-      if (canAssignCommercial && (assignedToCommercialId || '') !== savedAssignmentId) {
-        await api.assignClientToCommercial(saved.id, assignedToCommercialId);
+      const assignmentChanged = (assignedToCommercialId || '') !== savedAssignmentId;
+      const originChanged = originType !== savedOriginType || (originType === 'staff' ? originatedByStaffId : '') !== (savedOriginType === 'staff' ? savedOriginStaffId : '');
+      if (canAssignCommercial && (assignmentChanged || originChanged)) {
+        await api.assignClientToCommercial(saved.id, assignedToCommercialId, {
+          originType,
+          originatedByStaffId: originType === 'staff' ? originatedByStaffId : '',
+        });
         setSavedAssignmentId(assignedToCommercialId);
+        setSavedOriginType(originType);
+        setSavedOriginStaffId(originType === 'staff' ? originatedByStaffId : '');
       }
       if (linkedUserId && linkedUserId !== record?.linkedUserId) {
         await api.linkClientRecordToAccount(saved.id, linkedUserId);
@@ -174,13 +189,27 @@ export const AdminClientRecordModal: React.FC<AdminClientRecordModalProps> = ({ 
           </div>
 
           {canAssignCommercial && <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3">
-            <label className="block text-xs font-bold text-slate-700">Origine / responsable commercial
-              <select value={assignedToCommercialId} onChange={(event) => setAssignedToCommercialId(event.target.value)} disabled={Boolean(commercialOptionsError)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold disabled:bg-slate-100">
-                <option value="">Gloryday Pharma · client de l’entreprise</option>
-                {commercialOptions.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.role}</option>)}
-              </select>
-            </label>
-            <p className="mt-1.5 text-[11px] text-slate-600">Choisissez la personne à qui attribuer ce client. Sans attribution, ses ventes restent comptées pour Gloryday Pharma.</p>
+            <h3 className="text-xs font-extrabold text-slate-800">Attribution commerciale</h3>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-bold text-slate-700">Apporté par · origine conservée
+                <select value={originType === 'staff' ? `staff:${originatedByStaffId}` : originType} onChange={(event) => {
+                  const value = event.target.value;
+                  if (value.startsWith('staff:')) { setOriginType('staff'); setOriginatedByStaffId(value.slice(6)); }
+                  else { setOriginType(value as 'company' | 'unknown'); setOriginatedByStaffId(''); }
+                }} disabled={Boolean(commercialOptionsError)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold disabled:bg-slate-100">
+                  <option value="company">Gloryday Pharma · équipe/entreprise</option>
+                  <option value="unknown">À préciser · dossier historique</option>
+                  {commercialOptions.map((account) => <option key={`origin-${account.id}`} value={`staff:${account.id}`}>{account.name} · {account.role}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-bold text-slate-700">Responsable actuel
+                <select value={assignedToCommercialId} onChange={(event) => setAssignedToCommercialId(event.target.value)} disabled={Boolean(commercialOptionsError)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold disabled:bg-slate-100">
+                  <option value="">Équipe Gloryday · non attribué</option>
+                  {commercialOptions.map((account) => <option key={`owner-${account.id}`} value={account.id}>{account.name} · {account.role}</option>)}
+                </select>
+              </label>
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-600">L’origine sert à mesurer les clients apportés. Le responsable actuel organise le suivi. Les anciennes fiches restent « à préciser » tant que leur origine n’est pas confirmée.</p>
             {commercialOptionsError && <p role="alert" className="mt-2 text-[11px] font-semibold text-rose-700">{commercialOptionsError}</p>}
           </div>}
 

@@ -1,4 +1,17 @@
 let audioContext: AudioContext | null = null;
+const APP_SOUND_PREFERENCE_KEY = 'gloryday_app_sounds_enabled';
+
+export function getAppSoundsEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try { return window.localStorage.getItem(APP_SOUND_PREFERENCE_KEY) !== 'false'; }
+  catch { return true; }
+}
+
+export function setAppSoundsEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try { window.localStorage.setItem(APP_SOUND_PREFERENCE_KEY, enabled ? 'true' : 'false'); }
+  catch {}
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined' || typeof window.AudioContext === 'undefined') return null;
@@ -18,6 +31,7 @@ export function unlockAppSounds(): void {
 
 /** Short, low-volume tones; no audio file or network request is required. */
 export function playAppSound(kind: 'success' | 'message' | 'payment' = 'success'): void {
+  if (!getAppSoundsEnabled()) return;
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
   const context = getAudioContext();
   if (!context) return;

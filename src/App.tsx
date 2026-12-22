@@ -39,7 +39,7 @@ import { matchesProductSearch, scoreProductSearch } from './utils/search';
 import { createPushSubscription, getExistingPushSubscription, getPushSupportStatus } from './utils/pushNotifications';
 import type { PushNotificationStatus } from './utils/pushNotifications';
 import { generateOrderPdf } from './utils/pdfGenerator';
-import { playAppSound, unlockAppSounds } from './utils/appSound';
+import { getAppSoundsEnabled, playAppSound, setAppSoundsEnabled, unlockAppSounds } from './utils/appSound';
 import { getStoredDrafts, replaceStoredDrafts, deleteDraft } from './utils/draftsStorage';
 import { CATEGORIES, CONSUMABLE_SUBCATEGORIES, MEDICAL_SPECIALTIES } from './data/initialProducts';
 import { getProductSpecialty } from './utils/specialties';
@@ -320,6 +320,7 @@ export default function App() {
   const [clientNotificationTarget, setClientNotificationTarget] = useState<{ sequence: number; orderKey?: string; view: 'messages' | 'orders' | 'payments' | 'invoices'; openConversation?: boolean } | null>(null);
   const clientNotificationSequence = useRef(0);
   const [clientHomeRequestVersion, setClientHomeRequestVersion] = useState(0);
+  const [areAppSoundsEnabled, setAreAppSoundsEnabled] = useState(() => getAppSoundsEnabled());
   const [isDarkTheme, setIsDarkTheme] = useState(() => {
     try { return localStorage.getItem('gloryday_theme_preference') === 'dark'; }
     catch { return false; }
@@ -1486,12 +1487,24 @@ export default function App() {
           setIsClientProfileModalOpen(true);
           setIsSidebarOpen(false);
         }}
+        onOpenClientDestination={(view) => {
+          clientNotificationSequence.current += 1;
+          setClientNotificationTarget({ sequence: clientNotificationSequence.current, view });
+          setActiveTab('dashboard');
+          setIsSidebarOpen(false);
+        }}
         onOpenNotifications={() => {
           setIsNotificationModalOpen(true);
           setIsSidebarOpen(false);
         }}
         onToggleTheme={() => setIsDarkTheme(theme => !theme)}
+        onToggleSounds={() => setAreAppSoundsEnabled((enabled) => {
+          const next = !enabled;
+          setAppSoundsEnabled(next);
+          return next;
+        })}
         isDarkTheme={isDarkTheme}
+        areSoundsEnabled={areAppSoundsEnabled}
         draftsCount={draftsCount}
       />
 

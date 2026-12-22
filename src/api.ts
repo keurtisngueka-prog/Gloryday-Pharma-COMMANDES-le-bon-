@@ -605,10 +605,14 @@ export const api = {
     });
   },
 
-  async assignClientToCommercial(clientId: string, commercialId: string): Promise<any> {
+  async assignClientToCommercial(
+    clientId: string,
+    commercialId: string,
+    attribution?: { originType?: 'staff' | 'company' | 'unknown'; originatedByStaffId?: string }
+  ): Promise<any> {
     return request<any>(`/api/clients/${clientId}/assign`, {
       method: 'PATCH',
-      body: JSON.stringify({ commercialId })
+      body: JSON.stringify({ commercialId, ...attribution })
     });
   },
 

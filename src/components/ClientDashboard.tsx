@@ -314,6 +314,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [ordersRefreshError, setOrdersRefreshError] = useState<string | null>(null);
   const ordersRefreshInFlight = useRef(false);
   const lastNotificationSequenceHandled = useRef(0);
+  const observedValidatedInstallments = useRef<Set<string> | null>(null);
   const lastOrdersRefreshAt = useRef(Date.now());
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'delivered' | 'unpaid'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -397,8 +398,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   }, [homeRequestVersion]);
 
   const openProfileModal = () => {
-    setIsProfileModalOpen(true);
-    onProfileModalOpenChange?.(true);
+    // Profile entry points return to the account drawer, where every section
+    // opens independently instead of showing a combined section picker.
+    onOpenClientMenu?.();
   };
 
   const closeProfileModal = () => {
@@ -459,6 +461,22 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       document.removeEventListener('visibilitychange', refreshIfStale);
     };
   }, [currentUser?.role, refreshOrders]);
+
+  useEffect(() => {
+    if (currentUser?.role !== 'client') return;
+    const validatedIds = new Set(orders.flatMap((order) => (order.installments || [])
+      .filter((installment) => installment.status === 'valide')
+      .map((installment) => `${order.id}:${installment.id}`)));
+    const previouslyValidated = observedValidatedInstallments.current;
+    // The first populated order list is the baseline; only later transitions should notify.
+    if (previouslyValidated === null) {
+      if (orders.length > 0) observedValidatedInstallments.current = validatedIds;
+      return;
+    }
+    const wasNewlyValidated = [...validatedIds].some((id) => !previouslyValidated.has(id));
+    observedValidatedInstallments.current = validatedIds;
+    if (wasNewlyValidated) playAppSound('payment');
+  }, [orders, currentUser?.role]);
 
   const nonCancelledOrders = orders.filter(o => o.status !== 'Annulée');
   const totalOrdered = nonCancelledOrders.reduce((sum, o) => sum + o.estimatedTotal, 0);
@@ -635,7 +653,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const handleSaveMobilePayment = async (details: MobilePaymentDetails) => {
     if (!selectedPaymentOrder) return;
     await api.updateOrderMobilePayment(selectedPaymentOrder.id, details);
-    playAppSound('payment');
     await refreshOrders();
   };
 
@@ -881,7 +898,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             ) : (
               <>
                 <button type="button" onClick={openProfileModal} className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20">
-                  <UserRound className="h-4 w-4" /> Mon profil
+                  <UserRound className="h-4 w-4" /> Mon espace
                 </button>
                 <button
                   type="button"
@@ -914,7 +931,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       <div className="!hidden client-dashboard-shortcuts sticky top-14 z-20 -mx-2 flex items-center gap-2 rounded-2xl border border-slate-200/90 bg-white/95 px-2 py-2 shadow-md backdrop-blur-md sm:top-24 sm:mx-0 sm:px-3">
         {currentUser ? (
           <button type="button" onClick={openProfileModal} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-extrabold text-white transition-colors hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
-            <UserRound className="h-4 w-4" /> Mon profil
+            <UserRound className="h-4 w-4" /> Mon espace
           </button>
         ) : (
           <button type="button" onClick={onOpenAuth} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#0d44e8] px-3 text-xs font-extrabold text-white transition-colors hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">

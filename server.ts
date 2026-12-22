@@ -3034,6 +3034,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       secondaryPhone: matchedClientRecord?.secondaryPhone,
       structureId: matchedClientRecord?.id,
       assignedToCommercialId: matchedClientRecord?.assignedToCommercialId,
+      originType: matchedClientRecord?.originType,
+      originatedByStaffId: matchedClientRecord?.originatedByStaffId,
+      originatedByStaffName: matchedClientRecord?.originatedByStaffName,
       coordinates: coordinates &&
         typeof coordinates.lat === 'number' && Number.isFinite(coordinates.lat) && coordinates.lat >= -90 && coordinates.lat <= 90 &&
         typeof coordinates.lng === 'number' && Number.isFinite(coordinates.lng) && coordinates.lng >= -180 && coordinates.lng <= 180
@@ -3520,7 +3523,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         role: account.role,
         active: true,
       }));
-    const managedAccounts = store.staffAccounts.filter((account) => account.active)
+    // Keep inactive staff in performance reports so historical client origin and sales remain attributable.
+    const managedAccounts = store.staffAccounts
       .map((account) => ({ id: account.id, name: account.name, role: account.role, active: account.active }));
     const accounts = [...environmentAccounts, ...managedAccounts]
       .filter((account) => canSeeTeam || account.id === user.id)
@@ -4132,7 +4136,12 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       city: prospect.city,
       deliveryAddress: [prospect.address, prospect.neighborhood, prospect.city].filter(Boolean).join(', ') || undefined,
       linkedUserId: exactAccount?.user.id,
-      assignedToCommercialId: store.accounts.find((account) => account.user.id === prospect.ownerId && account.user.role === 'Commercial')
+      originType: 'staff',
+      originatedByStaffId: prospect.ownerId,
+      originatedByStaffName: prospect.ownerName,
+      assignedToCommercialId: store.staffAccounts.find((account) => account.id === prospect.ownerId && account.active && isStaffRole(account.role))
+        || store.accounts.find((account) => account.user.id === prospect.ownerId && account.user.role !== 'client')
+        || environmentStaffAccounts().some((account) => 'environment-' + Buffer.from(account.identifier).toString('hex').slice(0, 24) === prospect.ownerId)
         ? prospect.ownerId
         : user.role === 'Commercial' ? user.id : undefined,
       createdAt: now,
@@ -4453,6 +4462,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       deliveryAddress: clean(body.deliveryAddress, 300) || undefined,
       deliveryInstructions: clean(body.deliveryInstructions, 250) || undefined,
       assignedToCommercialId: user.role === 'Commercial' ? user.id : undefined,
+      originType: user.role === 'Super-Admin' ? 'company' : 'staff',
+      originatedByStaffId: user.role === 'Super-Admin' ? undefined : user.id,
+      originatedByStaffName: user.role === 'Super-Admin' ? undefined : user.contactName || user.facilityName || undefined,
       createdAt: now,
       updatedAt: now,
     };
@@ -4568,6 +4580,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       secondaryPhone: record.secondaryPhone,
       deliveryAddress: record.deliveryAddress || account.user.deliveryAddress,
       deliveryInstructions: record.deliveryInstructions || account.user.deliveryInstructions,
+      originType: record.originType || account.user.originType,
+      originatedByStaffId: record.originatedByStaffId || account.user.originatedByStaffId,
+      originatedByStaffName: record.originatedByStaffName || account.user.originatedByStaffName,
     };
     for (const order of store.orders) {
       const legacyOrderMatchesRecord = !order.clientRecordId
@@ -4724,7 +4739,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
   app.patch('/api/clients/:id/assign', asyncHandler(async (req, res) => {
     const { id } = req.params;
     const actor = (req as AuthenticatedRequest).authenticatedUser!;
-    const { commercialId: rawCommercialId } = req.body || {};
+    const body = req.body || {};
+    const { commercialId: rawCommercialId } = body;
     if (actor.role !== 'Super-Admin' && !actor.permissions?.includes('clients_manage')) {
       res.status(403).json({ error: 'Vous ne pouvez pas attribuer ce client.' });
       return;
@@ -4744,13 +4760,46 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'Le membre choisi ne peut pas recevoir de clients.' });
       return;
     }
+    const hasOriginUpdate = Object.prototype.hasOwnProperty.call(body, 'originType');
+    const requestedOriginType = body.originType;
+    if (hasOriginUpdate && !['staff', 'company', 'unknown'].includes(requestedOriginType)) {
+      res.status(400).json({ error: 'Choisissez une origine valide pour ce client.' });
+      return;
+    }
+    const originStaffId = typeof body.originatedByStaffId === 'string' ? body.originatedByStaffId.trim() : '';
+    const originStaff = originStaffId
+      ? store.staffAccounts.find(account => account.id === originStaffId && account.active && isStaffRole(account.role))
+        || store.accounts.find(account => account.user.id === originStaffId && account.user.role !== 'client')
+      : undefined;
+    const environmentOriginStaff = originStaffId
+      ? environmentStaffAccounts().find(account => 'environment-' + Buffer.from(account.identifier).toString('hex').slice(0, 24) === originStaffId)
+      : undefined;
+    if (hasOriginUpdate && requestedOriginType === 'staff' && !originStaff && !environmentOriginStaff) {
+      res.status(400).json({ error: 'Le membre qui a apporté ce client doit être un compte d’équipe actif.' });
+      return;
+    }
+    const originStaffName = (originStaff && 'name' in originStaff ? originStaff.name : undefined)
+      || (originStaff && 'user' in originStaff ? originStaff.user.contactName || originStaff.user.facilityName : undefined)
+      || environmentOriginStaff?.name;
     const clientRecord = (store.clientRecords || []).find(record => record.id === id);
     if (clientRecord) {
       clientRecord.assignedToCommercialId = assigneeId;
+      if (hasOriginUpdate) {
+        clientRecord.originType = requestedOriginType;
+        clientRecord.originatedByStaffId = requestedOriginType === 'staff' ? originStaffId : undefined;
+        clientRecord.originatedByStaffName = requestedOriginType === 'staff' ? originStaffName : undefined;
+      }
       clientRecord.updatedAt = new Date().toISOString();
       if (clientRecord.linkedUserId) {
         const linkedAccount = store.accounts.find(account => account.user.id === clientRecord.linkedUserId);
-        if (linkedAccount) linkedAccount.user.assignedToCommercialId = assigneeId;
+        if (linkedAccount) {
+          linkedAccount.user.assignedToCommercialId = assigneeId;
+          if (hasOriginUpdate) {
+            linkedAccount.user.originType = clientRecord.originType;
+            linkedAccount.user.originatedByStaffId = clientRecord.originatedByStaffId;
+            linkedAccount.user.originatedByStaffName = clientRecord.originatedByStaffName;
+          }
+        }
       }
       await saveStore(store, persistence);
       res.json(clientRecord);
@@ -4762,6 +4811,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       return;
     }
     found.user.assignedToCommercialId = assigneeId;
+    if (hasOriginUpdate) {
+      found.user.originType = requestedOriginType;
+      found.user.originatedByStaffId = requestedOriginType === 'staff' ? originStaffId : undefined;
+      found.user.originatedByStaffName = requestedOriginType === 'staff' ? originStaffName : undefined;
+    }
     await saveStore(store, persistence);
     res.json(found.user);
   }));
@@ -6307,6 +6361,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         createdByRole: user.role,
       } : {}),
       assignedCommercialId: clientProfile.assignedToCommercialId || clientRecord?.assignedToCommercialId,
+      clientOriginType: clientRecord?.originType || clientProfile.originType || 'unknown',
+      clientOriginStaffId: clientRecord?.originatedByStaffId || clientProfile.originatedByStaffId,
+      clientOriginStaffName: clientRecord?.originatedByStaffName || clientProfile.originatedByStaffName,
       customer,
       items: pricedItems,
       estimatedTotal: finalTotal,

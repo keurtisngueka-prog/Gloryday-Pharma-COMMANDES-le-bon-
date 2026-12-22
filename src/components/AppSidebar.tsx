@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { 
+  Building2,
   Layers, 
   Sparkles, 
   ShoppingBag, 
@@ -25,7 +26,9 @@ import {
   Moon,
   Sun,
   UserRound,
-  Zap
+  Zap,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { User, AppRole } from '../types';
 
@@ -43,10 +46,13 @@ interface AppSidebarProps {
   onSwitchRole?: (role: AppRole) => void;
   onOpenDraftsModal?: () => void;
   onOpenClientProfile?: (section?: 'overview' | 'facility' | 'contacts' | 'address' | 'security') => void;
+  onOpenClientDestination?: (view: 'messages' | 'orders' | 'payments' | 'invoices') => void;
   onOpenNotifications?: () => void;
   onOpenHelpCenter?: () => void;
   onToggleTheme?: () => void;
+  onToggleSounds?: () => void;
   isDarkTheme?: boolean;
+  areSoundsEnabled?: boolean;
   draftsCount?: number;
 }
 
@@ -62,10 +68,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   onOpenCreateProduct,
   onLogoClick,
   onOpenClientProfile,
+  onOpenClientDestination,
   onOpenNotifications,
   onOpenHelpCenter,
   onToggleTheme,
-  isDarkTheme = false
+  onToggleSounds,
+  isDarkTheme = false,
+  areSoundsEnabled = true
 }) => {
   const role: AppRole = currentUser?.role || 'client';
   const drawerContentRef = useRef<HTMLDivElement>(null);
@@ -173,7 +182,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             </div>
           </div>
 
-          {/* 3. Client drawer: profile, preferences, notifications, help */}
+          {/* Client destinations each open a dedicated page or panel. */}
           {role === 'client' && (
             <div className="p-4 space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 block mb-1">Mes informations</span>
@@ -181,10 +190,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={() => { onClose(); onOpenClientProfile?.('overview'); }}
+                    onClick={() => { onClose(); onOpenClientProfile?.('facility'); }}
                     className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
                   >
-                    <span className="flex items-center gap-2.5"><UserRound className="w-4 h-4 text-emerald-800" />Profil et coordonnées</span>
+                    <span className="flex items-center gap-2.5"><Building2 className="w-4 h-4 text-emerald-800" />Établissement</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                  <button type="button" onClick={() => { onClose(); onOpenClientProfile?.('contacts'); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
+                    <span className="flex items-center gap-2.5"><UserRound className="w-4 h-4 text-emerald-800" />Coordonnées</span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                   </button>
                   <button
@@ -195,6 +208,19 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     <span className="flex items-center gap-2.5"><MapPin className="w-4 h-4 text-emerald-800" />Adresses de livraison</span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                   </button>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 block pt-4 pb-1">Mes achats</span>
+                  <button type="button" onClick={() => { onClose(); onOpenClientDestination?.('orders'); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
+                    <span className="flex items-center gap-2.5"><ShoppingBag className="w-4 h-4 text-emerald-800" />Commandes et suivi</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                  <button type="button" onClick={() => { onClose(); onOpenClientDestination?.('invoices'); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
+                    <span className="flex items-center gap-2.5"><FileText className="w-4 h-4 text-emerald-800" />Factures et avoirs</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                  <button type="button" onClick={() => { onClose(); onOpenClientDestination?.('payments'); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
+                    <span className="flex items-center gap-2.5"><Smartphone className="w-4 h-4 text-emerald-800" />Paiements</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                  <button type="button" onClick={() => { onClose(); onOpenClientDestination?.('messages'); }} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
+                    <span className="flex items-center gap-2.5"><MessageCircle className="w-4 h-4 text-emerald-800" />Messages</span><ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 block pt-4 pb-1">Préférences</span>
                   <button
                     type="button"
@@ -203,6 +229,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   >
                     <span className="flex items-center gap-2.5"><Bell className="w-4 h-4 text-amber-600" />Notifications</span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </button>
+                  <button type="button" onClick={onToggleSounds} aria-pressed={areSoundsEnabled} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
+                    <span className="flex items-center gap-2.5">{areSoundsEnabled ? <Volume2 className="w-4 h-4 text-emerald-800" /> : <VolumeX className="w-4 h-4 text-slate-400" />}Sons de confirmation</span>
+                    <span className={`relative h-5 w-9 rounded-full transition-colors ${areSoundsEnabled ? 'bg-emerald-800' : 'bg-slate-300'}`} aria-hidden="true"><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${areSoundsEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} /></span>
                   </button>
                   <button
                     type="button"
@@ -471,14 +501,20 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           </div>
 
           {currentUser ? (
-            <button
-              type="button"
-              onClick={() => { onLogout(); onClose(); }}
-              className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-rose-50 border border-slate-200 text-rose-600 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Se déconnecter de l'établissement</span>
-            </button>
+            <>
+              {role !== 'client' && <button type="button" onClick={onToggleSounds} aria-pressed={areSoundsEnabled} className="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                <span className="flex items-center gap-2">{areSoundsEnabled ? <Volume2 className="h-4 w-4 text-emerald-800" /> : <VolumeX className="h-4 w-4 text-slate-400" />}Sons de confirmation</span>
+                <span className={`relative h-5 w-9 rounded-full transition-colors ${areSoundsEnabled ? 'bg-emerald-800' : 'bg-slate-300'}`} aria-hidden="true"><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${areSoundsEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} /></span>
+              </button>}
+              <button
+                type="button"
+                onClick={() => { onLogout(); onClose(); }}
+                className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-rose-50 border border-slate-200 text-rose-600 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Se déconnecter de l'établissement</span>
+              </button>
+            </>
           ) : (
             <button
               type="button"

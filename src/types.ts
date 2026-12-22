@@ -522,6 +522,10 @@ export interface Order {
   clientOrderChangeRequests?: ClientOrderChangeRequest[];
   pdfUrl?: string;
   assignedCommercialId?: string;
+  /** Acquisition source captured when the order is created; distinct from the current account manager. */
+  clientOriginType?: 'staff' | 'company' | 'unknown';
+  clientOriginStaffId?: string;
+  clientOriginStaffName?: string;
   mobilePayment?: MobilePaymentDetails;
   deliveryStage?: DeliveryStage;
   stockReserved?: boolean;
@@ -705,6 +709,10 @@ export interface User {
   isMergedInto?: string;
   assignedToCommercialId?: string;
   assignedToCommercialName?: string;
+  /** Acquisition origin, distinct from the current sales owner. */
+  originType?: 'staff' | 'company' | 'unknown';
+  originatedByStaffId?: string;
+  originatedByStaffName?: string;
   coordinates?: Coordinates;
   city?: string;
   neighborhoodName?: string;
@@ -734,6 +742,10 @@ export interface ClientRecord {
   deliveryInstructions?: string;
   linkedUserId?: string;
   assignedToCommercialId?: string;
+  /** Person who brought this client into the business; kept separate from the current account owner. */
+  originatedByStaffId?: string;
+  originatedByStaffName?: string;
+  originType?: 'staff' | 'company' | 'unknown';
   createdAt: string;
   updatedAt: string;
 }

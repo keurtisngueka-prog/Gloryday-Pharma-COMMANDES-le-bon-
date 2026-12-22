@@ -923,6 +923,10 @@ export class SupabaseStorePersistence {
     const volumeDiscountRow = runtimeRows.find((r) => r.setting_key === 'volume_discounts');
     const courierDirectoryRow = runtimeRows.find((r) => r.setting_key === 'couriers_directory');
     const clientDirectoryRow = runtimeRows.find((r) => r.setting_key === 'client_directory');
+    const clientOriginAttributionRow = runtimeRows.find((r) => r.setting_key === 'client_origin_attribution');
+    const clientOriginAttribution = clientOriginAttributionRow?.setting_value && typeof clientOriginAttributionRow.setting_value === 'object' && !Array.isArray(clientOriginAttributionRow.setting_value)
+      ? clientOriginAttributionRow.setting_value as Record<string, Pick<ClientRecord, 'originType' | 'originatedByStaffId' | 'originatedByStaffName'>>
+      : {};
     const remoteVolumeDiscounts = volumeDiscountRow?.setting_value
       ? (volumeDiscountRow.setting_value as VolumeDiscountSettings)
       : local.volumeDiscounts;
@@ -959,6 +963,11 @@ export class SupabaseStorePersistence {
       deliveryInstructions: row.delivery_instructions || undefined,
       linkedUserId: row.linked_user_id || undefined,
       assignedToCommercialId: row.assigned_to_commercial_id || undefined,
+      originatedByStaffId: row.originated_by_staff_id || clientOriginAttribution[String(row.id)]?.originatedByStaffId || undefined,
+      originatedByStaffName: row.originated_by_staff_name || clientOriginAttribution[String(row.id)]?.originatedByStaffName || undefined,
+      originType: row.origin_type === 'staff' || row.origin_type === 'company' || row.origin_type === 'unknown'
+        ? row.origin_type
+        : clientOriginAttribution[String(row.id)]?.originType,
       createdAt: String(row.created_at || new Date(0).toISOString()),
       updatedAt: String(row.updated_at || row.created_at || new Date(0).toISOString()),
     }));
@@ -2105,6 +2114,9 @@ export class SupabaseStorePersistence {
       delivery_instructions: record.deliveryInstructions || null,
       linked_user_id: record.linkedUserId || null,
       assigned_to_commercial_id: record.assignedToCommercialId || null,
+      originated_by_staff_id: record.originatedByStaffId || null,
+      originated_by_staff_name: record.originatedByStaffName || null,
+      origin_type: record.originType || null,
       created_at: record.createdAt,
       updated_at: record.updatedAt,
     };
@@ -2121,8 +2133,36 @@ export class SupabaseStorePersistence {
         { onConflict: 'id' }
       );
       if (this.isMissingTableError(error, 'app_client_records')) return;
-      assertNoError('enregistrement des fiches du répertoire clients', error);
+      const missingOriginColumns = Boolean(error && /PGRST204|column .* does not exist|could not find .* column|schema cache/i.test(`${error.message || ''} ${error.details || ''}`));
+      if (missingOriginColumns) {
+        const legacyRows = currentRecords.map((record) => {
+          const row = this.clientRecordRow(record);
+          delete row.originated_by_staff_id;
+          delete row.originated_by_staff_name;
+          delete row.origin_type;
+          return row;
+        });
+        const fallback = await this.client.from('app_client_records').upsert(legacyRows, { onConflict: 'id' });
+        if (this.isMissingTableError(fallback.error, 'app_client_records')) return;
+        assertNoError('enregistrement des fiches du répertoire clients', fallback.error);
+      } else {
+        assertNoError('enregistrement des fiches du répertoire clients', error);
+      }
     }
+
+    const originAttribution = Object.fromEntries(currentRecords
+      .filter((record) => record.originType || record.originatedByStaffId || record.originatedByStaffName)
+      .map((record) => [record.id, {
+        originType: record.originType,
+        originatedByStaffId: record.originatedByStaffId,
+        originatedByStaffName: record.originatedByStaffName,
+      }]));
+    const originSave = await this.client.from('app_runtime_settings').upsert({
+      setting_key: 'client_origin_attribution',
+      setting_value: originAttribution,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'setting_key' });
+    assertNoError('enregistrement de l’origine des clients', originSave.error);
 
     const currentIds = new Set(currentRecords.map((record) => record.id));
     const removedIds = previousRecords.filter((record) => !currentIds.has(record.id)).map((record) => record.id);
