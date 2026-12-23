@@ -173,8 +173,8 @@ export const AdminClientRecordModal: React.FC<AdminClientRecordModalProps> = ({ 
             <label className="text-xs font-bold text-slate-700 sm:col-span-2">Adresse / rue / repère
               <input maxLength={300} value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} placeholder="Rue, avenue ou indication utile" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium" />
             </label>
-            <label className="text-xs font-bold text-slate-700 sm:col-span-2">Précision / repère de livraison
-              <textarea maxLength={250} rows={2} value={deliveryInstructions} onChange={(event) => setDeliveryInstructions(event.target.value)} placeholder="Bâtiment, entrée, repère…" className="mt-1 w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium" />
+            <label className="text-xs font-bold text-slate-700 sm:col-span-2">Complément d’accès pour la livraison
+              <textarea maxLength={250} rows={2} value={deliveryInstructions} onChange={(event) => setDeliveryInstructions(event.target.value)} placeholder="Entrée, étage, bâtiment ou consigne utile au livreur" className="mt-1 w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium" />
             </label>
           </div>
 

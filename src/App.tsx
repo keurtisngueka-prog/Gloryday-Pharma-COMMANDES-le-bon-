@@ -1722,14 +1722,14 @@ export default function App() {
                 {/* Hero Banner (CleanShot X Minimalist Editorial) */}
                 <div className="py-2 sm:py-6 px-1">
                   <div className="max-w-2xl">
-                    <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block mb-1">
+                    <span className="text-xs sm:text-sm font-bold text-emerald-800 uppercase tracking-wider block mb-1.5">
                       Fournisseur de matériel médical · Libreville
                     </span>
-                    <h1 className="text-2xl sm:text-4xl font-extrabold text-[#000000] tracking-tight leading-tight">
+                    <h1 className="text-3xl sm:text-4xl font-extrabold text-[#000000] tracking-tight leading-tight">
                       Le matériel médical, <br className="hidden sm:inline" />
                       commandé <span className="text-[#176645]">simplement.</span>
                     </h1>
-                    <p className="text-xs sm:text-sm text-[#6a6a6b] mt-2 leading-relaxed">
+                    <p className="text-sm sm:text-base text-[#6a6a6b] mt-2.5 leading-relaxed">
                       Consommables, équipements et réactifs pour cliniques, pharmacies et laboratoires. Proforma PDF et message WhatsApp préparés pour envoi.
                     </p>
                   </div>
