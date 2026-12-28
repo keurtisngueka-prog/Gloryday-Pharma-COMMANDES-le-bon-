@@ -112,6 +112,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'especes' | 'airtel_money' | 'moov_money' | 'virement' | 'cheque'>('virement');
   const [documentChoice, setDocumentChoice] = useState<DocumentChoice>(initialDocumentChoice);
+  const [applyCssToDocument, setApplyCssToDocument] = useState(false);
   const [includeStampOnInvoice, setIncludeStampOnInvoice] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -205,8 +206,8 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
     setAddedLineMessage(`${product.name} · ${variant.label} ajouté à la commande.`);
   };
 
-  const createInvoice = async (order: Order) => {
-    const taxAmounts = calculateInvoiceTaxAmounts(order.estimatedTotal);
+  const createInvoice = async (order: Order, applyCss: boolean) => {
+    const taxAmounts = calculateInvoiceTaxAmounts(order.estimatedTotal, applyCss);
     const invoice: InvoiceRecord = {
       id: `DOC-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       orderId: order.id,
@@ -271,7 +272,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
         neighborhoodId: deliveryMode === 'retrait' ? undefined : neighborhoodId,
         neighborhoodName: deliveryMode === 'retrait' ? undefined : neighborhoodName.trim() || getNeighborhoodById(neighborhoodId)?.name,
         notes: 'Commande créée par un collaborateur Gloryday.',
-      }, items, requestKey.current);
+      }, items, requestKey.current, applyCssToDocument);
       createdOrder = order;
       onOrderCreated(order);
       if (documentChoice === 'facture') {
@@ -280,7 +281,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
           setError('Commande enregistrée en proforma. Chiffrez d’abord les articles sur devis avant d’émettre la facture. Les articles en reliquat peuvent figurer sur la facture ; le bon de livraison précisera les quantités remises et manquantes.');
           return;
         }
-        await createInvoice(order);
+        await createInvoice(order, applyCssToDocument);
       } else {
         setSuccessOrder(order);
       }
@@ -447,10 +448,10 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
               </div>
               {!canManageInvoices && <p className="mt-2 text-[11px] text-amber-800">La secrétaire peut préparer une proforma. Le Super Admin doit lui attribuer « Gérer factures & avoirs » pour créer une facture.</p>}
               {canManageInvoices && hasUnknownPrice && <p className="mt-2 text-[11px] text-amber-800">Une ligne nécessite un devis : enregistrez la proforma, puis facturez après validation du prix.</p>}
-              {documentChoice === 'facture' && canManageInvoices && <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-950">
-                <strong className="block">TVA : 0 % (non appliquée)</strong>
-                <span>CSS : 1 % appliquée sur le montant hors taxe.</span>
-              </div>}
+              <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-950">
+                <input type="checkbox" checked={applyCssToDocument} onChange={event => setApplyCssToDocument(event.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-700" />
+                <span><strong className="block">Appliquer la CSS 1 % (C2S) à ce document</strong><span>Facultatif. TVA : 0 % non appliquée. {applyCssToDocument ? 'La CSS sera ajoutée au total.' : 'La CSS ne sera pas ajoutée au total.'}</span></span>
+              </label>
               {documentChoice === 'facture' && canManageInvoices && <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 text-[11px] text-slate-700">
                 <input type="checkbox" checked={includeStampOnInvoice} onChange={event => setIncludeStampOnInvoice(event.target.checked)} className="mt-0.5 accent-blue-700" />
                 <span><strong className="block">Inclure le cachet Gloryday sur le PDF</strong><span className="text-slate-500">Décoché : aucun cachet ni cadre de cachet ne sera imprimé.</span></span>

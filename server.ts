@@ -21,7 +21,7 @@ import { getInvoiceReadyLineItems, getOrderAllocatedStockRemaining, getOrderBill
 import { inferProductBrand, inferProductManufacturer } from './src/utils/productBrandMetadata.js';
 import { getEffectiveProductPrice } from './src/utils/productPromotions.js';
 import { groupInventoryPackagingProducts } from './src/utils/catalogPackaging.js';
-import { calculateInvoiceTaxAmounts, INVOICE_TVA_RATE } from './src/utils/invoiceTax.js';
+import { calculateInvoiceTaxAmounts, INVOICE_CSS_RATE, INVOICE_TVA_RATE } from './src/utils/invoiceTax.js';
 import { ALL_CONFIGURABLE_PERMISSIONS, getDefaultStaffPermissions, normalizeStaffPermissions } from './src/permissions.js';
 import {
   createSupabaseStorePersistence,
@@ -4858,6 +4858,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'Ajoutez entre 1 et 100 articles au devis.' });
       return;
     }
+    if (quoteData.applyCss !== undefined && typeof quoteData.applyCss !== 'boolean') {
+      res.status(400).json({ error: 'Le choix d’application de la CSS sur la proforma est invalide.' });
+      return;
+    }
+    const quoteCssApplied = quoteData.applyCss === undefined ? true : quoteData.applyCss;
     const canApplyQuoteDiscount = user.role === 'Super-Admin'
       || normalizeStaffPermissions(user.permissions, user.role as StaffRole).includes('quotes_manage');
     const items: OrderItem[] = [];
@@ -4922,7 +4927,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const discountAmount = discountType === 'percent'
       ? Math.round(subtotalAfterLineDiscount * discountValue / 100)
       : discountValue;
-    const finalTotal = Math.max(0, subtotalAfterLineDiscount - discountAmount);
+    const finalTotalBeforeCss = Math.max(0, subtotalAfterLineDiscount - discountAmount);
+    const quoteCssAmount = quoteCssApplied ? Math.round(finalTotalBeforeCss * INVOICE_CSS_RATE) : 0;
+    const finalTotal = finalTotalBeforeCss + quoteCssAmount;
     const validDaysValue = Number(quoteData.validDays ?? 15);
     if (!Number.isSafeInteger(validDaysValue) || validDaysValue < 1 || validDaysValue > 90) {
       res.status(400).json({ error: 'La validité du devis doit être comprise entre 1 et 90 jours.' });
@@ -4981,6 +4988,8 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       discountType,
       discountValue,
       discountAmount,
+      cssApplied: quoteCssApplied,
+      cssAmount: quoteCssAmount,
       finalTotal,
       status: 'Brouillon',
       notes: typeof quoteData.notes === 'string' ? quoteData.notes.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 1000) || undefined : undefined,
@@ -6030,8 +6039,11 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       res.status(400).json({ error: 'Le choix de la remise par quantité est invalide.' });
       return;
     }
-    // The 1% CSS is always included on proformas, including staff-created orders.
-    const proformaCssApplied = true;
+    // Preserve the historic default for older clients, while honoring the explicit
+    // optional CSS choice from current client and staff proforma flows.
+    const proformaCssApplied = user.role === 'client' || req.body?.proformaCssApplied === undefined
+      ? true
+      : req.body.proformaCssApplied;
     const requestedItems = req.body?.items;
     if (!clientProfile || (isStaffOrderCreation && !clientRecordId) || !Array.isArray(requestedItems) || requestedItems.length === 0 || requestedItems.length > 100) {
       res.status(400).json({ error: 'Informations client et articles requis.' });
@@ -6367,7 +6379,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       customer,
       items: pricedItems,
       estimatedTotal: finalTotal,
-        ...(proformaCssApplied ? { proformaCssApplied: true } : {}),
+      proformaCssApplied,
       collectionDueDate,
       hasQuoteItems: hasQuoteOrDeferred,
       status: 'À confirmer',
@@ -6472,6 +6484,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     let autoQuote: CommercialQuote | undefined;
     if (orderNeedsQuote) {
       const validUntil = new Date(createdNow.getTime() + 15 * 24 * 60 * 60 * 1000).toISOString();
+      const autoQuoteCssAmount = calculateInvoiceTaxAmounts(netSubtotal, proformaCssApplied).cssAmount;
       const createdQuote: CommercialQuote = {
         id: `qte-${randomUUID()}`,
         reference: `DEV-${year}-${orderToSave.reference.split('-').at(-1) || randomUUID().slice(0, 8).toUpperCase()}`,
@@ -6486,7 +6499,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         discountType: 'amount',
         discountValue: volumeSummary.totalSavings,
         discountAmount: volumeSummary.totalSavings,
-        finalTotal,
+        cssApplied: proformaCssApplied,
+        cssAmount: autoQuoteCssAmount,
+        finalTotal: finalTotal + autoQuoteCssAmount,
         status: 'Transmis',
         notes: `Demande de devis / proforma liée au bon de commande ${orderToSave.reference}${hasDeferredStockItems ? ' (conversion automatique stock à 0)' : ''}.`
       };
@@ -7945,6 +7960,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         res.status(400).json({ error: 'Le numéro de bon de commande client est invalide.' });
         return;
       }
+      if (correction.applyCss !== undefined && typeof correction.applyCss !== 'boolean') {
+        res.status(400).json({ error: 'Le choix d’application de la CSS sur la facture corrigée est invalide.' });
+        return;
+      }
       if (currentInvoices.some((invoice) => invoice.correctionGroupId === correctionId)) {
         res.json(redactOrderFinancialFields(order, user));
         return;
@@ -8025,7 +8044,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       }
 
       const correctedBaseAmount = correctedLines.reduce((sum, line) => sum + line.lineTotal, 0);
-      const correctionTaxes = calculateInvoiceTaxAmounts(correctedBaseAmount);
+      const correctionCssApplied = correction.applyCss === undefined
+        ? (originalInvoice.cssRate === undefined || Number(originalInvoice.cssRate) > 0)
+        : correction.applyCss;
+      const correctionTaxes = calculateInvoiceTaxAmounts(correctedBaseAmount, correctionCssApplied);
       if (!Number.isSafeInteger(correctionTaxes.totalTTC) || correctionTaxes.totalTTC <= 0 || correctionTaxes.totalTTC > 1_000_000_000) {
         res.status(400).json({ error: 'Le total corrigé doit être supérieur à 0 FCFA et rester dans la limite autorisée.' });
         return;
@@ -8176,6 +8198,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
           ? raw.customerOrderNumber.trim().slice(0, 100) || undefined
           : null;
       const requestedTvaRate = Number(raw.tvaRate);
+      const requestedCssRate = raw.cssRate === undefined ? INVOICE_CSS_RATE : Number(raw.cssRate);
       const reason = typeof raw.reason === 'string' ? raw.reason.trim().slice(0, 500) : undefined;
       if (raw.includeStamp !== undefined && typeof raw.includeStamp !== 'boolean') {
         res.status(400).json({ error: 'Le choix du cachet sur le document est invalide.' });
@@ -8184,7 +8207,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       if (!type ||
           !/^\d{4}-\d{2}-\d{2}$/.test(issueDate) || !Number.isFinite(Date.parse(issueDate)) ||
           customerOrderNumber === null ||
-          !Number.isFinite(requestedTvaRate) || requestedTvaRate !== INVOICE_TVA_RATE || (type === 'avoir' && !reason)) {
+          !Number.isFinite(requestedTvaRate) || requestedTvaRate !== INVOICE_TVA_RATE ||
+          !Number.isFinite(requestedCssRate) || ![0, INVOICE_CSS_RATE].includes(requestedCssRate) ||
+          (type === 'avoir' && !reason)) {
         res.status(400).json({ error: 'Les informations de la facture ou de l’avoir sont invalides.' });
         return;
       }
@@ -8205,7 +8230,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         return;
       }
       const invoiceTaxes = type === 'facture'
-        ? calculateInvoiceTaxAmounts(baseAmount)
+        ? calculateInvoiceTaxAmounts(baseAmount, requestedCssRate > 0)
         : { totalHT: baseAmount, tvaRate: 0, tvaAmount: 0, cssRate: 0, cssAmount: 0, totalTTC: baseAmount };
       const number = await allocateDocumentNumber(type, issueDate);
       newInvoices.push({

@@ -98,17 +98,22 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
 
   // Invoice State
   const [invoiceType, setInvoiceType] = useState<'facture' | 'avoir'>('facture');
+  const [invoiceCssApplied, setInvoiceCssApplied] = useState(false);
   const [includeStampOnInvoice, setIncludeStampOnInvoice] = useState(false);
   const [payInvoiceInFull, setPayInvoiceInFull] = useState(false);
   const [invoicePaymentMethod, setInvoicePaymentMethod] = useState<PaymentInstallment['paymentMethod']>('especes');
   const [invoicePaymentReference, setInvoicePaymentReference] = useState('');
   const [invoicePaymentConfirmed, setInvoicePaymentConfirmed] = useState(false);
   const [invoiceLinePriceOverrides, setInvoiceLinePriceOverrides] = useState<Record<string, string>>({});
-  useEffect(() => setInvoiceLinePriceOverrides({}), [order.id]);
+  useEffect(() => {
+    setInvoiceLinePriceOverrides({});
+    setInvoiceCssApplied(false);
+  }, [order.id]);
   const [creditReason, setCreditReason] = useState('');
   const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
   const [correctionReason, setCorrectionReason] = useState('');
   const [correctionDate, setCorrectionDate] = useState('');
+  const [correctionCssApplied, setCorrectionCssApplied] = useState(true);
   const [correctionLines, setCorrectionLines] = useState<InvoiceLineItem[]>([]);
   const [correctionProductQueries, setCorrectionProductQueries] = useState<Record<number, string>>({});
   const [additionalInvoiceProductQuery, setAdditionalInvoiceProductQuery] = useState('');
@@ -190,7 +195,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     return { ...line, unitPrice, savings, lineTotal: Math.max(0, unitPrice * quantity - savings) };
   });
   const invoiceDraftTotal = invoiceDraftLines.reduce((sum, line) => sum + line.lineTotal, 0);
-  const invoicePreviewTaxes = calculateInvoiceTaxAmounts(invoiceDraftTotal);
+  const invoicePreviewTaxes = calculateInvoiceTaxAmounts(invoiceDraftTotal, invoiceCssApplied);
   const invoicePreviewRecord: InvoiceRecord = {
     id: 'invoice-preview',
     orderId: order.id,
@@ -411,7 +416,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     const merchandiseTotal = lineItems.reduce((sum, line) => sum + line.lineTotal, 0);
     const baseAmount = isFacture ? merchandiseTotal : getOrderBillingTotal(order);
     const taxAmounts = isFacture
-      ? calculateInvoiceTaxAmounts(baseAmount)
+      ? calculateInvoiceTaxAmounts(baseAmount, invoiceCssApplied)
       : { totalHT: baseAmount, tvaRate: 0, tvaAmount: 0, cssRate: 0, cssAmount: 0, totalTTC: baseAmount };
     if (isFacture && taxAmounts.totalTTC <= 0) {
       setSaveError('Aucun article commandé non facturé ne peut être ajouté à cette facture.');
@@ -515,6 +520,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
     setSaveError('');
     setCorrectionReason('');
     setCorrectionDate(invoice.issueDate || new Date().toISOString().slice(0, 10));
+    setCorrectionCssApplied(invoice.cssRate === undefined ? true : Number(invoice.cssRate) > 0);
     setCustomerOrderNumber(invoice.customerOrderNumber || order.customerOrderNumber || '');
     setCorrectionProductQueries({});
     setAdditionalInvoiceProductQuery('');
@@ -625,6 +631,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
         reason: correctionReason.trim(),
         issueDate: correctionDate,
         customerOrderNumber: customerOrderNumber.trim() || undefined,
+        applyCss: correctionCssApplied,
         lineItems: correctionLines,
       });
       onOrderUpdated(savedOrder);
@@ -1163,8 +1170,8 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                   </label>
                   {(() => {
                     const base = correctionLines.reduce((sum, line) => sum + line.lineTotal, 0);
-                    const taxes = calculateInvoiceTaxAmounts(base);
-                    return <div className="rounded-lg bg-white p-2 text-right text-[11px] text-slate-600">TVA 0 % · non appliquée · CSS 1 % : {taxes.cssAmount.toLocaleString('fr-FR')} F CFA <strong className="ml-2 text-sm text-emerald-900">Total : {taxes.totalTTC.toLocaleString('fr-FR')} F CFA</strong></div>;
+                    const taxes = calculateInvoiceTaxAmounts(base, correctionCssApplied);
+                    return <div className="space-y-2 rounded-lg bg-white p-2 text-[11px] text-slate-600"><label className="flex cursor-pointer items-start gap-2 text-left"><input type="checkbox" checked={correctionCssApplied} onChange={(event) => setCorrectionCssApplied(event.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-700" /><span><strong className="block text-slate-800">Appliquer la CSS 1 % (C2S) · facultatif</strong><span>La facture corrigée reprend la C2S si elle est cochée.</span></span></label><div className="border-t border-slate-100 pt-2 text-right">TVA 0 % · non appliquée · CSS {correctionCssApplied ? 'appliquée' : 'non appliquée'} : {taxes.cssAmount.toLocaleString('fr-FR')} F CFA <strong className="ml-2 text-sm text-emerald-900">Total : {taxes.totalTTC.toLocaleString('fr-FR')} F CFA</strong></div></div>;
                   })()}
                   <div className="flex gap-2">
                     <button type="button" onClick={() => { setEditingInvoiceId(null); setCorrectionLines([]); setCorrectionReason(''); setCorrectionProductQueries({}); }} disabled={isSaving} className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">Annuler</button>
@@ -1195,12 +1202,16 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                   </div>
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] text-emerald-950">
                     <strong className="block">TVA : 0 % · non appliquée</strong>
-                    <span>CSS : 1 % · appliquée aux factures</span>
+                    <span>CSS / C2S : optionnelle sur la facture.</span>
                   </div>
                 </div>
 
                 {invoiceType === 'facture' && (
                   <>
+                    <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-emerald-200 bg-white p-2 text-xs text-slate-700">
+                      <input type="checkbox" checked={invoiceCssApplied} onChange={(event) => setInvoiceCssApplied(event.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-700" />
+                      <span><strong className="block">Appliquer la CSS 1 % (C2S) à cette facture</strong><span className="text-[10px] text-slate-500">Facultatif. Si la case reste décochée, la ligne CSS vaut 0 F CFA.</span></span>
+                    </label>
                     {invoiceDraftLines.length > 0 && <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5">
                       <div>
                         <strong className="block text-xs text-slate-800">Prix de cette facture</strong>
@@ -1226,7 +1237,7 @@ export const OrderFinanceModal: React.FC<OrderFinanceModalProps> = ({
                           {rawPrice !== undefined && <button type="button" onClick={() => setInvoiceLinePriceOverrides((previous) => { const next = { ...previous }; delete next[key]; return next; })} className="justify-self-start text-[10px] font-semibold text-emerald-800">Reprendre le prix catalogue</button>}
                         </label>;
                       })}
-                      <p className="border-t border-slate-100 pt-2 text-right text-xs font-bold text-slate-900">Total estimé avec CSS : {calculateInvoiceTaxAmounts(invoiceDraftTotal).totalTTC.toLocaleString('fr-FR')} F CFA</p>
+                      <p className="border-t border-slate-100 pt-2 text-right text-xs font-bold text-slate-900">Total estimé {invoiceCssApplied ? 'avec CSS' : 'hors CSS'} : {calculateInvoiceTaxAmounts(invoiceDraftTotal, invoiceCssApplied).totalTTC.toLocaleString('fr-FR')} F CFA</p>
                     </div>}
                     <label className="block text-xs font-semibold text-slate-700">N° de commande client (BC) · facultatif
                       <input type="text" maxLength={100} value={customerOrderNumber} onChange={(event) => setCustomerOrderNumber(event.target.value)} placeholder="Ex. BC-2026-0148" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />

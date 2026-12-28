@@ -22,7 +22,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
   onClose
 }) => {
   const [docMode, setDocMode] = useState<'order' | 'visa'>('order');
-  const applyCss = true;
+  const applyCss = order.proformaCssApplied !== false;
   const [downloadingOrder, setDownloadingOrder] = useState(false);
   const [downloadingVisa, setDownloadingVisa] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
   );
   const displayedDiscountAmount = Math.max(totalSavings, Number(order.orderDiscountAmount) || 0);
   const deliveryFee = Number(order.deliveryFee ?? order.customer.deliveryFee) || 0;
-  const cssAmount = calculateInvoiceTaxAmounts(itemsSubtotal).cssAmount;
+  const cssAmount = calculateInvoiceTaxAmounts(itemsSubtotal, applyCss).cssAmount;
   const orderTotal = (Number(order.estimatedTotal) || itemsSubtotal + deliveryFee) + cssAmount;
 
   const handleDownloadOrderPdf = async () => {
@@ -117,7 +117,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
             </div>
 
             {docMode === 'order' && (
-              <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] font-semibold text-emerald-900">CSS 1 % incluse</span>
+              <span className={`rounded-lg border px-2 py-1.5 text-[10px] font-semibold ${applyCss ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>{applyCss ? 'CSS 1 % incluse' : 'CSS non appliquée'}</span>
             )}
 
             <button
@@ -308,7 +308,7 @@ export const OrderPdfDocumentModal: React.FC<OrderPdfDocumentModalProps> = ({
                     <span>Sous-total articles</span>
                     <span className="font-semibold tabular-nums">{itemsSubtotal.toLocaleString('fr-FR')} F CFA</span>
                   </div>
-                  <div className="flex justify-between text-slate-600"><span>CSS 1 %</span><span className="font-semibold tabular-nums">{cssAmount.toLocaleString('fr-FR')} F CFA</span></div>
+                  <div className="flex justify-between text-slate-600"><span>CSS 1 % {applyCss ? '' : '(non appliquée)'}</span><span className="font-semibold tabular-nums">{cssAmount.toLocaleString('fr-FR')} F CFA</span></div>
                   {deliveryFee > 0 && (
                     <div className="flex justify-between text-slate-600">
                       <span>Livraison</span>

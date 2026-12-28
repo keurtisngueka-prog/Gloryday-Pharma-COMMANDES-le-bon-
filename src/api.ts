@@ -747,10 +747,10 @@ export const api = {
     }
   },
 
-  async createOrderForClient(clientId: string, customer: Partial<Order['customer']>, items: CartItem[], idempotencyKey: string): Promise<Order> {
+  async createOrderForClient(clientId: string, customer: Partial<Order['customer']>, items: CartItem[], idempotencyKey: string, proformaCssApplied = true): Promise<Order> {
     return request<Order>('/api/orders', {
       method: 'POST',
-      body: JSON.stringify({ clientId, customer, items, idempotencyKey })
+      body: JSON.stringify({ clientId, customer, items, idempotencyKey, proformaCssApplied })
     });
   },
 
@@ -913,6 +913,7 @@ export const api = {
     reason: string;
     issueDate: string;
     customerOrderNumber?: string;
+    applyCss?: boolean;
     lineItems: InvoiceLineItem[];
   }): Promise<Order> {
     return request<Order>(`/api/orders/${encodeURIComponent(orderId)}/finance`, {

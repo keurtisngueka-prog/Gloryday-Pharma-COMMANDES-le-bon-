@@ -28,7 +28,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
   const availableVolumeSummary = calculateCartVolumeSummary(items, configuredVolumeDiscounts);
   const volumeSummary = calculateCartVolumeSummary(items, applyVolumeDiscount ? configuredVolumeDiscounts : noVolumeDiscounts);
   const deliveryFee = customer.deliveryFee || 0;
-  const cssAmount = applyCss ? calculateInvoiceTaxAmounts(volumeSummary.netTotal).cssAmount : 0;
+  const cssAmount = calculateInvoiceTaxAmounts(volumeSummary.netTotal, applyCss).cssAmount;
   const grandTotal = volumeSummary.netTotal + cssAmount + deliveryFee;
 
   return (
@@ -172,7 +172,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
               <p>• Prix en FCFA hors taxes — Non soumis à la TVA (Sans TVA)</p>
               <p>• Validité de l'offre : 15 jours</p>
               <p className="mt-2 max-w-md rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-[11px] text-emerald-950">
-                <strong className="block">CSS 1 % incluse sur la proforma</strong>
+                <strong className="block">CSS 1 % (C2S) incluse sur la proforma</strong>
                 <span className="font-normal text-emerald-800">Calculée sur les articles, hors frais de livraison. TVA : 0 % non appliquée.</span>
               </p>
               <p className="text-[10px] font-medium text-slate-600">Virement ECOBANK · RIB 40024 00002 36188011806 64 · glorydaypharma@gmail.com</p>
@@ -195,7 +195,7 @@ export const OrderPreviewModal: React.FC<OrderPreviewModalProps> = ({
                   Livraison : {customer.deliveryFeePending ? 'à confirmer' : `${deliveryFee.toLocaleString('fr-FR')} F CFA`}
                 </span>
               )}
-              <span className="mb-0.5 block text-[10px] text-slate-600">CSS 1 % : {cssAmount.toLocaleString('fr-FR')} F CFA</span>
+              <span className="mb-0.5 block text-[10px] text-slate-600">CSS 1 % {applyCss ? 'appliquée' : 'non appliquée'} : {cssAmount.toLocaleString('fr-FR')} F CFA</span>
               <span className="text-xl font-black text-slate-900 tabular-nums">
                 {grandTotal.toLocaleString('fr-FR')} F CFA
               </span>

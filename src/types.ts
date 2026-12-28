@@ -816,6 +816,9 @@ export interface CommercialQuote {
   discountType: 'percent' | 'amount';
   discountValue: number;
   discountAmount: number;
+  /** Optional CSS/C2S choice stored with this commercial proforma. */
+  cssApplied?: boolean;
+  cssAmount?: number;
   finalTotal: number;
   status: 'Brouillon' | 'Transmis' | 'Accepté' | 'Refusé';
   notes?: string;

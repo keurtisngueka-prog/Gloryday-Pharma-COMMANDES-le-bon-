@@ -12,6 +12,7 @@ import { CommercialQuote, Product, SalesProspect, User } from '../types';
 import { api } from '../api';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { getFacilityDisplayName, getFacilitySearchText } from '../utils/facilityDisplay';
+import { calculateInvoiceTaxAmounts } from '../utils/invoiceTax';
 
 interface CommercialQuotesModuleProps {
   quotes: CommercialQuote[];
@@ -52,6 +53,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
   const [productFilter, setProductFilter] = useState('');
   const [discountType, setDiscountType] = useState<'percent' | 'amount'>('percent');
   const [discountValue, setDiscountValue] = useState<number>(0);
+  const [applyCssToQuote, setApplyCssToQuote] = useState(false);
   const [validDays, setValidDays] = useState<number>(15);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -150,6 +152,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
     setProductFilter('');
     setDiscountType('percent');
     setDiscountValue(0);
+    setApplyCssToQuote(false);
     setValidDays(15);
     setNotes('');
     setError(null);
@@ -185,7 +188,9 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
     ? Math.round((subtotalAfterLineDiscount * Math.min(100, discountValue)) / 100)
     : Math.min(subtotalAfterLineDiscount, Math.round(discountValue));
   const discountAmount = lineDiscountAmount + generalDiscountAmount;
-  const finalTotal = Math.max(0, subtotalAfterLineDiscount - generalDiscountAmount);
+  const finalTotalBeforeCss = Math.max(0, subtotalAfterLineDiscount - generalDiscountAmount);
+  const quoteCssAmount = calculateInvoiceTaxAmounts(finalTotalBeforeCss, applyCssToQuote).cssAmount;
+  const finalTotal = finalTotalBeforeCss + quoteCssAmount;
 
   const handleCreateQuote = async (status: Extract<CommercialQuote['status'], 'Brouillon' | 'Transmis'>) => {
     if (!selectedClientId) {
@@ -267,6 +272,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
         items: itemsPayload,
         discountType,
         discountValue,
+        applyCss: applyCssToQuote,
         validDays,
         notes
       });
@@ -303,6 +309,7 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
     if (quote.discountAmount > 0) {
       lines.push(`🏷️ Remise accordée : -${quote.discountAmount.toLocaleString('fr-FR')} FCFA`);
     }
+    lines.push(`CSS 1 % (C2S) ${quote.cssApplied ? 'appliquée' : 'non appliquée'} : ${(quote.cssAmount || 0).toLocaleString('fr-FR')} FCFA`);
     lines.push(`⭐ *TOTAL NET À PAYER :* ${quote.finalTotal.toLocaleString('fr-FR')} FCFA (Sans TVA)`);
     if (quote.notes) lines.push(`📝 Note : ${quote.notes}`);
     lines.push('');
@@ -669,12 +676,18 @@ export const CommercialQuotesModule: React.FC<CommercialQuotesModuleProps> = ({
                   <span className="tabular-nums">-{discountAmount.toLocaleString('fr-FR')} FCFA</span>
                 </div>
                 <div className="border-t pt-1 flex justify-between font-black text-slate-900 text-sm">
-                  <span>Total Net :</span>
-                  <span className="text-[#176645] tabular-nums">{finalTotal.toLocaleString('fr-FR')} FCFA</span>
+                  <span>Total après remises :</span>
+                  <span className="text-[#176645] tabular-nums">{finalTotalBeforeCss.toLocaleString('fr-FR')} FCFA</span>
                 </div>
                 <div className="flex justify-between border-t border-slate-200 pt-1 text-[11px] text-slate-600">
                   <span>TVA</span><span>0 % · non appliquée</span>
                 </div>
+                <label className="flex cursor-pointer items-start gap-2 border-t border-slate-200 pt-2 text-[11px] text-slate-700">
+                  <input type="checkbox" checked={applyCssToQuote} onChange={event => setApplyCssToQuote(event.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-700" />
+                  <span><strong className="block">Appliquer la CSS 1 % (C2S) · facultatif</strong><span className="text-slate-500">{applyCssToQuote ? `Ajoutée : ${quoteCssAmount.toLocaleString('fr-FR')} FCFA.` : 'Non ajoutée au total tant que la case n’est pas cochée.'}</span></span>
+                </label>
+                <div className="flex justify-between text-[11px] text-slate-600"><span>CSS 1 % (C2S)</span><span>{quoteCssAmount.toLocaleString('fr-FR')} FCFA</span></div>
+                <div className="flex justify-between border-t pt-1 font-black text-slate-900 text-sm"><span>Total à payer</span><span className="tabular-nums">{finalTotal.toLocaleString('fr-FR')} FCFA</span></div>
               </div>
 
               <div>

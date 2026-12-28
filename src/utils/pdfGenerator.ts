@@ -287,7 +287,8 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
 
   y += 6;
   const deliveryFee = Number(order.deliveryFee ?? order.customer.deliveryFee) || 0;
-  const cssAmount = calculateInvoiceTaxAmounts(itemsSubtotal).cssAmount;
+  const proformaCssApplied = order.proformaCssApplied !== false;
+  const cssAmount = calculateInvoiceTaxAmounts(itemsSubtotal, proformaCssApplied).cssAmount;
   const baseOrderTotal = Number(order.estimatedTotal) || itemsSubtotal + deliveryFee;
   const orderTotal = baseOrderTotal + cssAmount;
   const orderDiscountAmount = Math.max(0, Number(order.orderDiscountAmount) || 0);
@@ -315,7 +316,7 @@ export async function generateOrderPdf(order: Order): Promise<{ blob: Blob; data
   doc.text('Sous-total articles', totalsBoxX + 4, totalY);
   doc.text(`${formatPdfAmount(itemsSubtotal)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
   totalY += summaryRowGap;
-  doc.text('CSS 1 %', totalsBoxX + 4, totalY);
+  doc.text(proformaCssApplied ? 'CSS 1 %' : 'CSS 1 % · non appliquée', totalsBoxX + 4, totalY);
   doc.text(`${formatPdfAmount(cssAmount)} F CFA`, pageWidth - margin - 4, totalY, { align: 'right' });
   if (deliveryFee > 0) {
     totalY += summaryRowGap;
@@ -821,7 +822,7 @@ export async function generateInvoiceProjectPdf(
   } else {
     totalRow(`TVA (${Math.round(invoice.tvaRate * 100)}%)`, invoice.tvaAmount, summaryY + 19);
   }
-  totalRow(`CSS (${Math.round((invoice.cssRate || 0) * 100)}%)`, invoice.cssAmount || 0, summaryY + 25);
+  totalRow(invoice.cssRate ? `CSS (${Math.round(invoice.cssRate * 100)}%)` : 'CSS · non appliquée', invoice.cssAmount || 0, summaryY + 25);
   doc.setDrawColor(rule[0], rule[1], rule[2]);
   doc.line(totalsX + 4, summaryY + 29, totalsX + totalsWidth - 4, summaryY + 29);
   doc.setTextColor(ink[0], ink[1], ink[2]);
