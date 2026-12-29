@@ -1,5 +1,6 @@
-import type { Product, Pack } from '../types';
+import type { Product } from '../types';
 import { INVENTORY_PRODUCTS, INVENTORY_STOCK_BATCHES, INVENTORY_STOCK_MOVEMENTS } from './inventoryProducts.js';
+import { INITIAL_PACKS } from './initialPacks.js';
 export { LEGACY_BASE_CATALOG_PRODUCT_IDS } from './inventoryProducts.js';
 
 export const LEGACY_DEMO_PRODUCT_IDS = new Set([
@@ -115,4 +116,4 @@ export const INITIAL_PRODUCTS: Product[] = INVENTORY_PRODUCTS;
 export const INITIAL_STOCK_BATCHES = INVENTORY_STOCK_BATCHES;
 export const INITIAL_STOCK_MOVEMENTS = INVENTORY_STOCK_MOVEMENTS;
 
-export const INITIAL_PACKS: Pack[] = [];
+export { INITIAL_PACKS };

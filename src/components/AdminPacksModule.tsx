@@ -6,6 +6,7 @@ import { logAuditEvent } from '../utils/auditLogger';
 import { api } from '../api';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { formatPromotionEndDate } from '../utils/productPromotions';
+import { PackPosterArtwork } from './PackPosterArtwork';
 
 async function compressPackPhoto(file: File): Promise<Blob> {
   let bitmap: ImageBitmap;
@@ -280,7 +281,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
             }`}
           >
             <div>
-              {pack.image && <img src={pack.image} alt={`Visuel du pack ${pack.title}`} loading="lazy" className="mb-3 h-28 w-full rounded-xl border border-slate-100 bg-slate-50 object-cover sm:h-36" />}
+              <PackPosterArtwork pack={pack} products={products} className="mb-3" />
               <div className="flex items-center justify-between mb-1.5 gap-2">
                 <span className="min-w-0 pr-2 font-bold text-slate-900 text-sm">{pack.title}</span>
                 <span className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 font-mono font-bold text-emerald-800">
@@ -289,7 +290,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
               </div>
               <p className="text-slate-500 text-xs line-clamp-2 mb-2">{pack.description}</p>
               <p className="mb-3 text-[10px] font-semibold text-amber-800">
-                {pack.endDate ? `Valable jusqu’au ${formatPromotionEndDate(pack.endDate) || pack.endDate}` : 'Aucune date limite précisée'}
+                {pack.endDate ? `Valable jusqu’au ${formatPromotionEndDate(pack.endDate) || pack.endDate}` : 'Sélection Gloryday Pharma'}
               </p>
               
               <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">

@@ -5,6 +5,7 @@ import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { getPackPricingSummary } from '../utils/packPricing';
 import { formatPromotionEndDate, isPromotionDateCurrent } from '../utils/productPromotions';
 import { generateWhatsAppPackUrl } from '../utils/whatsapp';
+import { PackPosterArtwork } from './PackPosterArtwork';
 import './PacksSection.css';
 
 interface PacksSectionProps {
@@ -77,10 +78,10 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
         <div>
           <h2 className="text-base sm:text-lg font-extrabold text-[#161618] tracking-tight flex items-center gap-1.5">
             <Sparkles className="h-4 w-4 text-amber-600" aria-hidden="true" />
-            <span className="text-amber-900">Packs promotionnels</span>
+            <span className="text-[#176544]">Packs médicaux Gloryday</span>
           </h2>
           <p className="text-[11px] sm:text-xs text-[#6a6a6b]">
-            Kits complets prêts à l'emploi à tarif préférentiel
+            Des sélections d’articles détaillées, prêtes à ajouter au panier
           </p>
         </div>
       </div>
@@ -93,7 +94,7 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
           return (
             <div
               key={pack.id}
-              className="promo-pack-card w-[84vw] max-w-[320px] shrink-0 snap-start overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm transition-all hover:border-amber-400 hover:shadow-md sm:w-auto sm:max-w-none"
+              className="promo-pack-card w-[84vw] max-w-[340px] shrink-0 snap-start overflow-hidden rounded-2xl border border-[#dce8df] bg-white shadow-sm transition-all hover:border-[#8cb69d] hover:shadow-md sm:w-auto sm:max-w-none"
               style={{
                 boxShadow: 'rgba(22, 22, 24, 0.04) 0px 4px 16px -4px, rgba(22, 22, 24, 0.04) 0px 0px 0px 1px',
                 animationDelay: `${Math.min(index, 5) * 90}ms`,
@@ -104,27 +105,9 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                 type="button"
                 onClick={() => setSelectedPack(pack)}
                 aria-label={`Voir le détail du pack ${pack.title}`}
-                className="group relative block h-36 w-full cursor-pointer overflow-hidden bg-slate-100 text-left sm:h-40 xl:h-44"
+                className="group block w-full cursor-pointer p-2 text-left sm:p-2.5"
               >
-                <img
-                  src={pack.image}
-                  alt={pack.title}
-                  className="promo-pack-image w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
-                
-                <div className="promo-pack-badge absolute top-3 left-3 flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-400 px-2.5 py-1 text-[10px] font-black text-amber-950 shadow-2xs">
-                  <Sparkles className="h-3 w-3 text-amber-900" />
-                  PACK PROMOTIONNEL
-                </div>
-                {pricing.discountPercent > 0 && (
-                  <div className="absolute top-3 right-3 flex h-14 w-14 flex-col items-center justify-center rounded-full bg-rose-600 text-white shadow-lg ring-2 ring-white/90">
-                    <span className="text-sm font-black leading-none">−{pricing.discountPercent}%</span>
-                    <span className="mt-1 text-[7px] font-bold tracking-wide">SUR LE PACK</span>
-                  </div>
-                )}
-                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/35 to-transparent">
-                </div>
+                <PackPosterArtwork pack={pack} products={products} className="transition-transform duration-300 group-hover:scale-[1.012]" />
               </button>
 
               {/* Body */}
@@ -133,37 +116,30 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                   <h3 className="mb-1 line-clamp-2 text-sm font-extrabold leading-tight text-[#161618] sm:text-base">
                     {pack.title}
                   </h3>
-                  <p className="mb-2 line-clamp-2 text-[10px] leading-relaxed text-[#6a6a6b] sm:mb-2.5 sm:text-[11px]">
+                  <p className="mb-2 line-clamp-2 text-[11px] leading-relaxed text-[#6a6a6b] sm:mb-2.5 sm:text-xs">
                     {pack.description}
                   </p>
-                  <p className="-mt-1 mb-2 text-[10px] font-semibold text-amber-800">
-                    {pack.endDate ? `Offre valable jusqu’au ${formatPromotionEndDate(pack.endDate) || pack.endDate}` : 'Aucune date limite précisée'}
-                  </p>
+                  {pack.endDate && <p className="-mt-1 mb-2 text-[10px] font-semibold text-amber-800">Valable jusqu’au {formatPromotionEndDate(pack.endDate) || pack.endDate}</p>}
 
                   {/* Included items summary */}
                   <div className="mb-2.5 rounded-xl border border-slate-100 bg-slate-50 p-2 text-[10px] text-slate-700 sm:mb-3 sm:p-2.5 sm:text-[11px]">
                     <span className="font-bold text-[#161618] block mb-1">
                       Contenu ({pack.items.length} articles) :
                     </span>
-                    <ul className="space-y-0.5">
-                      {pack.items.slice(0, 2).map((item, idx) => (
-                        <li key={idx} className="truncate flex items-center justify-between">
-                          <span className="truncate pr-1">• {formatProductNameWithVariant(item.productName, item.variant)}</span>
+                    <ul className="space-y-1.5">
+                      {pack.items.map((item, idx) => (
+                        <li key={idx} className="flex items-start justify-between gap-2 border-b border-slate-200/70 pb-1 last:border-0 last:pb-0">
+                          <span className="min-w-0 whitespace-normal leading-snug">{formatProductNameWithVariant(item.productName, item.variant)}</span>
                           <span className="font-semibold text-slate-900 shrink-0">x{item.quantity}</span>
                         </li>
                       ))}
-                      {pack.items.length > 2 && (
-                        <li className="text-[10px] text-[#0d44e8] font-medium pt-0.5">
-                          + {pack.items.length - 2} autre(s) article(s)...
-                        </li>
-                      )}
                     </ul>
                   </div>
                 </div>
 
                 {/* Promotion price and CTA */}
                 <div>
-                  <div className="mb-2.5 rounded-xl border border-rose-100 bg-rose-50/80 p-2.5 sm:mb-3 sm:p-3">
+                  <div className="mb-2.5 rounded-xl border border-[#d9e9df] bg-[#f1f7f3] p-2.5 sm:mb-3 sm:p-3">
                     {pricing.listPrice && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-semibold text-slate-500">Valeur des articles séparés</span>
@@ -172,7 +148,7 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                     )}
                     <div className="mt-1 flex items-end justify-between gap-2">
                       <div>
-                        <span className="block text-[10px] font-bold uppercase tracking-wide text-rose-700">Prix spécial du pack</span>
+                        <span className="block text-[10px] font-bold uppercase tracking-wide text-[#176544]">{pricing.savings > 0 ? 'Prix promotionnel du pack' : 'Prix du pack'}</span>
                         <span className="text-xl font-black text-[#161618] tabular-nums">{pack.price.toLocaleString('fr-FR')}</span>
                         <span className="ml-1 text-[10px] font-bold text-slate-600">FCFA</span>
                       </div>
@@ -191,12 +167,12 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                       className={`h-9 rounded-xl font-bold text-[11px] flex items-center justify-center gap-1 transition-all cursor-pointer sm:h-10 sm:text-xs ${
                         isAdded
                           ? 'bg-emerald-600 text-white'
-                          : 'bg-[#0d44e8] hover:bg-[#0b3ac7] text-white active:scale-[0.98]'
+                          : 'bg-[#176544] hover:bg-[#105238] text-white active:scale-[0.98]'
                       }`}
                       style={{
-                        boxShadow: isAdded 
-                          ? 'none' 
-                          : 'rgba(4, 24, 85, 0.28) 0px 2px 6px -1px, rgba(66, 174, 247, 0.48) 0px 6px 14px 0px inset'
+                        boxShadow: isAdded
+                          ? 'none'
+                          : 'rgba(23, 101, 68, 0.22) 0px 2px 6px -1px, rgba(255, 255, 255, 0.18) 0px 6px 14px 0px inset'
                       }}
                     >
                       {isAdded ? (
@@ -206,7 +182,7 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                         </>
                       ) : (
                         <>
-                      <ShoppingBag className="w-3.5 h-3.5" />
+                          <ShoppingBag className="w-3.5 h-3.5" />
                           Ajouter le pack
                         </>
                       )}
@@ -257,8 +233,8 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
             {/* Header */}
             <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div>
-                <span className="text-[10px] font-black text-amber-800 uppercase tracking-wider block">
-                  Pack promotionnel
+                <span className="text-[10px] font-black text-[#176544] uppercase tracking-wider block">
+                  Sélection Gloryday Pharma
                 </span>
                 <h3 className="text-base font-bold text-[#161618] leading-tight">
                   {selectedPack.title}
@@ -276,26 +252,20 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
 
             {/* Content */}
             <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
-              <div className="relative h-48 rounded-2xl overflow-hidden bg-slate-100 ring-1 ring-rose-100">
-                <img
-                  src={selectedPack.image}
-                  alt={selectedPack.title}
-                  className="w-full h-full object-cover"
-                />
-                {selectedPackPricing.discountPercent > 0 && <span className="absolute right-3 top-3 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-black text-white shadow-lg">−{selectedPackPricing.discountPercent}%</span>}
-              </div>
+              <PackPosterArtwork pack={selectedPack} products={products} />
+              {selectedPackPricing.discountPercent > 0 && <span className="self-end rounded-full bg-rose-600 px-3 py-1.5 text-xs font-black text-white shadow-lg">−{selectedPackPricing.discountPercent}%</span>}
 
               <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-amber-900">Conditions et validité de l’offre</p>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[#176544]">À propos de cette sélection</p>
                 <p className="mt-1 text-xs leading-relaxed text-slate-700">{selectedPack.description}</p>
                 <p className="mt-1 text-[11px] font-semibold text-amber-900">
-                  {selectedPack.endDate ? `Valable jusqu’au ${formatPromotionEndDate(selectedPack.endDate) || selectedPack.endDate}` : 'Aucune date limite précisée'}
+                  {selectedPack.endDate ? `Valable jusqu’au ${formatPromotionEndDate(selectedPack.endDate) || selectedPack.endDate}` : 'Sélection de produits proposée par Gloryday Pharma.'}
                 </p>
               </div>
 
               <div>
                 <h4 className="text-xs font-bold text-[#161618] uppercase tracking-wider mb-2">
-                  Composition complète du kit ({selectedPack.items.length} articles) :
+                  Composition complète du pack ({selectedPack.items.length} articles) :
                 </h4>
                 <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-2">
                   {selectedPack.items.map((it, i) => (
@@ -311,13 +281,12 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-end justify-between gap-3">
+              <div className="p-3.5 rounded-xl bg-[#f1f7f3] border border-[#cfe3d6] flex items-end justify-between gap-3">
                 <div>
                   {selectedPackPricing.listPrice && <span className="block text-[11px] text-slate-500 line-through">Valeur séparée : {selectedPackPricing.listPrice.toLocaleString('fr-FR')} FCFA</span>}
-                  <span className="block text-[10px] font-bold uppercase tracking-wide text-rose-700">Prix spécial du pack</span>
+                  <span className="block text-[10px] font-bold uppercase tracking-wide text-[#176544]">{selectedPackPricing.savings > 0 ? 'Prix promotionnel du pack' : 'Prix du pack'}</span>
                   <span className="text-xl font-black text-[#000000] tabular-nums">{selectedPack.price.toLocaleString('fr-FR')}</span>
                   <span className="text-xs font-bold text-slate-500 ml-1">FCFA</span>
-                  <span className="text-[10px] text-slate-400 block">Sans TVA</span>
                 </div>
                 {selectedPackPricing.savings > 0 && <span className="rounded-lg bg-rose-600 px-2.5 py-2 text-center text-[10px] font-extrabold text-white">Économisez<br />{selectedPackPricing.savings.toLocaleString('fr-FR')} F</span>}
               </div>
@@ -344,9 +313,9 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                   handleAdd(selectedPack);
                   setSelectedPack(null);
                 }}
-                className="flex-1 h-12 rounded-xl bg-[#0d44e8] hover:bg-[#0b3ac7] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
+                className="flex-1 h-12 rounded-xl bg-[#176544] hover:bg-[#105238] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
                 style={{
-                  boxShadow: 'rgba(4, 24, 85, 0.28) 0px 2px 6px -1px, rgba(66, 174, 247, 0.48) 0px 6px 14px 0px inset'
+                  boxShadow: 'rgba(23, 101, 68, 0.22) 0px 2px 6px -1px, rgba(255, 255, 255, 0.18) 0px 6px 14px 0px inset'
                 }}
               >
                 <ShoppingBag className="w-4 h-4" />
