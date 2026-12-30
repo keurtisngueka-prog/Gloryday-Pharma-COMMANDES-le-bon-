@@ -3356,6 +3356,24 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       }
     }
     store.accounts[accountIndex] = { ...store.accounts[accountIndex], user: updatedUser };
+    // A client account and its directory record are two views of the same
+    // establishment. Keep the directory in sync so staff pages do not prefer
+    // stale record fields over the profile the client just saved.
+    const linkedClientRecord = (store.clientRecords || []).find(record => record.linkedUserId === updatedUser.id);
+    if (linkedClientRecord) {
+      linkedClientRecord.facilityName = updatedUser.facilityName;
+      linkedClientRecord.invoiceName = updatedUser.invoiceName;
+      linkedClientRecord.facilityType = updatedUser.facilityType;
+      linkedClientRecord.facilityTypeOther = updatedUser.facilityTypeOther;
+      linkedClientRecord.contactName = updatedUser.contactName || 'Contact achats';
+      linkedClientRecord.directorName = updatedUser.directorName;
+      linkedClientRecord.companyPhone = updatedUser.companyPhone || '';
+      linkedClientRecord.secondaryPhone = updatedUser.secondaryPhone;
+      linkedClientRecord.city = updatedUser.city;
+      linkedClientRecord.deliveryAddress = updatedUser.deliveryAddress;
+      linkedClientRecord.deliveryInstructions = updatedUser.deliveryInstructions;
+      linkedClientRecord.updatedAt = new Date().toISOString();
+    }
     for (const [sessionId, session] of sessions) {
       if (session.user.id === updatedUser.id) {
         sessions.set(sessionId, { ...session, user: cleanUser(updatedUser) });

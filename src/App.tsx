@@ -235,7 +235,7 @@ export const ADMIN_TABS: AppTab[] = Object.values(ADMIN_SUBTAB_ROUTES) as AppTab
 
 const canReadStaffOrders = (user: User) => user.role === 'client' || [
   'orders_view', 'orders_confirm', 'orders_cancel', 'orders_status_manage', 'orders_finance_view', 'orders_finance_manage',
-  'orders_create_for_client', 'payments_manage', 'logistics_view', 'logistics_manage', 'receivables_view',
+  'orders_create_for_client', 'orders_invoice_correct', 'payments_manage', 'logistics_view', 'logistics_manage', 'receivables_view',
   'receivables_payments_manage', 'receivables_reminders_manage', 'finance_view',
 ].some(permission => userHasPermission(user, permission as StaffPermission));
 
@@ -640,6 +640,8 @@ export default function App() {
   const [pushError, setPushError] = useState<string | null>(null);
   const lastEventTimestamp = useRef<number>(0);
   const notificationCursorInitialized = useRef(false);
+  const observedNotificationIds = useRef(new Set<string>());
+  const notificationPollInFlight = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -767,12 +769,15 @@ export default function App() {
       setNotifications([]);
       lastEventTimestamp.current = 0;
       notificationCursorInitialized.current = false;
+      observedNotificationIds.current.clear();
       setNotificationToast(null);
       return;
     }
 
     let cancelled = false;
     const pollNotifications = async () => {
+      if (notificationPollInFlight.current) return;
+      notificationPollInFlight.current = true;
       const generation = authGeneration.current;
       try {
         const cursor = lastEventTimestamp.current;
@@ -780,9 +785,15 @@ export default function App() {
         const events = await api.getEvents(cursor);
         if (cancelled || generation !== authGeneration.current) return;
         if (events && events.length > 0) {
+          const newEvents = events.filter(event => !observedNotificationIds.current.has(event.id));
+          events.forEach(event => observedNotificationIds.current.add(event.id));
+          if (observedNotificationIds.current.size > 300) {
+            const retainedIds = new Set(events.map(event => event.id));
+            observedNotificationIds.current = retainedIds;
+          }
           if (hadCursor) {
-            const latestNewEvent = [...events]
-              .filter(event => Number.isFinite(Date.parse(event.timestamp)) && Date.parse(event.timestamp) > cursor)
+            const latestNewEvent = [...newEvents]
+              .filter(event => Number.isFinite(Date.parse(event.timestamp)))
               .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))[0];
             if (latestNewEvent) {
               setNotificationToast(latestNewEvent);
@@ -800,10 +811,13 @@ export default function App() {
               .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
               .slice(0, 30);
           });
-          if (currentUser && userHasPermission(currentUser, 'stats_view')) {
+          // The timestamp cursor is millisecond precision while Supabase can
+          // return the last event again for an inclusive `gte` query. Refresh
+          // the larger admin datasets only when the poll contains a new event.
+          if (newEvents.length > 0 && currentUser && userHasPermission(currentUser, 'stats_view')) {
             api.getAdminStats().then(setAdminStats).catch(() => {});
           }
-          if (currentUser && canReadStaffOrders(currentUser)) {
+          if (newEvents.length > 0 && currentUser && canReadStaffOrders(currentUser)) {
             api.getOrders(currentUser.role === 'client' ? currentUser.phone : undefined)
               .then(data => { if (generation === authGeneration.current) setOrders(data); })
               .catch(() => {});
@@ -812,6 +826,8 @@ export default function App() {
         notificationCursorInitialized.current = true;
       } catch (e) {
         // quiet polling failure
+      } finally {
+        notificationPollInFlight.current = false;
       }
     };
 
@@ -886,6 +902,7 @@ export default function App() {
     const generation = ++authGeneration.current;
     lastEventTimestamp.current = 0;
     notificationCursorInitialized.current = false;
+    observedNotificationIds.current.clear();
     setNotifications([]);
     setCurrentUser(user);
     if (userHasPermission(user, 'stock_view')) {
@@ -938,6 +955,7 @@ export default function App() {
     localStorage.removeItem('gloryday_autodraft_guest');
     setCurrentUser(null);
     lastEventTimestamp.current = 0;
+    observedNotificationIds.current.clear();
     setNotifications([]);
     setOrders([]);
     setClients([]);

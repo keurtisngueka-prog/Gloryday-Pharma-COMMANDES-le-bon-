@@ -2146,16 +2146,21 @@ export class SupabaseStorePersistence {
     const previousRecords = this.baseline?.clientRecords || [];
     const currentRecords = store.clientRecords || [];
     if (same(previousRecords, currentRecords)) return;
+    const previousById = new Map(previousRecords.map((record) => [record.id, record]));
+    const changedRecords = currentRecords.filter((record) => {
+      const previous = previousById.get(record.id);
+      return !previous || !same(previous, record);
+    });
 
-    if (currentRecords.length > 0) {
+    if (changedRecords.length > 0) {
       const { error } = await this.client.from('app_client_records').upsert(
-        currentRecords.map((record) => this.clientRecordRow(record)),
+        changedRecords.map((record) => this.clientRecordRow(record)),
         { onConflict: 'id' }
       );
       if (this.isMissingTableError(error, 'app_client_records')) return;
       const missingOriginColumns = Boolean(error && /PGRST204|column .* does not exist|could not find .* column|schema cache/i.test(`${error.message || ''} ${error.details || ''}`));
       if (missingOriginColumns) {
-        const legacyRows = currentRecords.map((record) => {
+        const legacyRows = changedRecords.map((record) => {
           const row = this.clientRecordRow(record);
           delete row.originated_by_staff_id;
           delete row.originated_by_staff_name;
