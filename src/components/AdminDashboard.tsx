@@ -247,6 +247,8 @@ interface AdminDashboardProps {
   onRefresh: () => void;
   onRefreshQuotes: () => void;
   defaultSubTab?: AdminSubTab;
+  initialProspectId?: string;
+  onInitialProspectConsumed?: () => void;
   onOpenDeliveryModal?: (order: Order) => void;
   onOpenFinanceModal?: (order: Order, initialTab?: 'installments' | 'invoices' | 'delivery' | 'partial') => void;
   onViewOrderPdf?: (order: Order) => void;
@@ -282,6 +284,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onRefresh,
   onRefreshQuotes,
   defaultSubTab = 'kpi',
+  initialProspectId,
+  onInitialProspectConsumed,
   onOpenDeliveryModal,
   onOpenFinanceModal,
   onViewOrderPdf,
@@ -2414,6 +2418,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Chargement de la prospection…</div>}>
           <ProspectingModule
             currentUser={currentUser}
+            initialSelectedProspectId={initialProspectId}
+            onInitialProspectConsumed={onInitialProspectConsumed}
             onCreateQuote={canViewQuotes ? (prospect) => {
               setQuoteProspect(prospect);
               selectAdminTab('quotes');

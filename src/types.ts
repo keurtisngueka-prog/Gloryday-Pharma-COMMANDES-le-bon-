@@ -485,6 +485,8 @@ export interface Order {
   customerOrderNumber?: string;
   idempotencyKey?: string;
   createdAt: string;
+  /** Supabase row version used to reject stale concurrent order updates. */
+  updatedAt?: string;
   userId?: string;
   /** Stable client directory identity, including before a login account exists. */
   clientRecordId?: string;

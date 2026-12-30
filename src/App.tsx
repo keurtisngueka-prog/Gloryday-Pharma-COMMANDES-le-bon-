@@ -312,6 +312,7 @@ export default function App() {
   const [clients, setClients] = useState<any[]>([]);
   const [quotes, setQuotes] = useState<CommercialQuote[]>([]);
   const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
+  const [focusedProspectId, setFocusedProspectId] = useState<string | null>(null);
 
   // Current User
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -878,6 +879,7 @@ export default function App() {
     } else if (notification.type === 'password_recovery' && currentUser?.role === 'Super-Admin') {
       setActiveTab('clients-list');
     } else if (notification.type === 'prospect_followup' && currentUser && currentUser.role !== 'client') {
+      setFocusedProspectId(notification.prospectId || null);
       setActiveTab('clients-list');
     } else if (notification.actionUrl) {
       const target = notification.actionUrl.toLowerCase();
@@ -1705,6 +1707,8 @@ export default function App() {
                     }}
                     onRefreshQuotes={() => { api.getQuotes().then(setQuotes).catch(() => {}); }}
                     defaultSubTab={ADMIN_ROUTE_SUBTABS[activeTab] || 'kpi'}
+                    initialProspectId={focusedProspectId || undefined}
+                    onInitialProspectConsumed={() => setFocusedProspectId(null)}
                     notifications={notifications}
                     onViewOrderPdf={handleViewOrderPdf}
                     onOpenFinanceModal={(order: Order, initialTab) => {

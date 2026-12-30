@@ -46,6 +46,7 @@ import {
   getNeighborhoodById 
 } from '../data/librevilleZones';
 import { api } from '../api';
+import { advanceDirectMessageCursor, mergeDirectMessages, type DirectMessageCursor } from '../utils/directMessagePolling';
 import { playAppSound } from '../utils/appSound';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
 import { MobilePaymentModal } from './MobilePaymentModal';
@@ -2495,6 +2496,9 @@ const ClientGeneralMessages: React.FC<{ currentUser: User | null }> = ({ current
   const galleryRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const previewUrls = useRef(new Set<string>());
+  const messageCursor = useRef<DirectMessageCursor | undefined>(undefined);
+  const refreshInFlight = useRef(false);
+  const lastFullRefreshAt = useRef(0);
 
   useEffect(() => () => {
     previewUrls.current.forEach(url => URL.revokeObjectURL(url));
@@ -2502,13 +2506,18 @@ const ClientGeneralMessages: React.FC<{ currentUser: User | null }> = ({ current
   }, []);
 
   const refresh = useCallback(async (quiet = false) => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     if (quiet) setRefreshing(true);
     else setLoading(true);
     setError('');
     try {
-      const allMessages = await api.getDirectMessages();
+      const fullRefresh = !quiet || !messageCursor.current || Date.now() - lastFullRefreshAt.current >= 10 * 60 * 1000;
+      const allMessages = await api.getDirectMessages(fullRefresh ? undefined : messageCursor.current);
+      messageCursor.current = advanceDirectMessageCursor(allMessages, fullRefresh ? undefined : messageCursor.current);
       const thread = allMessages.filter(message => !message.orderId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      setMessages(thread);
+      setMessages(previous => fullRefresh ? mergeDirectMessages([], thread) : mergeDirectMessages(previous, thread));
+      if (fullRefresh) lastFullRefreshAt.current = Date.now();
       const unreadIds = thread.filter(message => message.senderId !== currentUser?.id && !message.isRead).map(message => message.id);
       if (unreadIds.length) {
         void api.markDirectMessagesRead(unreadIds).then(updatedIds => {
@@ -2519,6 +2528,7 @@ const ClientGeneralMessages: React.FC<{ currentUser: User | null }> = ({ current
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Les messages ne sont pas disponibles. Réessayez.');
     } finally {
+      refreshInFlight.current = false;
       setLoading(false);
       setRefreshing(false);
     }

@@ -5126,18 +5126,33 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     res.json(store.quotes[idx]);
   }));
 
-  app.get('/api/messages', asyncHandler(async (_req, res) => {
-    const user = (_req as AuthenticatedRequest).authenticatedUser!;
+  app.get('/api/messages', asyncHandler(async (req, res) => {
+    const user = (req as AuthenticatedRequest).authenticatedUser!;
+    const since = Number(req.query.since);
+    const sourceMessages = persistence
+      ? await persistence.loadDirectMessagesSince(Number.isFinite(since) ? since : undefined)
+      : store.messages;
     const assignedClientIds = user.role === 'Commercial'
       ? new Set(store.accounts.filter(a => a.user.assignedToCommercialId === user.id).map(a => a.user.id))
       : new Set<string>();
-    const messages = user.role === 'Super-Admin'
-      ? store.messages
+    const visibleMessages = user.role === 'Super-Admin'
+      ? sourceMessages
       : user.role === 'client'
-        ? store.messages.filter(m => m.senderId === user.id || m.recipientId === user.id)
+        ? sourceMessages.filter(m => m.senderId === user.id || m.recipientId === user.id)
         : user.role === 'Commercial'
-          ? store.messages.filter(m => m.senderId === user.id || m.recipientId === user.id || assignedClientIds.has(m.recipientId || '') || assignedClientIds.has(m.senderId))
-          : store.messages;
+          ? sourceMessages.filter(m => m.senderId === user.id || m.recipientId === user.id || assignedClientIds.has(m.recipientId || '') || assignedClientIds.has(m.senderId))
+          : sourceMessages;
+    const excludedAtCursor = new Set(
+      typeof req.query.excludeIds === 'string'
+        ? req.query.excludeIds.split(',').filter(Boolean).slice(0, 200)
+        : [],
+    );
+    const messages = Number.isFinite(since)
+      ? visibleMessages.filter(message => {
+        const timestamp = Date.parse(message.createdAt);
+        return timestamp > since || (timestamp === since && !excludedAtCursor.has(message.id));
+      })
+      : visibleMessages;
     const messagesWithSignedAttachments = await Promise.all(messages.map(async (message) => {
       if (!persistence || !message.attachments?.length) return message;
       const safeOrderId = message.orderId?.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
@@ -9474,8 +9489,18 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     fs.createReadStream(targetPath).pipe(res);
   });
 
-  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  app.use(async (err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (res.headersSent) return next(err);
+    const statusCode = Number((err as { statusCode?: unknown } | null)?.statusCode);
+    if (statusCode === 409) {
+      try {
+        if (persistence) store.orders = await persistence.loadOrders();
+      } catch (refreshError) {
+        console.warn('Impossible de recharger les commandes après un conflit concurrent :', refreshError instanceof Error ? refreshError.message : refreshError);
+      }
+      res.status(409).json({ error: err instanceof Error ? err.message : 'La commande a changé. Actualisez la page avant de réessayer.' });
+      return;
+    }
     const requestId = randomUUID();
     console.error(`[request:${requestId}] ${req.method} ${req.originalUrl} failed:`, err);
     res.status(500).json({ error: `Une erreur est survenue pendant l’enregistrement. Réessayez dans un instant. Référence : ${requestId}` });

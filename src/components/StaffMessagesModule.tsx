@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { ClientOrderChangeRequest, DirectMessage, DirectMessageAttachment, Order } from '../types';
 import { DirectMessagingModal } from './DirectMessagingModal';
 import { OrderChangeRequestsPanel } from './OrderChangeRequestsPanel';
+import { advanceDirectMessageCursor, mergeDirectMessages, type DirectMessageCursor } from '../utils/directMessagePolling';
 
 interface StaffMessagesModuleProps {
   clients: any[];
@@ -122,16 +123,26 @@ export const StaffMessagesModule: React.FC<StaffMessagesModuleProps> = ({
   const [newMessageTarget, setNewMessageTarget] = useState<any | null>(null);
   const [newMessageClientId, setNewMessageClientId] = useState('');
   const [showNewMessageSelector, setShowNewMessageSelector] = useState(false);
+  const messageCursor = useRef<DirectMessageCursor | undefined>(undefined);
+  const refreshInFlight = useRef(false);
+  const lastFullRefreshAt = useRef(0);
 
   const refresh = useCallback(async (quiet = false) => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     if (quiet) setRefreshing(true);
     else setLoading(true);
     setError('');
     try {
-      setMessages(await api.getDirectMessages());
+      const fullRefresh = !quiet || !messageCursor.current || Date.now() - lastFullRefreshAt.current >= 10 * 60 * 1000;
+      const incoming = await api.getDirectMessages(fullRefresh ? undefined : messageCursor.current);
+      messageCursor.current = advanceDirectMessageCursor(incoming, fullRefresh ? undefined : messageCursor.current);
+      setMessages(previous => fullRefresh ? mergeDirectMessages([], incoming) : mergeDirectMessages(previous, incoming));
+      if (fullRefresh) lastFullRefreshAt.current = Date.now();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Les conversations ne sont pas disponibles.');
     } finally {
+      refreshInFlight.current = false;
       setLoading(false);
       setRefreshing(false);
     }

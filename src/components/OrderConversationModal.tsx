@@ -3,6 +3,7 @@ import { ImagePlus, LoaderCircle, MessageCircle, RefreshCw, Send, X } from 'luci
 import { api } from '../api';
 import type { DirectMessage, DirectMessageAttachment, Order, User } from '../types';
 import { formatProductNameWithVariant } from '../utils/productDisplay';
+import { advanceDirectMessageCursor, mergeDirectMessages, type DirectMessageCursor } from '../utils/directMessagePolling';
 
 interface OrderConversationModalProps {
   order: Order;
@@ -24,6 +25,9 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
   const [error, setError] = useState('');
   const [requestSent, setRequestSent] = useState(false);
   const previewUrls = useRef(new Set<string>());
+  const messageCursor = useRef<DirectMessageCursor | undefined>(undefined);
+  const refreshInFlight = useRef(false);
+  const lastFullRefreshAt = useRef(0);
 
   useEffect(() => () => {
     previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
@@ -31,13 +35,18 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
   }, []);
 
   const refresh = useCallback(async (quiet = false) => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     quiet ? setRefreshing(true) : setLoading(true);
     setError('');
     try {
-      const allMessages = await api.getDirectMessages();
+      const fullRefresh = !quiet || !messageCursor.current || Date.now() - lastFullRefreshAt.current >= 10 * 60 * 1000;
+      const allMessages = await api.getDirectMessages(fullRefresh ? undefined : messageCursor.current);
+      messageCursor.current = advanceDirectMessageCursor(allMessages, fullRefresh ? undefined : messageCursor.current);
       const thread = allMessages.filter((message) => message.orderId === order.id)
         .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-      setMessages(thread);
+      setMessages(previous => fullRefresh ? mergeDirectMessages([], thread) : mergeDirectMessages(previous, thread));
+      if (fullRefresh) lastFullRefreshAt.current = Date.now();
       const unreadIncoming = thread.filter(message => message.senderId !== currentUser.id && !message.isRead).map(message => message.id);
       if (unreadIncoming.length) {
         void api.markDirectMessagesRead(unreadIncoming).then(updatedIds => {
@@ -48,6 +57,7 @@ export const OrderConversationModal: React.FC<OrderConversationModalProps> = ({ 
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Impossible de charger les échanges de cette commande.');
     } finally {
+      refreshInFlight.current = false;
       setLoading(false);
       setRefreshing(false);
     }

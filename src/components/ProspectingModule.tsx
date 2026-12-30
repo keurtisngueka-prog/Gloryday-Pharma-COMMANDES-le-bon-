@@ -115,6 +115,8 @@ function SuggestedTextField({
 
 interface ProspectingModuleProps {
   currentUser: User;
+  initialSelectedProspectId?: string;
+  onInitialProspectConsumed?: () => void;
   onCreateQuote?: (prospect: SalesProspect) => void;
 }
 
@@ -132,7 +134,7 @@ const PROSPECT_STEPS = [
   { id: 'client', label: 'Client' },
 ] as const;
 
-export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUser, onCreateQuote }) => {
+export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUser, initialSelectedProspectId, onInitialProspectConsumed, onCreateQuote }) => {
   const [prospects, setProspects] = useState<SalesProspect[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
@@ -140,6 +142,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   const [stageFilter, setStageFilter] = useState<'all' | ProspectStage>('all');
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [loading, setLoading] = useState(true);
+  const [prospectsLoaded, setProspectsLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
@@ -162,6 +165,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   });
   const activityFormRef = useRef<HTMLFormElement | null>(null);
   const activityOutcomeRef = useRef<HTMLInputElement | null>(null);
+  const handledInitialProspectId = useRef<string | null>(null);
 
   const refresh = async (keepId = selectedId) => {
     setLoading(true);
@@ -169,6 +173,7 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
     try {
       const rows = await api.getProspects();
       setProspects(rows);
+      setProspectsLoaded(true);
       setSelectedId(keepId && rows.some(row => row.id === keepId) ? keepId : rows[0]?.id || null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Le carnet de prospection ne peut pas être chargé.');
@@ -178,6 +183,21 @@ export const ProspectingModule: React.FC<ProspectingModuleProps> = ({ currentUse
   };
 
   useEffect(() => { void refresh(null); }, []);
+
+  useEffect(() => {
+    if (!initialSelectedProspectId || loading || !prospectsLoaded || handledInitialProspectId.current === initialSelectedProspectId) return;
+    const matchingProspect = prospects.find(prospect => prospect.id === initialSelectedProspectId);
+    if (matchingProspect) {
+      handledInitialProspectId.current = initialSelectedProspectId;
+      setSelectedId(matchingProspect.id);
+      setMobileDetailOpen(true);
+      onInitialProspectConsumed?.();
+    } else if (!error) {
+      handledInitialProspectId.current = initialSelectedProspectId;
+      setError('La fiche de prospection liée à ce rappel est introuvable ou n’est plus accessible.');
+      onInitialProspectConsumed?.();
+    }
+  }, [initialSelectedProspectId, loading, prospectsLoaded, prospects, error, onInitialProspectConsumed]);
 
   useEffect(() => {
     if (!showActivity || !selectedId) return;

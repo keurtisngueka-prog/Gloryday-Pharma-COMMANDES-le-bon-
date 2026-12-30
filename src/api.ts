@@ -722,8 +722,11 @@ export const api = {
     };
   },
 
-  async getDirectMessages(): Promise<DirectMessage[]> {
-    return request<DirectMessage[]>('/api/messages');
+  async getDirectMessages(cursor?: { since: number; idsAtCursor: string[] }): Promise<DirectMessage[]> {
+    if (!cursor) return request<DirectMessage[]>('/api/messages');
+    const params = new URLSearchParams({ since: String(cursor.since) });
+    if (cursor.idsAtCursor.length) params.set('excludeIds', cursor.idsAtCursor.join(','));
+    return request<DirectMessage[]>(`/api/messages?${params.toString()}`);
   },
 
   async markDirectMessagesRead(messageIds: string[]): Promise<string[]> {

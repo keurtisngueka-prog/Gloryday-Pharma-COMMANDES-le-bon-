@@ -148,6 +148,13 @@ function assertNoError(context: string, error: { message?: string } | null): voi
   if (error) throw new Error(`Supabase (${context}) : ${error.message || 'erreur inconnue'}`);
 }
 
+function concurrentOrderUpdateError(reference: string): Error & { statusCode: number } {
+  return Object.assign(
+    new Error(`La commande ${reference} vient d’être modifiée par un autre membre. Les données ont été actualisées ; vérifiez-les avant de réessayer.`),
+    { statusCode: 409 },
+  );
+}
+
 function stockMovementFromRow(value: unknown): StockMovement {
   const row = dataObject(value);
   return {
@@ -567,6 +574,36 @@ export class SupabaseStorePersistence {
     return { path, token: data.token, signedUrl: data.signedUrl };
   }
 
+  async loadDirectMessagesSince(since?: number): Promise<DirectMessage[]> {
+    let query = this.client.from('direct_messages').select('*').order('created_at', { ascending: true });
+    if (since !== undefined && Number.isFinite(since)) {
+      query = query.gte('created_at', new Date(since).toISOString());
+    }
+    const { data, error } = await query;
+    assertNoError('lecture des conversations', error);
+
+    const appUserByProfile = new Map<string, string>();
+    for (const [appUserId, profileId] of this.profileIds.entries()) appUserByProfile.set(profileId, appUserId);
+    return rows(data).map((row): DirectMessage => {
+      const saved = dataObject(row.app_data);
+      return {
+        ...saved,
+        id: String(row.id),
+        senderId: appUserByProfile.get(String(row.sender_id)) || String(row.sender_id),
+        senderName: String(row.sender_name || saved.senderName || ''),
+        recipientId: row.receiver_id
+          ? appUserByProfile.get(String(row.receiver_id)) || String(row.receiver_id)
+          : saved.recipientId,
+        subject: String(saved.subject || ''),
+        content: String(row.content || saved.content || ''),
+        isRead: Boolean(row.is_read),
+        channel: saved.channel || 'in_app',
+        createdAt: String(row.created_at || saved.createdAt || ''),
+        senderRole: row.sender_role || saved.senderRole,
+      } as DirectMessage;
+    });
+  }
+
   async createOrderMessageMediaSignedUrl(path: string): Promise<string> {
     const { data, error } = await this.client.storage
       .from('order-message-media')
@@ -783,6 +820,7 @@ export class SupabaseStorePersistence {
         id: String(row.id),
         reference: String(row.reference),
         createdAt: String(row.created_at),
+        updatedAt: String(row.updated_at || saved.updatedAt || ''),
         userId: savedUserId,
         customer,
         items: savedItems,
@@ -1228,6 +1266,7 @@ export class SupabaseStorePersistence {
           reference: String(row.reference),
           idempotencyKey: saved.idempotencyKey || row.idempotency_key || undefined,
           createdAt: String(row.created_at),
+          updatedAt: String(row.updated_at || saved.updatedAt || ''),
           userId: savedUserId,
           customer,
           items: savedItems,
@@ -1365,20 +1404,29 @@ export class SupabaseStorePersistence {
     if (snapshots.length === 0) return;
     const operation = this.queue.then(async () => {
       if (!this.baseline) throw new Error('Supabase doit être initialisé avant le rattachement des commandes.');
-      const updatedAt = new Date().toISOString();
       for (const order of snapshots) {
         const profileId = await this.profileIdFor(order.userId, store);
         if (!profileId) throw new Error(`Le compte lié à la commande ${order.reference} est introuvable dans Supabase.`);
-        const { error } = await this.client.from('orders').update({
+        const expectedUpdatedAt = order.updatedAt || this.baseline.orders.find(item => item.id === order.id)?.updatedAt;
+        if (!expectedUpdatedAt) throw new Error(`La version de la commande ${order.reference} est manquante. Actualisez les commandes avant de la modifier.`);
+        const updatedAt = new Date().toISOString();
+        order.updatedAt = updatedAt;
+        const { data, error } = await this.client.from('orders').update({
           client_id: profileId,
           app_data: orderForDatabase(order),
           updated_at: updatedAt,
-        }).eq('id', order.id);
+        }).eq('id', order.id).eq('updated_at', expectedUpdatedAt).select('id').maybeSingle();
         assertNoError(`rattachement de la commande ${order.reference} au compte client`, error);
+        if (!data) throw concurrentOrderUpdateError(order.reference);
       }
       const nextBaseline = clone(this.baseline);
       nextBaseline.orders = mergeById(nextBaseline.orders || [], snapshots, (item) => item.id);
       this.baseline = nextBaseline;
+      const updatedAtById = new Map(snapshots.map(order => [order.id, order.updatedAt]));
+      for (const order of orders) {
+        const updatedAt = updatedAtById.get(order.id);
+        if (updatedAt) order.updatedAt = updatedAt;
+      }
     });
     this.queue = operation.catch(() => undefined);
     await operation;
@@ -1409,6 +1457,11 @@ export class SupabaseStorePersistence {
         this.persistActivityLogs(snapshot),
       ]);
       this.baseline = clone(snapshot);
+      const updatedAtById = new Map(snapshot.orders.map(order => [order.id, order.updatedAt]));
+      for (const order of store.orders) {
+        const updatedAt = updatedAtById.get(order.id);
+        if (updatedAt) order.updatedAt = updatedAt;
+      }
     });
     this.queue = operation.catch(() => undefined);
     await operation;
@@ -1732,6 +1785,10 @@ export class SupabaseStorePersistence {
     const couriers = input.couriers ? clone(input.couriers) : undefined;
     const operation = this.queue.then(async () => {
       if (!this.baseline) throw new Error('Supabase must be initialized before order finance can be saved.');
+      const expectedUpdatedAt = order.updatedAt || this.baseline.orders.find(item => item.id === order.id)?.updatedAt;
+      if (!expectedUpdatedAt) throw new Error(`La version de la commande ${order.reference} est manquante. Actualisez les commandes avant de la modifier.`);
+      const nextUpdatedAt = new Date().toISOString();
+      order.updatedAt = nextUpdatedAt;
       const { data, error } = await this.client.from('orders').update({
         estimated_total: Math.max(0, Math.trunc(numberOr(order.estimatedTotal))),
         delivery_fee: Math.max(0, Math.trunc(numberOr(order.deliveryFee ?? order.customer.deliveryFee))),
@@ -1748,16 +1805,19 @@ export class SupabaseStorePersistence {
         courier_matricule: order.courier?.matricule || null,
         courier_current_zone: order.courier?.currentZone || null,
         app_data: orderForDatabase(order),
-        updated_at: new Date().toISOString(),
-      }).eq('id', order.id).select('app_data').single();
+        updated_at: nextUpdatedAt,
+      }).eq('id', order.id).eq('updated_at', expectedUpdatedAt).select('app_data,updated_at').maybeSingle();
       assertNoError(`finance order save ${order.reference}`, error);
+      if (!data) throw concurrentOrderUpdateError(order.reference);
       const persistedAppData = dataObject(data?.app_data);
       const persistedOrder: Order = {
         ...order,
+        updatedAt: String(data.updated_at || nextUpdatedAt),
         invoices: Array.isArray(persistedAppData.invoices)
           ? persistedAppData.invoices as Order['invoices']
           : order.invoices,
       };
+      input.order.updatedAt = persistedOrder.updatedAt;
 
       const sideEffectsStore: PersistentServerStore = {
         ...this.baseline,
@@ -2424,6 +2484,10 @@ export class SupabaseStorePersistence {
         created_at: order.createdAt,
         updated_at: new Date().toISOString(),
       };
+      const expectedUpdatedAt = previous?.updatedAt || null;
+      if (previous && !expectedUpdatedAt) throw new Error(`La version de la commande ${order.reference} est manquante. Actualisez les commandes avant de la modifier.`);
+      order.updatedAt = orderRow.updated_at;
+      orderRow.app_data = orderForDatabase(order);
       const itemRows = (order.items || []).map((item) => {
         const matchedProduct = item.productId
           ? store.products.find((product) => product.id === item.productId)
@@ -2444,47 +2508,14 @@ export class SupabaseStorePersistence {
         };
       });
 
-      let { error } = await this.client.rpc('app_save_order', {
+      const { data, error } = await this.client.rpc('app_save_order_versioned', {
         p_order: orderRow,
         p_items: itemRows,
+        p_expected_updated_at: expectedUpdatedAt,
       });
-
-      if (error) {
-        const { error: upsertError } = await this.client
-          .from('orders')
-          .upsert(orderRow, { onConflict: 'id' });
-
-        if (!upsertError) {
-          const validCatalogItems = itemRows.filter((item) => Boolean(item.product_id && item.variant));
-          const { error: itemsError } = await this.client.rpc('app_replace_order_items', {
-            p_order_id: order.id,
-            p_items: validCatalogItems,
-          });
-          if (itemsError && itemsError.code !== 'P0001') {
-            error = itemsError;
-          } else {
-            const { error: restoreTotalsError } = await this.client
-              .from('orders')
-              .update({
-                client_id: profileId,
-                estimated_total: orderRow.estimated_total,
-                delivery_fee: orderRow.delivery_fee,
-                status: orderRow.status,
-                is_paid: orderRow.is_paid,
-                delivery_stage: orderRow.delivery_stage,
-                pdf_url: orderRow.pdf_url,
-                app_data: orderRow.app_data,
-                updated_at: orderRow.updated_at,
-              })
-              .eq('id', order.id);
-            error = restoreTotalsError;
-          }
-        } else {
-          error = upsertError;
-        }
-      }
-
+      if (error?.code === '40001') throw concurrentOrderUpdateError(order.reference);
       assertNoError(`enregistrement de la commande ${order.reference}`, error);
+      order.updatedAt = typeof data === 'string' ? data : orderRow.updated_at;
     }
   }
 
