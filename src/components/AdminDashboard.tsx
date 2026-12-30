@@ -38,7 +38,7 @@ import {
   FileSpreadsheet,
   Upload
 } from 'lucide-react';
-import { Order, OrderStatus, AdminStats, Pack, Product, User, AppRole, DeliveryStage, AppNotification, VolumeDiscountSettings, StaffPermission, PaymentTerms, ClientAccountStatus, ClientRecord, CommercialQuote, MobilePaymentVerificationDecision, SalesProspect } from '../types';
+import { Order, OrderStatus, AdminStats, Pack, Product, User, AppRole, DeliveryStage, AppNotification, VolumeDiscountSettings, StaffPermission, PaymentTerms, ClientAccountStatus, ClientRecord, CommercialQuote, MobilePaymentVerificationDecision, SalesProspect, StockAdjustmentMetadata } from '../types';
 import { api } from '../api';
 import { getActiveVolumeDiscountSettings, setActiveVolumeDiscountSettings } from '../utils/volumeDiscount';
 import { isProductPromoted } from '../utils/productPromotions';
@@ -243,7 +243,7 @@ interface AdminDashboardProps {
   onDeleteProduct: (id: string) => Promise<void>;
   onProductSaved: (product: Product) => void;
   onToggleProductStock: (productId: string, currentStatus: 'disponible' | 'rupture') => Promise<void>;
-  onUpdateProductStock?: (productId: string, quantityAvailable: number, status?: 'disponible' | 'rupture') => Promise<void>;
+  onUpdateProductStock?: (productId: string, quantityAvailable: number, status?: 'disponible' | 'rupture', metadata?: StockAdjustmentMetadata) => Promise<void>;
   onRefresh: () => void;
   onRefreshQuotes: () => void;
   defaultSubTab?: AdminSubTab;
@@ -599,7 +599,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const handleInlineStockSave = async (product: Product, nextQty: number) => {
+  const handleInlineStockSave = async (product: Product, nextQty: number, metadata: StockAdjustmentMetadata) => {
     if (savingStockIdsRef.current.has(product.id)) return;
     const cleanQty = Math.max(0, Math.round(nextQty));
     savingStockIdsRef.current.add(product.id);
@@ -607,9 +607,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setStockSaveError(null);
     try {
       if (onUpdateProductStock) {
-        await onUpdateProductStock(product.id, cleanQty, 'disponible');
+        await onUpdateProductStock(product.id, cleanQty, 'disponible', metadata);
       } else {
-        const updated = await api.updateProductStock(product.id, cleanQty, 'disponible');
+        const updated = await api.updateProductStock(product.id, cleanQty, 'disponible', metadata);
         onProductSaved(updated);
       }
       setStockDrafts(prev => {
@@ -2284,9 +2284,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               savingStockId={savingStockId}
               lastSavedStockId={lastSavedStockId}
               stockSaveError={stockSaveError}
-              onSaveStock={(product, quantity) => { void handleInlineStockSave(product, quantity); }}
+              onSaveStock={(product, quantity, metadata) => { void handleInlineStockSave(product, quantity, metadata); }}
               onReceiveStock={(product) => { setReceivingStockOrder(null); setReceivingStockProduct(product); }}
-              onToggleStock={(productId, status) => { void onToggleProductStock(productId, status); }}
+              onToggleStock={onToggleProductStock}
               onEditProduct={(product) => { setEditingProduct(product); setIsProductModalOpen(true); }}
               onDeleteProduct={onDeleteProduct}
             />

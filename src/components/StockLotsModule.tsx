@@ -683,7 +683,7 @@ export const StockLotsModule: React.FC<StockLotsModuleProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {filteredBatches.map(batch => {
                   const state = expiryStatus(batch);
-                  const stateLabel = state === 'expired' ? 'Périmé' : state === 'expiring' ? 'Expire bientôt' : state === 'quarantine' ? 'Quarantaine' : state === 'destroyed' ? 'Détruit' : batch.expiryDate ? 'Valide' : 'Sans péremption';
+                  const stateLabel = state === 'expired' ? 'Périmé' : state === 'expiring' ? 'Expire bientôt' : state === 'quarantine' ? 'Quarantaine' : state === 'destroyed' ? 'Détruit' : batch.expiryDate ? 'Valide' : batch.expiryNotApplicable ? 'Sans péremption' : 'Péremption non renseignée';
                   const stateStyle = state === 'expired' || state === 'destroyed' ? 'bg-rose-100 text-rose-800' : state === 'expiring' ? 'bg-amber-100 text-amber-900' : state === 'quarantine' ? 'bg-slate-200 text-slate-800' : 'bg-emerald-100 text-emerald-800';
                   const hasTrackedRemainder = batch.quantityRemaining !== undefined;
                   const canReactivate = batch.status === 'quarantaine' && (!batch.expiryDate || batch.expiryDate >= todayKey);
@@ -703,7 +703,7 @@ export const StockLotsModule: React.FC<StockLotsModuleProps> = ({
                         {Number(batch.quantityDestroyed || 0) > 0 && <div className="mt-0.5 text-[9px] font-sans font-medium text-slate-500">Détruit : {Number(batch.quantityDestroyed).toLocaleString('fr-FR')}</div>}
                       </td>
                       <td className="px-4 py-3 text-slate-600">{new Date(batch.receivedDate).toLocaleDateString('fr-FR', { timeZone: 'Africa/Libreville' })}</td>
-                      <td className="px-4 py-3 text-slate-600">{batch.expiryDate ? new Date(`${batch.expiryDate}T00:00:00.000Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC' }) : 'Non renseignée'}</td>
+                      <td className="px-4 py-3 text-slate-600">{batch.expiryDate ? new Date(`${batch.expiryDate}T00:00:00.000Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC' }) : batch.expiryNotApplicable ? 'Sans péremption' : 'Non renseignée'}</td>
                       {canViewStockCosts && <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">{batch.purchasePrice != null ? `${Number(batch.purchasePrice).toLocaleString('fr-FR')} FCFA` : '—'}</td>}
                       <td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${stateStyle}`}>{stateLabel}</span></td>
                       {canManageBatches && <td className="px-4 py-3">

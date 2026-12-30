@@ -32,7 +32,8 @@ import {
   CourierInfo,
   DeliveryProof,
   ClientOrderChangeRequest,
-  MobilePaymentVerificationDecision
+  MobilePaymentVerificationDecision,
+  StockAdjustmentMetadata
 } from './types';
 import { api } from './api';
 import { matchesProductSearch, scoreProductSearch } from './utils/search';
@@ -1349,8 +1350,8 @@ export default function App() {
     setProducts(prev => prev.map(p => p.id === productId ? updatedProduct : p));
   };
 
-  const handleAdminUpdateProductStock = async (productId: string, quantityAvailable: number, status?: 'disponible' | 'rupture') => {
-    const updatedProduct = await api.updateProductStock(productId, quantityAvailable, status);
+  const handleAdminUpdateProductStock = async (productId: string, quantityAvailable: number, status?: 'disponible' | 'rupture', metadata?: StockAdjustmentMetadata) => {
+    const updatedProduct = await api.updateProductStock(productId, quantityAvailable, status, metadata);
     setProducts(prev => prev.map(p => p.id === productId ? updatedProduct : p));
   };
 

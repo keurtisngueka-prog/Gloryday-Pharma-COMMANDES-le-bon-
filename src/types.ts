@@ -595,6 +595,8 @@ export interface StockBatch {
   productName?: string;
   lotNumber: string;
   expiryDate?: string;
+  /** True only when the product is confirmed to have no expiry date. */
+  expiryNotApplicable?: boolean;
   quantity: number;
   initialQuantity?: number;
   quantityRemaining?: number;
@@ -610,6 +612,12 @@ export interface StockBatch {
   statusUpdatedAt?: string;
   statusUpdatedBy?: string;
   isArchived?: boolean;
+}
+
+export interface StockAdjustmentMetadata {
+  lotNumber?: string;
+  expiryDate?: string;
+  expiryNotApplicable?: boolean;
 }
 
 export interface StockMovement {

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Edit3, Image as ImageIcon, Plus, SearchCheck, Trash2, Truck, X } from 'lucide-react';
-import type { Product } from '../types';
+import { AlertCircle, ArrowLeft, CheckCircle2, Edit3, Image as ImageIcon, LoaderCircle, Plus, SearchCheck, Trash2, Truck, X } from 'lucide-react';
+import type { Product, StockAdjustmentMetadata } from '../types';
 import { getProductBrand } from '../utils/productBrandMetadata';
 import { formatProductReference } from '../utils/productDisplay';
 import { ProductImage, hasKnownProductBrand } from './ProductImage';
@@ -19,9 +19,9 @@ interface ProductStockWorkspaceProps {
   savingStockId?: string | null;
   lastSavedStockId?: string | null;
   stockSaveError?: { productId: string; message: string } | null;
-  onSaveStock: (product: Product, quantity: number) => void;
+  onSaveStock: (product: Product, quantity: number, metadata: StockAdjustmentMetadata) => void;
   onReceiveStock: (product: Product) => void;
-  onToggleStock: (productId: string, status: Product['status']) => void;
+  onToggleStock: (productId: string, status: Product['status']) => Promise<void> | void;
   onEditProduct: (product: Product) => void;
   onDeleteProduct: (productId: string) => Promise<void>;
 }
@@ -74,6 +74,11 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
   const [deletingProduct, setDeletingProduct] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [filter, setFilter] = useState<ProductFilter>('all');
+  const [lotDrafts, setLotDrafts] = useState<Record<string, string>>({});
+  const [expiryDrafts, setExpiryDrafts] = useState<Record<string, string>>({});
+  const [noExpiryDrafts, setNoExpiryDrafts] = useState<Record<string, boolean>>({});
+  const [togglingProductId, setTogglingProductId] = useState<string | null>(null);
+  const [toggleFeedback, setToggleFeedback] = useState<{ productId: string; message: string; error: boolean } | null>(null);
   const filteredProducts = useMemo(() => products.filter(product => productMatchesFilter(product, filter)), [products, filter]);
   const selected = filteredProducts.find(product => product.id === selectedId) || filteredProducts[0] || null;
   const filters: { id: ProductFilter; label: string }[] = [
@@ -97,6 +102,32 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
       setDeleteError(cause instanceof Error ? cause.message : 'Le produit n’a pas pu être supprimé.');
     } finally {
       setDeletingProduct(false);
+    }
+  };
+
+  const handleToggleAvailability = async (product: Product) => {
+    if (togglingProductId) return;
+    setTogglingProductId(product.id);
+    setToggleFeedback(null);
+    try {
+      await onToggleStock(product.id, product.status);
+      setToggleFeedback({
+        productId: product.id,
+        message: product.status === 'disponible'
+          ? 'Produit passé en rupture et modification enregistrée.'
+          : (product.quantityAvailable ?? product.stockQuantity ?? 0) <= 0
+            ? 'Stock à zéro : le produit reste en rupture. Ajoutez des unités avant de le rendre disponible.'
+            : 'Disponibilité réactivée et modification enregistrée.',
+        error: false,
+      });
+    } catch (error) {
+      setToggleFeedback({
+        productId: product.id,
+        message: error instanceof Error ? error.message : 'La disponibilité n’a pas pu être enregistrée.',
+        error: true,
+      });
+    } finally {
+      setTogglingProductId(null);
     }
   };
 
@@ -194,8 +225,9 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                 {canManageCatalog && <button type="button" onClick={() => onEditProduct(selected)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-emerald-800 px-3 text-xs font-bold text-white hover:bg-emerald-900"><Edit3 className="h-4 w-4" />Modifier la fiche</button>}
                 {canDeleteProduct && <button type="button" onClick={() => { setDeleteError(''); setDeletePendingProduct(selected); }} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100"><Trash2 className="h-4 w-4" />Supprimer le produit</button>}
                 {canReceiveStock && <div className="flex flex-col items-start gap-1.5 sm:items-end"><button type="button" onClick={() => onReceiveStock(selected)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-900"><Plus className="h-4 w-4" />Réceptionner pour le stock général</button><span className="max-w-xs text-[10px] leading-relaxed text-slate-500">Pour l’affecter à une commande précise, ouvrez sa ligne de produit manquante et utilisez « Saisir la réception pour cette commande ».</span></div>}
-                {canAdjustStock && <button type="button" onClick={() => onToggleStock(selected.id, selected.status)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700"><Truck className="h-4 w-4" />{selected.status === 'disponible' ? 'Suspendre la disponibilité' : 'Rendre disponible'}</button>}
+                {canAdjustStock && <button type="button" disabled={togglingProductId === selected.id || (selected.status !== 'disponible' && quantity <= 0)} onClick={() => void handleToggleAvailability(selected)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-60">{togglingProductId === selected.id ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Truck className="h-4 w-4" />}{togglingProductId === selected.id ? 'Enregistrement…' : selected.status === 'disponible' ? 'Suspendre la disponibilité' : quantity <= 0 ? 'Ajouter du stock pour activer' : 'Rendre disponible'}</button>}
               </div>
+              {toggleFeedback?.productId === selected.id && <p role={toggleFeedback.error ? 'alert' : 'status'} className="flex items-start gap-1.5 text-[11px] font-semibold text-slate-700">{toggleFeedback.error ? <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-700" /> : <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-800" />}{toggleFeedback.message}</p>}
 
               <section className="grid grid-cols-2 gap-2" aria-label="Résumé du produit">
                 {canViewStock && <div className="rounded-xl border border-slate-200 bg-white p-3">
@@ -243,14 +275,27 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
 
               {canViewStock && <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-3.5" aria-label="Ajuster le stock">
                 <div className="flex items-center justify-between gap-2"><h4 className="text-xs font-black text-slate-800">Correction d’inventaire</h4><strong className="text-sm tabular-nums text-slate-900">{quantity.toLocaleString('fr-FR')} u.</strong></div>
-                {canAdjustStock && <div className="flex flex-wrap items-end gap-2">
-                  <label className="min-w-0 flex-1 text-[11px] font-bold text-slate-600">Nouveau solde compté
+                {canAdjustStock && <div className="space-y-2.5">
+                  <label className="block text-[11px] font-bold text-slate-600">Nouveau solde compté
                     <input type="number" min={0} value={draft} onChange={event => setStockDrafts(previous => ({ ...previous, [selected.id]: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-slate-900" />
                   </label>
-                  <button type="button" disabled={savingStockId === selected.id || draft === '' || !Number.isSafeInteger(Number(draft)) || Number(draft) < 0} onClick={() => onSaveStock(selected, Number(draft))} className="min-h-10 rounded-lg bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-50">{savingStockId === selected.id ? 'Enregistrement…' : 'Enregistrer'}</button>
+                  {Number(draft) > quantity ? <div className="grid gap-2 sm:grid-cols-2">
+                    <label className="text-[11px] font-bold text-slate-600">N° de lot <span className="font-medium text-slate-400">(facultatif)</span>
+                      <input maxLength={100} value={lotDrafts[selected.id] || ''} onChange={event => setLotDrafts(previous => ({ ...previous, [selected.id]: event.target.value }))} placeholder="Ex. LOT-2026-014" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900" />
+                    </label>
+                    <label className="text-[11px] font-bold text-slate-600">Date de péremption
+                      <input type="date" value={expiryDrafts[selected.id] || ''} disabled={noExpiryDrafts[selected.id] === true} onChange={event => setExpiryDrafts(previous => ({ ...previous, [selected.id]: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 disabled:bg-slate-100" />
+                    </label>
+                    <label className="flex items-start gap-2 text-[11px] font-medium text-slate-700 sm:col-span-2">
+                      <input type="checkbox" checked={noExpiryDrafts[selected.id] === true} onChange={event => { const checked = event.target.checked; setNoExpiryDrafts(previous => ({ ...previous, [selected.id]: checked })); if (checked) setExpiryDrafts(previous => ({ ...previous, [selected.id]: '' })); }} className="mt-0.5 rounded border-slate-300" />
+                      <span>Ce produit n’a pas de date de péremption.</span>
+                    </label>
+                    <p className="text-[10px] leading-relaxed text-slate-500 sm:col-span-2">L’augmentation crée un lot de stock dans Supabase. Renseignez la date ou confirmez qu’il n’y en a pas.</p>
+                  </div> : Number(draft) < quantity && <p className="text-[10px] leading-relaxed text-slate-600">La diminution sera prise d’abord sur les lots suivis les plus proches de la péremption. Le solde historique non rattaché à un lot restera non attribué.</p>}
+                  <button type="button" disabled={savingStockId === selected.id || draft === '' || !Number.isSafeInteger(Number(draft)) || Number(draft) < 0 || (Number(draft) > quantity && noExpiryDrafts[selected.id] !== true && !expiryDrafts[selected.id]) || (Number(draft) > quantity && noExpiryDrafts[selected.id] === true && Boolean(expiryDrafts[selected.id]))} onClick={() => onSaveStock(selected, Number(draft), Number(draft) > quantity ? { lotNumber: lotDrafts[selected.id] || undefined, expiryDate: expiryDrafts[selected.id] || undefined, expiryNotApplicable: noExpiryDrafts[selected.id] === true } : {})} className="min-h-10 w-full rounded-lg bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-50">{savingStockId === selected.id ? 'Enregistrement dans Supabase…' : 'Enregistrer l’inventaire'}</button>
                 </div>}
                 {stockSaveError?.productId === selected.id && <p role="alert" className="text-[11px] font-semibold text-rose-700">Échec : {stockSaveError.message}</p>}
-                {lastSavedStockId === selected.id && <p role="status" className="text-[11px] font-bold text-emerald-800">Stock synchronisé avec le catalogue client.</p>}
+                {lastSavedStockId === selected.id && <p role="status" className="text-[11px] font-bold text-emerald-800">Stock et lot synchronisés avec Supabase.</p>}
               </section>}
             </div>
           );

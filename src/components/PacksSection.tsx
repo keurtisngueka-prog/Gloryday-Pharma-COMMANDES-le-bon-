@@ -86,15 +86,15 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
         </div>
       </div>
 
-      {/* One easy-to-scan offer on phone, two on tablet, three on wide screens. */}
-      <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 scrollbar-none sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0 xl:grid-cols-3">
+      {/* The same horizontal carousel works on phone, tablet, and desktop. */}
+      <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 scrollbar-none">
         {visiblePacks.map((pack, index) => {
           const isAdded = addedPacks[pack.id];
           const pricing = getPackPricingSummary(pack, products);
           return (
             <div
               key={pack.id}
-              className="promo-pack-card w-[84vw] max-w-[340px] shrink-0 snap-start overflow-hidden rounded-2xl border border-[#dce8df] bg-white shadow-sm transition-all hover:border-[#8cb69d] hover:shadow-md sm:w-auto sm:max-w-none"
+              className="promo-pack-card w-[84vw] max-w-[340px] shrink-0 snap-start overflow-hidden rounded-2xl border border-[#dce8df] bg-white shadow-sm transition-all hover:border-[#8cb69d] hover:shadow-md"
               style={{
                 boxShadow: 'rgba(22, 22, 24, 0.04) 0px 4px 16px -4px, rgba(22, 22, 24, 0.04) 0px 0px 0px 1px',
                 animationDelay: `${Math.min(index, 5) * 90}ms`,
@@ -126,14 +126,15 @@ export const PacksSection: React.FC<PacksSectionProps> = ({
                     <span className="font-bold text-[#161618] block mb-1">
                       Contenu ({pack.items.length} articles) :
                     </span>
-                    <ul className="space-y-1.5">
-                      {pack.items.map((item, idx) => (
+                    <ul className="space-y-1">
+                      {pack.items.slice(0, 3).map((item, idx) => (
                         <li key={idx} className="flex items-start justify-between gap-2 border-b border-slate-200/70 pb-1 last:border-0 last:pb-0">
                           <span className="min-w-0 whitespace-normal leading-snug">{formatProductNameWithVariant(item.productName, item.variant)}</span>
                           <span className="font-semibold text-slate-900 shrink-0">x{item.quantity}</span>
                         </li>
                       ))}
                     </ul>
+                    {pack.items.length > 3 && <p className="mt-1 font-bold text-[#176544]">+ {pack.items.length - 3} autres articles dans le détail</p>}
                   </div>
                 </div>
 

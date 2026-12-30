@@ -2668,7 +2668,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
   app.patch('/api/products/:id/status', asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { status, quantityAvailable } = req.body || {};
+    const { status, quantityAvailable, lotNumber, expiryDate, expiryNotApplicable } = req.body || {};
     const idx = store.products.findIndex(p => p.id === id);
     if (idx === -1) {
       res.status(404).json({ error: 'Produit introuvable' });
@@ -2693,11 +2693,37 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const requestedStatus: Product['status'] = status || (quantityAvailable !== undefined
       ? targetQuantity === 0 ? 'rupture' : 'disponible'
       : prevStatus);
+    const cleanLotNumber = typeof lotNumber === 'string' ? lotNumber.trim() : '';
+    const cleanExpiryDate = typeof expiryDate === 'string' ? expiryDate.trim() : '';
+    if ((lotNumber !== undefined && typeof lotNumber !== 'string') || cleanLotNumber.length > 100) {
+      res.status(400).json({ error: 'Le numéro de lot doit contenir au maximum 100 caractères.' });
+      return;
+    }
+    if (expiryNotApplicable !== undefined && typeof expiryNotApplicable !== 'boolean') {
+      res.status(400).json({ error: 'La confirmation sans date de péremption est invalide.' });
+      return;
+    }
+    if (cleanExpiryDate && !isValidDateOnly(cleanExpiryDate)) {
+      res.status(400).json({ error: 'La date de péremption est invalide.' });
+      return;
+    }
+    if (expiryNotApplicable === true && cleanExpiryDate) {
+      res.status(400).json({ error: 'Choisissez une date de péremption ou confirmez son absence, pas les deux.' });
+      return;
+    }
+    if (targetQuantity > prevStock && !cleanExpiryDate && expiryNotApplicable !== true) {
+      res.status(400).json({ error: 'Pour ajouter du stock, indiquez sa date de péremption ou confirmez que le produit n’en a pas.' });
+      return;
+    }
+    if (targetQuantity > prevStock && cleanExpiryDate && cleanExpiryDate < new Date().toISOString().slice(0, 10)) {
+      res.status(400).json({ error: 'La date de péremption ne peut pas être passée pour un ajout de stock disponible.' });
+      return;
+    }
     let movement: StockMovement | null = null;
     let stockRpcCommitted = false;
     let updatedProduct: Product;
 
-    if (targetQuantity !== prevStock) {
+    if (targetQuantity !== prevStock || persistence) {
       const draftMovement: StockMovement = {
         id: randomUUID(),
         productId: previousProduct.id,
@@ -2720,6 +2746,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
           movement: draftMovement,
           targetQuantity,
           status: requestedStatus,
+          lotNumber: cleanLotNumber || undefined,
+          expiryDate: cleanExpiryDate || undefined,
+          expiryNotApplicable: expiryNotApplicable === true,
         });
         stockRpcCommitted = true;
         movement = result.movement;

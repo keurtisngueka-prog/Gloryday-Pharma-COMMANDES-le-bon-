@@ -27,6 +27,7 @@ import {
   StaffActivityStats,
   StaffActivityLog,
   StockBatch,
+  StockAdjustmentMetadata,
   StockMovement,
   OperatingExpense,
   OperatingExpenseCategory,
@@ -244,13 +245,16 @@ export const api = {
     return res.product;
   },
 
-  async updateProductStock(id: string, quantityAvailable: number, status?: 'disponible' | 'rupture'): Promise<Product> {
+  async updateProductStock(id: string, quantityAvailable: number, status?: 'disponible' | 'rupture', metadata: StockAdjustmentMetadata = {}): Promise<Product> {
     const res = await request<{ success: boolean; product: Product }>(`/api/products/${id}/status`, {
       method: 'PATCH',
       body: JSON.stringify({
         status: status || 'disponible',
         quantityAvailable,
-        reason: 'Ajustement manuel du stock depuis le tableau Catalogue & Stock'
+        reason: 'Ajustement manuel du stock depuis le tableau Catalogue & Stock',
+        lotNumber: metadata.lotNumber?.trim() || undefined,
+        expiryDate: metadata.expiryDate || undefined,
+        expiryNotApplicable: metadata.expiryNotApplicable === true,
       })
     });
     return res.product;

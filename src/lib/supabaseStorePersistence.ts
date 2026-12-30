@@ -176,6 +176,7 @@ function stockBatchFromRow(value: unknown): StockBatch {
     productName: String(row.product_name || ''),
     lotNumber: row.lot_number ? String(row.lot_number) : '',
     expiryDate: row.expiry_date ? String(row.expiry_date).slice(0, 10) : '',
+    expiryNotApplicable: row.expiry_not_applicable === true,
     quantity: numberOr(row.quantity_received),
     initialQuantity: numberOr(row.quantity_received),
     quantityRemaining: row.quantity_remaining == null ? undefined : numberOr(row.quantity_remaining),
@@ -405,10 +406,13 @@ export class SupabaseStorePersistence {
     movement: StockMovement;
     targetQuantity: number;
     status: 'disponible' | 'rupture';
+    lotNumber?: string;
+    expiryDate?: string;
+    expiryNotApplicable?: boolean;
   }): Promise<{ movement: StockMovement | null; quantity: number; status: 'disponible' | 'rupture' }> {
     const operation = this.queue.then(async () => {
       if (!this.baseline) throw new Error('Supabase doit être initialisé avant un ajustement de stock.');
-      const { data, error } = await this.client.rpc('app_adjust_product_stock', {
+      const { data, error } = await this.client.rpc('app_adjust_product_stock_with_batch', {
         p_movement_id: input.movement.id,
         p_product_id: input.product.id,
         p_target_quantity: input.targetQuantity,
@@ -417,6 +421,9 @@ export class SupabaseStorePersistence {
         p_performed_by_id: input.movement.performedById || 'system',
         p_performed_by: input.movement.performedBy,
         p_performed_by_role: input.movement.performedByRole || 'Super-Admin',
+        p_lot_number: input.lotNumber?.trim() || null,
+        p_expiry_date: input.expiryDate || null,
+        p_expiry_not_applicable: input.expiryNotApplicable === true,
       });
       assertNoError('ajustement atomique du stock', error);
       const payload = dataObject(data);

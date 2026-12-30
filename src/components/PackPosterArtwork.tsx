@@ -20,7 +20,7 @@ export const PackPosterArtwork: React.FC<PackPosterArtworkProps> = ({ pack, prod
 
   return (
     <div
-      className={`relative isolate flex min-h-[250px] flex-col overflow-hidden rounded-[1.35rem] border border-[#d9e6dd] bg-[#f7f8f2] p-3.5 text-left sm:min-h-[264px] sm:p-4 ${className}`}
+      className={`relative isolate flex min-h-[218px] flex-col overflow-hidden rounded-[1.35rem] border border-[#d9e6dd] bg-[#f7f8f2] p-3 text-left sm:min-h-[232px] sm:p-3.5 ${className}`}
       aria-label={`Affiche du pack ${pack.title}, ${layout} photo${layout > 1 ? 's' : ''} présentée${layout > 1 ? 's' : ''}`}
     >
       <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-16 -z-10 h-40 w-40 rounded-full bg-[#f2d783]/45 blur-2xl" />
