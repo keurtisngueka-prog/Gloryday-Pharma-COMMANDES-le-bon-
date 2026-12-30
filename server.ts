@@ -2190,6 +2190,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
     const lotNumber = typeof req.body?.lotNumber === 'string' ? req.body.lotNumber.trim().slice(0, 100) : '';
     const expiryDate = typeof req.body?.expiryDate === 'string' ? req.body.expiryDate.trim() : '';
+    const expiryNotApplicable = req.body?.expiryNotApplicable === true;
     const supplierName = typeof req.body?.supplierName === 'string' ? req.body.supplierName.trim().slice(0, 160) : '';
     const supplierReference = typeof req.body?.supplierReference === 'string' ? req.body.supplierReference.trim().slice(0, 160) : '';
     const purchasePrice = req.body?.purchasePrice;
@@ -2201,6 +2202,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     if (!productId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(movementId) ||
         !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000 || reason.length < 3 ||
         !validExpiryDate ||
+        (req.body?.expiryNotApplicable !== undefined && typeof req.body.expiryNotApplicable !== 'boolean') ||
+        (!expiryDate && !expiryNotApplicable) ||
+        (expiryDate && expiryNotApplicable) ||
+        (expiryDate && expiryDate < new Date().toISOString().slice(0, 10)) ||
         (purchasePrice !== undefined && (!Number.isSafeInteger(purchasePrice) || purchasePrice < 0))) {
       res.status(400).json({ error: 'Vérifiez la quantité, la date de péremption, le coût et le motif de réception.' });
       return;
@@ -2257,6 +2262,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       productName: product.name,
       lotNumber,
       expiryDate: expiryDate || '',
+      expiryNotApplicable,
       quantity,
       initialQuantity: quantity,
       purchasePrice: purchasePrice === undefined ? undefined : purchasePrice,

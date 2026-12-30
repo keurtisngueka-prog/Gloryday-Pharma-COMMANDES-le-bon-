@@ -297,6 +297,7 @@ export const api = {
     orderId?: string;
     lotNumber?: string;
     expiryDate?: string;
+    expiryNotApplicable?: boolean;
     supplierName?: string;
     supplierReference?: string;
     purchasePrice?: number;

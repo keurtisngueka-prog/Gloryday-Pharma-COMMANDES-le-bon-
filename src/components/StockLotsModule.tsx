@@ -235,7 +235,7 @@ export const StockLotsModule: React.FC<StockLotsModuleProps> = ({
         'Quantité restante': batch.quantityRemaining === undefined ? 'À rapprocher' : Number(batch.quantityRemaining || 0),
         'Quantité détruite': Number(batch.quantityDestroyed || 0),
         Réception: batch.receivedDate,
-        Péremption: batch.expiryDate || '',
+        Péremption: batch.expiryDate || (batch.expiryNotApplicable ? 'Sans péremption' : 'Non renseignée'),
         Fournisseur: batch.supplierName || '',
         'Référence fournisseur': batch.supplierReference || '',
         État: batch.status || 'disponible',

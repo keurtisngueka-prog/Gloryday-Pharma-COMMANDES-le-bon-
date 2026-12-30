@@ -322,7 +322,7 @@ export class SupabaseStorePersistence {
   }): Promise<{ movement: StockMovement; batch: StockBatch; allocationMovement?: StockMovement | null; quantity: number; status: 'disponible' | 'rupture'; order?: Order; allocatedQuantity?: number; remainingQuantity?: number; alreadyApplied?: boolean }> {
     const operation = this.queue.then(async () => {
       if (!this.baseline) throw new Error('Supabase doit être initialisé avant une réception de stock.');
-      const { data, error } = await this.client.rpc(input.order ? 'app_receive_stock_for_order' : 'app_receive_product_stock_with_batch', {
+      const { data, error } = await this.client.rpc(input.order ? 'app_receive_stock_for_order_v2' : 'app_receive_product_stock_with_batch_v2', {
         p_movement_id: input.movement.id,
         p_product_id: input.product.id,
         p_quantity: input.movement.quantity,
@@ -332,6 +332,7 @@ export class SupabaseStorePersistence {
         p_performed_by: input.movement.performedBy,
         p_performed_by_role: input.movement.performedByRole || 'Super-Admin',
         p_expiry_date: input.batch.expiryDate || null,
+        p_expiry_not_applicable: input.batch.expiryNotApplicable === true,
         p_supplier_name: input.batch.supplierName || null,
         p_supplier_reference: input.batch.supplierReference || null,
         p_purchase_price: input.batch.purchasePrice ?? null,

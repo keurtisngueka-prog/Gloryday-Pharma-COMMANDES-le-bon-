@@ -295,7 +295,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                   <button type="button" disabled={savingStockId === selected.id || draft === '' || !Number.isSafeInteger(Number(draft)) || Number(draft) < 0 || (Number(draft) > quantity && noExpiryDrafts[selected.id] !== true && !expiryDrafts[selected.id]) || (Number(draft) > quantity && noExpiryDrafts[selected.id] === true && Boolean(expiryDrafts[selected.id]))} onClick={() => onSaveStock(selected, Number(draft), Number(draft) > quantity ? { lotNumber: lotDrafts[selected.id] || undefined, expiryDate: expiryDrafts[selected.id] || undefined, expiryNotApplicable: noExpiryDrafts[selected.id] === true } : {})} className="min-h-10 w-full rounded-lg bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-50">{savingStockId === selected.id ? 'Enregistrement dans Supabase…' : 'Enregistrer l’inventaire'}</button>
                 </div>}
                 {stockSaveError?.productId === selected.id && <p role="alert" className="text-[11px] font-semibold text-rose-700">Échec : {stockSaveError.message}</p>}
-                {lastSavedStockId === selected.id && <p role="status" className="text-[11px] font-bold text-emerald-800">Stock et lot synchronisés avec Supabase.</p>}
+                {lastSavedStockId === selected.id && <p role="status" className="text-[11px] font-bold text-emerald-800">Stock synchronisé avec Supabase.</p>}
               </section>}
             </div>
           );

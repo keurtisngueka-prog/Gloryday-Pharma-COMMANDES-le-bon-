@@ -89,6 +89,10 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
       setError('Indiquez un motif d’au moins 3 caractères.');
       return;
     }
+    if (!expiryNotApplicable && !expiryDate) {
+      setError('Indiquez la date de péremption ou cochez « sans date de péremption ».');
+      return;
+    }
     setSaving(true);
     setError('');
     setSuccess('');
@@ -101,6 +105,7 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
         ...(linkedOrder ? { orderId: linkedOrder.id } : {}),
         lotNumber: lotNumber.trim() || undefined,
         expiryDate: expiryNotApplicable ? undefined : expiryDate || undefined,
+        expiryNotApplicable,
         supplierName: supplierName.trim() || undefined,
         supplierReference: supplierReference.trim() || undefined,
         purchasePrice: purchasePrice === '' ? undefined : Number(purchasePrice),
@@ -204,11 +209,12 @@ export const StockReceiptModal: React.FC<StockReceiptModalProps> = ({ product, l
             </label>
             <div className="text-xs font-bold text-slate-700">
               <label htmlFor="stock-receipt-expiry-date" className="font-bold text-slate-700">
-                Date de péremption <span className="font-medium text-slate-400">(si applicable)</span>
+                Date de péremption <span className="font-medium text-slate-400">(requise sauf sans péremption)</span>
               </label>
               <input
                 id="stock-receipt-expiry-date"
                 type="date"
+                required={!expiryNotApplicable}
                 value={expiryDate}
                 disabled={expiryNotApplicable}
                 onChange={event => { setExpiryDate(event.target.value); setError(''); setSuccess(''); }}
