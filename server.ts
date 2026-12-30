@@ -739,7 +739,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       order.courierTrackingToken = undefined;
       order.courierTrackingExpiresAt = undefined;
     }
-    saveStoreLocal(store);
+    // Supabase is the durable store in production. Serializing the whole
+    // catalogue, orders and messages to Vercel's ephemeral filesystem here
+    // adds synchronous work to every cancellation without persisting it.
+    if (!process.env.VERCEL) saveStoreLocal(store);
   };
   const issueCourierTrackingSession = async (order: Order, actorId = 'system'): Promise<{ token: string; expiresAt: string }> => {
     const token = randomBytes(32).toString('base64url');
@@ -1812,12 +1815,42 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
   app.put('/api/products/:id', asyncHandler(async (req, res) => {
     const { id } = req.params;
+    // Vercel may reuse a warm instance whose in-memory catalogue is older than
+    // another admin's edit. Refresh this one row before merging the request so
+    // an unrelated edit cannot restore stale variants or product details.
+    if (persistence) {
+      const latestProducts = await persistence.loadProductsByIds([id]);
+      const latestProduct = latestProducts.find(product => product.id === id);
+      const localIndex = store.products.findIndex(product => product.id === id);
+      if (latestProduct && localIndex >= 0) store.products[localIndex] = latestProduct;
+      else if (!latestProduct && localIndex >= 0) {
+        res.status(404).json({ error: 'Ce produit a été supprimé. Actualisez le catalogue.' });
+        return;
+      }
+    }
     const idx = store.products.findIndex(p => p.id === id);
     if (idx === -1) {
       res.status(404).json({ error: 'Produit introuvable' });
       return;
     }
     const previousProduct = store.products[idx];
+    let nextProductName = previousProduct.name;
+    if (req.body?.name !== undefined) {
+      if (typeof req.body.name !== 'string') {
+        res.status(400).json({ error: 'Le nom du produit doit être un texte.' });
+        return;
+      }
+      const cleanedName = req.body.name
+        .normalize('NFC')
+        .replace(/[\u0000-\u001f\u007f]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      nextProductName = Array.from(cleanedName).slice(0, 255).join('');
+      if (!nextProductName) {
+        res.status(400).json({ error: 'Le nom du produit ne peut pas être vide.' });
+        return;
+      }
+    }
     if (req.body?.isPromotion !== false && req.body?.promotionEndDate !== undefined
         && req.body.promotionEndDate !== '' && !isValidDateOnly(req.body.promotionEndDate)) {
       res.status(400).json({ error: 'La date de fin de la promotion est invalide.' });
@@ -1862,6 +1895,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const merged: Product = {
       ...previousProduct,
       ...productFields,
+      // Keep edits to the name deterministic for every caller, including
+      // imports or API clients that do not use the product form.
+      name: nextProductName,
       reference: productReference,
       brand: typeof req.body?.brand === 'string' ? req.body.brand.trim().slice(0, 80) || undefined : previousProduct.brand,
       manufacturer: typeof req.body?.manufacturer === 'string' ? req.body.manufacturer.trim().slice(0, 160) || undefined : previousProduct.manufacturer,
@@ -1895,21 +1931,28 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     const newPrice = updatedProduct.variants?.[0]?.price ?? 0;
     const newStock = getTrackedProductStock(updatedProduct) ?? 0;
     const priceChanged = prevPrice !== newPrice;
+    const nameChanged = previousProduct.name !== updatedProduct.name;
     const stockChanged = prevStock !== newStock;
     const productLog = appendStaffLog(actor, {
       category: 'stock_price',
       severity: priceChanged ? 'warning' : 'info',
-      actionLabel: priceChanged ? 'Modification prix produit' : stockChanged ? 'Modification stock produit' : 'Modification fiche produit',
+      actionLabel: priceChanged ? 'Modification prix produit' : nameChanged ? 'Renommage du produit' : stockChanged ? 'Modification stock produit' : 'Modification fiche produit',
       targetType: 'product',
       targetId: updatedProduct.id,
       targetLabel: updatedProduct.name,
-      details: `Mise à jour de la fiche produit (${updatedProduct.category}) : Prix ${prevPrice.toLocaleString('fr-FR')} -> ${newPrice.toLocaleString('fr-FR')} FCFA · Stock ${prevStock} -> ${newStock} u.`,
+      details: `${nameChanged ? `Nom « ${previousProduct.name} » -> « ${updatedProduct.name} » · ` : ''}Mise à jour de la fiche produit (${updatedProduct.category}) : Prix ${prevPrice.toLocaleString('fr-FR')} -> ${newPrice.toLocaleString('fr-FR')} FCFA · Stock ${prevStock} -> ${newStock} u.`,
       previousValue: `${prevPrice.toLocaleString('fr-FR')} FCFA · ${prevStock} u.`,
       newValue: `${newPrice.toLocaleString('fr-FR')} FCFA · ${newStock} u.`
     });
     try {
       if (persistence) {
         await persistence.persistProductMutation(updatedProduct, productLog);
+        // Confirm the saved variant rows from Supabase before returning success;
+        // the UI must not close on an unverified or stale in-memory value.
+        const persistedProducts = await persistence.loadProductsByIds([id]);
+        const persistedProduct = persistedProducts.find(product => product.id === id);
+        if (!persistedProduct) throw new Error('Supabase n’a pas renvoyé la fiche produit après sa sauvegarde.');
+        store.products[idx] = enrichProductWithStockState(persistedProduct);
         if (!process.env.VERCEL) saveStoreLocal(store);
       } else {
         saveStoreLocal(store);
@@ -2788,12 +2831,14 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
 
   app.post('/api/packs', asyncHandler(async (req, res) => {
     const rawEndDate = req.body?.endDate;
+    const posterLayout = [1, 2, 4].includes(Number(req.body?.posterLayout)) ? Number(req.body.posterLayout) as 1 | 2 | 4 : 4;
     if (rawEndDate !== undefined && rawEndDate !== null && rawEndDate !== '' && !isValidDateOnly(rawEndDate)) {
       res.status(400).json({ error: 'La date de fin du pack est invalide.' });
       return;
     }
     const newPack: Pack = {
       ...req.body,
+      posterLayout,
       endDate: isValidDateOnly(rawEndDate) ? rawEndDate : undefined,
       id: `pack-${Date.now()}`
     };
@@ -2811,6 +2856,10 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     }
     if (req.body?.endDate !== undefined && req.body.endDate !== '' && !isValidDateOnly(req.body.endDate)) {
       res.status(400).json({ error: 'La date de fin du pack est invalide.' });
+      return;
+    }
+    if (req.body?.posterLayout !== undefined && ![1, 2, 4].includes(Number(req.body.posterLayout))) {
+      res.status(400).json({ error: 'Choisissez une présentation avec 1, 2 ou 4 photos.' });
       return;
     }
     store.packs[idx] = {

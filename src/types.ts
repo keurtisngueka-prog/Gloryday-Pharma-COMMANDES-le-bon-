@@ -117,6 +117,7 @@ export interface Pack {
   items: PackItem[];
   image: string;
   thumbnailUrl?: string;
+  posterLayout?: 1 | 2 | 4;
   endDate?: string;
   active: boolean;
 }

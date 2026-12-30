@@ -497,10 +497,30 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       };
 
       let result: Product;
+      let changedFields: Partial<Product> | undefined;
       if (initialProduct) {
-        result = await api.updateProduct(initialProduct.id, productPayload);
+        // Do not resend unchanged values from a potentially stale catalogue view.
+        // In particular, an untouched old packaging label must not overwrite a
+        // newer value saved by another administrator session.
+        changedFields = Object.fromEntries(
+          Object.entries(productPayload).filter(([key, value]) =>
+            JSON.stringify((initialProduct as any)[key]) !== JSON.stringify(value)
+          )
+        ) as Partial<Product>;
+        result = await api.updateProduct(initialProduct.id, changedFields);
       } else {
         result = await api.createProduct(productPayload);
+      }
+      if (initialProduct && changedFields?.variants) {
+        const normalizedVariants = (value: Product['variants'] | undefined) => (value || []).map(variant => ({
+          label: variant.label,
+          price: Number(variant.price) || 0,
+          originalPrice: variant.originalPrice,
+          discountPercentage: variant.discountPercentage,
+        }));
+        if (JSON.stringify(normalizedVariants(result.variants)) !== JSON.stringify(normalizedVariants(productPayload.variants))) {
+          throw new Error('Le conditionnement enregistré ne correspond pas à la modification. La fiche reste ouverte ; actualisez le catalogue puis réessayez.');
+        }
       }
       stopCameraStream();
       onSuccess(result);
@@ -569,6 +589,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             <input
               type="text"
               required
+              maxLength={255}
               placeholder="Ex: Seringue 3 pièces 5ml..."
               value={name}
               onChange={(e) => {

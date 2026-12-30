@@ -15,12 +15,13 @@ function resolveProduct(packItem: Pack['items'][number], products: Product[]): P
 
 export const PackPosterArtwork: React.FC<PackPosterArtworkProps> = ({ pack, products, className = '' }) => {
   const [area, detail] = pack.title.split('·').map(value => value.trim());
-  const posterItems = pack.items.slice(0, 4);
+  const layout = pack.posterLayout === 1 || pack.posterLayout === 2 ? pack.posterLayout : 4;
+  const posterItems = pack.items.slice(0, layout);
 
   return (
     <div
       className={`relative isolate flex min-h-[250px] flex-col overflow-hidden rounded-[1.35rem] border border-[#d9e6dd] bg-[#f7f8f2] p-3.5 text-left sm:min-h-[264px] sm:p-4 ${className}`}
-      aria-label={`Affiche du pack ${pack.title}, quatre articles présentés`}
+      aria-label={`Affiche du pack ${pack.title}, ${layout} photo${layout > 1 ? 's' : ''} présentée${layout > 1 ? 's' : ''}`}
     >
       <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-16 -z-10 h-40 w-40 rounded-full bg-[#f2d783]/45 blur-2xl" />
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-16 -left-12 -z-10 h-40 w-40 rounded-full bg-[#b9d9c6]/55 blur-2xl" />
@@ -50,14 +51,14 @@ export const PackPosterArtwork: React.FC<PackPosterArtworkProps> = ({ pack, prod
         </h3>
       </div>
 
-      <div className="mt-3 grid flex-1 grid-cols-2 gap-2" aria-hidden="true">
+      <div className={`mt-3 grid flex-1 gap-2 ${layout === 1 ? 'grid-cols-1' : 'grid-cols-2'}`} aria-hidden="true">
         {posterItems.map((item, index) => {
           const product = resolveProduct(item, products);
           const image = index === 0 && pack.image ? pack.image : product?.image || product?.thumbnailUrl;
           return (
             <div
               key={`${item.productId || item.productName}-${index}`}
-              className="relative flex min-h-[66px] items-center justify-center overflow-hidden rounded-xl border border-white bg-white/90 p-1.5 shadow-[0_2px_10px_rgba(21,41,32,0.045)] sm:min-h-[72px]"
+              className={`relative flex items-center justify-center overflow-hidden rounded-xl border border-white bg-white/90 p-1.5 shadow-[0_2px_10px_rgba(21,41,32,0.045)] ${layout === 1 ? 'min-h-[118px] sm:min-h-[132px]' : 'min-h-[66px] sm:min-h-[72px]'}`}
             >
               <span className="absolute left-1.5 top-1.5 z-10 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#176544] px-1 text-[8px] font-extrabold text-white">
                 {String(index + 1).padStart(2, '0')}
@@ -66,7 +67,7 @@ export const PackPosterArtwork: React.FC<PackPosterArtworkProps> = ({ pack, prod
                 <img
                   src={image}
                   alt=""
-                  className="h-[56px] w-full object-contain sm:h-[62px]"
+                  className={`${layout === 1 ? 'h-[104px] sm:h-[118px]' : 'h-[56px] sm:h-[62px]'} w-full object-contain`}
                   loading="lazy"
                   decoding="async"
                 />

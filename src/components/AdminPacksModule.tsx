@@ -67,6 +67,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
   const [endDate, setEndDate] = useState('');
   const [price, setPrice] = useState('50000');
   const [image, setImage] = useState('');
+  const [posterLayout, setPosterLayout] = useState<1 | 2 | 4>(4);
   const [productSearch, setProductSearch] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
@@ -136,6 +137,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
     setEndDate('');
     setPrice('45000');
     setImage('');
+    setPosterLayout(4);
     setProductSearch('');
     setPhotoError('');
     setPackSaveError('');
@@ -150,6 +152,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
     setEndDate(pack.endDate || '');
     setPrice(String(pack.price));
     setImage(pack.image);
+    setPosterLayout(pack.posterLayout === 1 || pack.posterLayout === 2 ? pack.posterLayout : 4);
     setProductSearch('');
     setPhotoError('');
     setPackSaveError('');
@@ -190,7 +193,8 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
         endDate,
         price: Number(price),
         image: image.trim() || 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=400',
-        items: normalizedItems
+        items: normalizedItems,
+        posterLayout
       });
       logAuditEvent(
         currentUser,
@@ -207,6 +211,7 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
         price: Number(price),
         image: image.trim() || 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=400',
         items: normalizedItems,
+        posterLayout,
         active: true
       });
       logAuditEvent(
@@ -406,6 +411,18 @@ export const AdminPacksModule: React.FC<AdminPacksModuleProps> = ({
                 </div>
                 {photoError && <p role="alert" className="mt-2 text-[11px] font-semibold text-rose-700">{photoError}</p>}
               </div>
+
+              <fieldset className="rounded-xl border border-slate-200 bg-white p-3">
+                <legend className="px-1 text-xs font-bold text-slate-800">Présentation de l’affiche</legend>
+                <p className="mb-2 text-[11px] text-slate-500">Choisissez combien de photos de produits apparaîtront sur la carte du pack.</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {([1, 2, 4] as const).map(layout => (
+                    <button key={layout} type="button" aria-pressed={posterLayout === layout} onClick={() => setPosterLayout(layout)} className={`rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${posterLayout === layout ? 'border-emerald-700 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                      {layout === 1 ? '1 grande photo' : `${layout} photos`}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Articles inclus dans le kit</label>

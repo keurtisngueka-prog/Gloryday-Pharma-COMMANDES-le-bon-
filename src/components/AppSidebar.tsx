@@ -231,7 +231,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                   </button>
                   <button type="button" onClick={onToggleSounds} aria-pressed={areSoundsEnabled} className="w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer">
-                    <span className="flex items-center gap-2.5">{areSoundsEnabled ? <Volume2 className="w-4 h-4 text-emerald-800" /> : <VolumeX className="w-4 h-4 text-slate-400" />}Sons de confirmation</span>
+                    <span className="flex items-center gap-2.5">{areSoundsEnabled ? <Volume2 className="w-4 h-4 text-emerald-800" /> : <VolumeX className="w-4 h-4 text-slate-400" />}{areSoundsEnabled ? 'Désactiver les sons' : 'Activer les sons'}</span>
                     <span className={`relative h-5 w-9 rounded-full transition-colors ${areSoundsEnabled ? 'bg-emerald-800' : 'bg-slate-300'}`} aria-hidden="true"><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${areSoundsEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} /></span>
                   </button>
                   <button
@@ -502,10 +502,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
           {currentUser ? (
             <>
-              {role !== 'client' && <button type="button" onClick={onToggleSounds} aria-pressed={areSoundsEnabled} className="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                <span className="flex items-center gap-2">{areSoundsEnabled ? <Volume2 className="h-4 w-4 text-emerald-800" /> : <VolumeX className="h-4 w-4 text-slate-400" />}Sons de confirmation</span>
-                <span className={`relative h-5 w-9 rounded-full transition-colors ${areSoundsEnabled ? 'bg-emerald-800' : 'bg-slate-300'}`} aria-hidden="true"><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${areSoundsEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} /></span>
-              </button>}
               <button
                 type="button"
                 onClick={() => { onLogout(); onClose(); }}

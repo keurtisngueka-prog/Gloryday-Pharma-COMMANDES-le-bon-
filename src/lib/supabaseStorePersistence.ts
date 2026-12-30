@@ -689,16 +689,21 @@ export class SupabaseStorePersistence {
       };
     });
 
-    const remotePacks = rows(packsResult.data).map((row): Pack => ({
-      id: String(row.id),
-      title: String(row.title),
-      description: String(row.description || ''),
-      price: numberOr(row.price),
-      items: Array.isArray(row.items) ? row.items : [],
-      image: String(row.image_url || ''),
-      endDate: row.end_date || undefined,
-      active: Boolean(row.active),
-    }));
+    const remotePacks = rows(packsResult.data).map((row): Pack => {
+      const itemsDocument = dataObject(row.items);
+      const posterLayout = Number(itemsDocument.posterLayout);
+      return {
+        id: String(row.id),
+        title: String(row.title),
+        description: String(row.description || ''),
+        price: numberOr(row.price),
+        items: Array.isArray(row.items) ? row.items : (Array.isArray(itemsDocument.items) ? itemsDocument.items : []),
+        image: String(row.image_url || ''),
+        posterLayout: posterLayout === 1 || posterLayout === 2 ? posterLayout : 4,
+        endDate: row.end_date || undefined,
+        active: Boolean(row.active),
+      };
+    });
 
     const appUsers = rows(usersResult.data);
     const appUserByProfile = new Map<string, string>();
@@ -1414,8 +1419,13 @@ export class SupabaseStorePersistence {
           ? mergeById(current.staffLogs || [], [logSnapshot], (item) => item.id)
           : current.staffLogs || [],
       };
-      await this.persistProducts(snapshot);
-      if (logSnapshot) await this.persistActivityLogs(snapshot);
+      // Product data and its staff audit entry live in separate tables, so
+      // they can be persisted together instead of paying for two network
+      // round trips in sequence on every catalogue edit.
+      await Promise.all([
+        this.persistProducts(snapshot),
+        logSnapshot ? this.persistActivityLogs(snapshot) : Promise.resolve(),
+      ]);
 
       const nextBaseline = clone(this.baseline);
       nextBaseline.products = mergeById(nextBaseline.products || [], [productSnapshot], (item) => item.id);
@@ -2038,7 +2048,9 @@ export class SupabaseStorePersistence {
         title: pack.title,
         description: pack.description || null,
         price: Math.max(0, Math.trunc(numberOr(pack.price))),
-        items: pack.items || [],
+        // Keep compatibility with the existing JSONB column and older rows
+        // that store only an array of pack items.
+        items: { schemaVersion: 2, items: pack.items || [], posterLayout: pack.posterLayout === 1 || pack.posterLayout === 2 ? pack.posterLayout : 4 },
         image_url: pack.image || null,
         end_date: pack.endDate || null,
         active: Boolean(pack.active),

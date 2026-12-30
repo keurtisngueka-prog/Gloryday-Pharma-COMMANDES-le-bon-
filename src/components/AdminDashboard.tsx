@@ -362,6 +362,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     : availableSubTabs[0] || 'kpi';
   const [activeTab, setActiveTab] = useState<AdminSubTab>(resolvedDefaultSubTab);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  const [desktopNavigationCollapsed, setDesktopNavigationCollapsed] = useState(false);
   useEffect(() => {
     if (!mobileNavigationOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -773,7 +774,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, new Map<string, { name: string; count: number }>()).entries()).map(([key, load]) => ({ key, ...load }));
 
   return (
-    <div className="admin-dashboard-enter admin-dashboard-shell admin-workspace-shell">
+    <div className={`admin-dashboard-enter admin-dashboard-shell admin-workspace-shell ${desktopNavigationCollapsed ? 'admin-workspace-shell-collapsed' : ''}`}>
       {creditTermsFeedback && (
         <div role="status" aria-live="polite" className="fixed right-4 top-20 z-[70] flex max-w-md items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 shadow-xl">
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
@@ -793,8 +794,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onOpenQuickEntry={() => openCreateOrderModal('bon')}
         canCreateQuickEntry={hasPerm('orders_create_for_client')}
         onOpenAccountMenu={onOpenAccountMenu || (() => {})}
-        onOpenNavigation={() => setMobileNavigationOpen(value => !value)}
+        onOpenNavigation={() => {
+          if (window.innerWidth > 1100) setDesktopNavigationCollapsed(value => !value);
+          else setMobileNavigationOpen(value => !value);
+        }}
         navigationExpanded={mobileNavigationOpen}
+        navigationCollapsed={desktopNavigationCollapsed}
         onToggleTheme={onToggleTheme || (() => {})}
         onRefresh={() => {
           setIsRefreshingData(true);
@@ -809,7 +814,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* 2. SUB-TABS NAVIGATION WITH DYNAMIC BADGES */}
       <div className="admin-dashboard-layout admin-workspace-layout">
       {mobileNavigationOpen && <button type="button" aria-label="Fermer la navigation" onClick={() => setMobileNavigationOpen(false)} className="admin-workspace-nav-backdrop" />}
-      <nav id="admin-workspace-navigation" aria-label="Sections du tableau de bord" tabIndex={0} className={`admin-dashboard-nav admin-workspace-nav flex gap-1.5 overflow-x-auto text-xs font-bold lg:flex-col lg:overflow-x-visible ${mobileNavigationOpen ? 'admin-workspace-nav-open' : ''}`}>
+      <nav id="admin-workspace-navigation" aria-label="Sections du tableau de bord" tabIndex={0} className={`admin-dashboard-nav admin-workspace-nav flex gap-1.5 overflow-x-auto text-xs font-bold lg:flex-col lg:overflow-x-visible ${mobileNavigationOpen ? 'admin-workspace-nav-open' : ''} ${desktopNavigationCollapsed ? 'admin-workspace-nav-collapsed' : ''}`}>
         <div className="admin-workspace-brand" aria-label="Gloryday Pharma Gabon">
           <img src="/gloryday-emblem-transparent.png" alt="" />
           <span><strong>GLORYDAY</strong><small>PHARMA · GABON</small></span>

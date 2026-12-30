@@ -30,6 +30,7 @@ interface AdminWorkspaceTopbarProps {
   onOpenHelp: () => void;
   onOpenNavigation?: () => void;
   navigationExpanded?: boolean;
+  navigationCollapsed?: boolean;
   onOpenQuickEntry?: () => void;
   canCreateQuickEntry?: boolean;
   onOpenAccountMenu: () => void;
@@ -51,6 +52,7 @@ export const AdminWorkspaceTopbar: React.FC<AdminWorkspaceTopbarProps> = ({
   onOpenHelp,
   onOpenNavigation,
   navigationExpanded = false,
+  navigationCollapsed = false,
   onOpenQuickEntry,
   canCreateQuickEntry = false,
   onOpenAccountMenu,
@@ -61,7 +63,7 @@ export const AdminWorkspaceTopbar: React.FC<AdminWorkspaceTopbarProps> = ({
   canCreateCampaign,
 }) => (
   <header className="admin-workspace-topbar">
-    {onOpenNavigation && <button type="button" onClick={onOpenNavigation} aria-label={navigationExpanded ? 'Fermer la navigation' : 'Ouvrir la navigation'} aria-expanded={navigationExpanded} aria-controls="admin-workspace-navigation" className="admin-workspace-menu-button"><Menu aria-hidden="true" className="h-5 w-5" /><span>Rubriques</span></button>}
+    {onOpenNavigation && <button type="button" onClick={onOpenNavigation} aria-label={navigationExpanded ? 'Fermer la navigation' : navigationCollapsed ? 'Agrandir la barre latérale' : 'Réduire la barre latérale'} aria-expanded={navigationExpanded} aria-controls="admin-workspace-navigation" className="admin-workspace-menu-button"><Menu aria-hidden="true" className="h-5 w-5" /><span>{navigationExpanded ? 'Fermer' : navigationCollapsed ? 'Agrandir' : 'Rubriques'}</span></button>}
     <form
       role="search"
       className="admin-workspace-search"
