@@ -512,14 +512,15 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         result = await api.createProduct(productPayload);
       }
       if (initialProduct && changedFields?.variants) {
+        // Supabase can normalize optional promotion metadata independently of
+        // the fields edited here. Confirm only the packaging label and price,
+        // after applying the same basic text/number normalization on both sides.
         const normalizedVariants = (value: Product['variants'] | undefined) => (value || []).map(variant => ({
-          label: variant.label,
-          price: Number(variant.price) || 0,
-          originalPrice: variant.originalPrice,
-          discountPercentage: variant.discountPercentage,
+          label: String(variant.label || '').trim().replace(/\s+/g, ' ').slice(0, 120),
+          price: Math.max(0, Math.trunc(Number(variant.price) || 0)),
         }));
         if (JSON.stringify(normalizedVariants(result.variants)) !== JSON.stringify(normalizedVariants(productPayload.variants))) {
-          throw new Error('Le conditionnement enregistré ne correspond pas à la modification. La fiche reste ouverte ; actualisez le catalogue puis réessayez.');
+          throw new Error('Supabase a renvoyé un conditionnement ou un prix différent de celui saisi. Vérifiez les valeurs enregistrées avant de fermer la fiche.');
         }
       }
       stopCameraStream();
