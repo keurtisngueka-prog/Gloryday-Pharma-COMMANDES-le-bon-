@@ -2729,7 +2729,7 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
     let stockRpcCommitted = false;
     let updatedProduct: Product;
 
-    if (targetQuantity !== prevStock || persistence) {
+    if (targetQuantity !== prevStock) {
       const draftMovement: StockMovement = {
         id: randomUUID(),
         productId: previousProduct.id,
@@ -2791,9 +2791,9 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
       targetType: 'product',
       targetId: updatedProduct.id,
       targetLabel: updatedProduct.name,
-      details: newStock > 0 && newStatus === 'disponible'
-        ? `Stock mis à jour à ${newStock} u. (${newStatus}) — validation directe de commande activée côté client.`
-        : `Stock à ${newStock} u. (${newStatus}) — bascule automatique en demande de devis côté client.`,
+      details: newStatus === 'disponible'
+        ? `Disponibilité catalogue activée. Stock interne constaté : ${newStock} u.`
+        : `Disponibilité catalogue désactivée. Stock interne constaté : ${newStock} u.`,
       previousValue: `${auditedPreviousStock} u. (${prevStatus})`,
       newValue: `${newStock} u. (${newStatus})`
     });
@@ -2802,6 +2802,15 @@ export async function createServerApp(options: { serveFrontend?: boolean } = {})
         await persistence.persistStaffActivityLog(stockChangeLog);
       } catch (error) {
         console.error('Stock ajusté, mais le journal d’activité n’a pas pu être synchronisé :', error);
+      }
+    } else if (persistence) {
+      try {
+        await persistence.persistProductMutation(updatedProduct, stockChangeLog);
+      } catch (error) {
+        store.products[idx] = previousProduct;
+        store.stockMovements = previousMovements;
+        store.staffLogs = previousLogs;
+        throw error;
       }
     } else {
       try {

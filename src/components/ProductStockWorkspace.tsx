@@ -10,6 +10,7 @@ interface ProductStockWorkspaceProps {
   canManageCatalog: boolean;
   canDeleteProduct: boolean;
   canAdjustStock: boolean;
+  canManageStockAvailability: boolean;
   canReceiveStock: boolean;
   canViewStock: boolean;
   canViewStockCosts: boolean;
@@ -42,8 +43,8 @@ const productMatchesFilter = (product: Product, filter: ProductFilter): boolean 
 };
 
 const stockLabel = (product: Product, quantity: number) => {
-  if (quantity <= 0) return 'Stock zéro';
-  return product.status === 'disponible' ? 'Disponible' : 'Indisponible';
+  if (product.status === 'rupture') return quantity <= 0 ? 'Indisponible · stock zéro' : 'Indisponible';
+  return quantity <= 0 ? 'Disponible · stock zéro' : 'Disponible';
 };
 
 const productDisplayName = (product: Product) => product.name?.trim() || 'Nom du produit à compléter';
@@ -53,6 +54,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
   canManageCatalog,
   canDeleteProduct,
   canAdjustStock,
+  canManageStockAvailability,
   canReceiveStock,
   canViewStock,
   canViewStockCosts,
@@ -114,10 +116,10 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
       setToggleFeedback({
         productId: product.id,
         message: product.status === 'disponible'
-          ? 'Produit passé en rupture et modification enregistrée.'
+          ? 'Disponibilité du produit désactivée.'
           : (product.quantityAvailable ?? product.stockQuantity ?? 0) <= 0
-            ? 'Stock à zéro : le produit reste en rupture. Ajoutez des unités avant de le rendre disponible.'
-            : 'Disponibilité réactivée et modification enregistrée.',
+            ? 'Produit marqué disponible dans le catalogue. Le stock reste à zéro et n’a pas été modifié.'
+            : 'Disponibilité du produit réactivée.',
         error: false,
       });
     } catch (error) {
@@ -183,7 +185,7 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                   </span>
                   <span className="col-start-1 row-start-3 flex items-baseline gap-1.5 text-[11px] font-black tabular-nums text-slate-900 xl:col-start-3 xl:row-start-1"><small className="text-[9px] font-bold uppercase tracking-wide text-slate-500 xl:hidden">Stock</small>{quantity.toLocaleString('fr-FR')} u.</span>
                   <span className="col-start-2 row-start-3 flex items-baseline justify-self-end gap-1.5 text-[11px] font-black tabular-nums text-slate-900 xl:col-start-4 xl:row-start-1 xl:justify-self-start"><small className="text-[9px] font-bold uppercase tracking-wide text-slate-500 xl:hidden">Prix</small>{firstPrice ? money(firstPrice) : 'Sur devis'}</span>
-                  <span className={`col-start-2 row-start-1 w-fit justify-self-end rounded-full px-2.5 py-1 text-[10px] font-black xl:col-start-5 xl:row-start-1 xl:justify-self-start ${statusText === 'Disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
+                  <span className={`col-start-2 row-start-1 w-fit justify-self-end rounded-full px-2.5 py-1 text-[10px] font-black xl:col-start-5 xl:row-start-1 xl:justify-self-start ${product.status === 'disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
                     {statusText}
                   </span>
                 </button>
@@ -218,14 +220,14 @@ export const ProductStockWorkspace: React.FC<ProductStockWorkspaceProps> = ({
                   <h3 className={`mt-1 break-words text-lg font-black leading-tight sm:text-xl ${selected.name?.trim() ? 'text-slate-950' : 'text-amber-800'}`}>{productDisplayName(selected)}</h3>
                   <p className="mt-1.5 truncate text-sm font-medium text-slate-600">{brand} · {formatProductReference(selected.reference) || 'Référence à créer'}</p>
                 </div>
-                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${statusText === 'Disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>{statusText}</span>
+                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${selected.status === 'disponible' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>{statusText}</span>
               </header>
 
               <div className="flex flex-col gap-2 border-y border-slate-200 py-3 sm:flex-row sm:flex-wrap">
                 {canManageCatalog && <button type="button" onClick={() => onEditProduct(selected)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-emerald-800 px-3 text-xs font-bold text-white hover:bg-emerald-900"><Edit3 className="h-4 w-4" />Modifier la fiche</button>}
                 {canDeleteProduct && <button type="button" onClick={() => { setDeleteError(''); setDeletePendingProduct(selected); }} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100"><Trash2 className="h-4 w-4" />Supprimer le produit</button>}
                 {canReceiveStock && <div className="flex flex-col items-start gap-1.5 sm:items-end"><button type="button" onClick={() => onReceiveStock(selected)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-900"><Plus className="h-4 w-4" />Réceptionner pour le stock général</button><span className="max-w-xs text-[10px] leading-relaxed text-slate-500">Pour l’affecter à une commande précise, ouvrez sa ligne de produit manquante et utilisez « Saisir la réception pour cette commande ».</span></div>}
-                {canAdjustStock && <button type="button" disabled={togglingProductId === selected.id || (selected.status !== 'disponible' && quantity <= 0)} onClick={() => void handleToggleAvailability(selected)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-60">{togglingProductId === selected.id ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Truck className="h-4 w-4" />}{togglingProductId === selected.id ? 'Enregistrement…' : selected.status === 'disponible' ? 'Suspendre la disponibilité' : quantity <= 0 ? 'Ajouter du stock pour activer' : 'Rendre disponible'}</button>}
+                {canManageStockAvailability && <button type="button" disabled={togglingProductId === selected.id} onClick={() => void handleToggleAvailability(selected)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-60">{togglingProductId === selected.id ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Truck className="h-4 w-4" />}{togglingProductId === selected.id ? 'Enregistrement…' : selected.status === 'disponible' ? 'Suspendre la disponibilité' : 'Rendre disponible'}</button>}
               </div>
               {toggleFeedback?.productId === selected.id && <p role={toggleFeedback.error ? 'alert' : 'status'} className="flex items-start gap-1.5 text-[11px] font-semibold text-slate-700">{toggleFeedback.error ? <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-700" /> : <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-800" />}{toggleFeedback.message}</p>}
 

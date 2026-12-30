@@ -2279,6 +2279,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               canManageCatalog={canManageCatalog}
               canDeleteProduct={hasPerm('catalog_manage')}
               canAdjustStock={canAdjustStock}
+              canManageStockAvailability={canManageStockAvailability}
               canReceiveStock={canReceiveStock}
               canViewStock={canViewStock}
               canViewStockCosts={canViewStockCosts}
