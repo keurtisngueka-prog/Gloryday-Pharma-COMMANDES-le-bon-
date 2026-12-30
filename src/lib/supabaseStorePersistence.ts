@@ -144,6 +144,13 @@ function mergeById<T>(remote: T[], local: T[], keyOf: (item: T) => string): T[] 
   return Array.from(merged.values());
 }
 
+function replaceById<T>(remote: T[], local: T[], keyOf: (item: T) => string): T[] {
+  const merged = new Map<string, T>();
+  for (const item of remote) merged.set(keyOf(item), item);
+  for (const item of local) merged.set(keyOf(item), item);
+  return Array.from(merged.values());
+}
+
 function assertNoError(context: string, error: { message?: string } | null): void {
   if (error) throw new Error(`Supabase (${context}) : ${error.message || 'erreur inconnue'}`);
 }
@@ -1475,7 +1482,7 @@ export class SupabaseStorePersistence {
       const current = this.baseline;
       const snapshot: PersistentServerStore = {
         ...current,
-        products: mergeById(current.products || [], [productSnapshot], (item) => item.id),
+        products: replaceById(current.products || [], [productSnapshot], (item) => item.id),
         staffLogs: logSnapshot
           ? mergeById(current.staffLogs || [], [logSnapshot], (item) => item.id)
           : current.staffLogs || [],
@@ -1489,7 +1496,7 @@ export class SupabaseStorePersistence {
       ]);
 
       const nextBaseline = clone(this.baseline);
-      nextBaseline.products = mergeById(nextBaseline.products || [], [productSnapshot], (item) => item.id);
+      nextBaseline.products = replaceById(nextBaseline.products || [], [productSnapshot], (item) => item.id);
       if (logSnapshot) nextBaseline.staffLogs = mergeById(nextBaseline.staffLogs || [], [logSnapshot], (item) => item.id).slice(0, 500);
       this.baseline = nextBaseline;
     });
